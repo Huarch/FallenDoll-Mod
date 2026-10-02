@@ -1,0 +1,26 @@
+{
+  "version": "0.2.0-vr-candidate",
+  "edition": "Playtest-native-VR",
+  "exe_sha256": "290760a7b8c57d4a841fb3484f3159aec8f3164cb9a797e185c60f851b51f57d",
+  "pak02_sha256": "1bd834d1bd5992e8c65436b21687527a53c3ad2e58aa7651e877a876738978ea",
+  "pak29_sha256": "c307c372a19451433d83b5d9229e4526eab5ab652c12ca53a44ae994f411caaf",
+  "runtime_verified": false,
+  "headset_verified": false,
+  "default_touch_gesture": false,
+  "default_position_follow": false,
+  "default_pov_grip": true,
+  "default_pov_menu": true,
+  "default_shared_tracking_origin": true,
+  "default_local_dance_wardrobe": true,
+  "payload": {
+    "Scripts\\main.lua": "ec5455aa2c23b8f50117447c1b326c6dbbe67f645b237f51fa26da9c404e64d5",
+    "Scripts\\adapter.lua": "de46d18eeb6b1b9c23f08824df753548fe2df2d2585d79f36e804801edc1aef6",
+    "Scripts\\controller.lua": "6cf0ea26f82e600d4d163c0fdbef7fc58d1e5fa85983a0eeb78b376602ceb3b4",
+    "Scripts\\math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c",
+    "Scripts\\config.lua": "0cafd2c88506f56819c946333b0103414926a52b1d0a271295681acc59883196",
+    "Scripts\\input.lua": "ed9e52c02c6986f247792b3729662e4a6111ce7f1d1d1615d215b83552e12586",
+    "Scripts\\tracking.lua": "dfdbaa723779d74ee49274c69a68c57de6cc39e772def8e2c379bc790e43276c",
+    "Scripts\\pov_controls.lua": "6175858dce0ad16f6109b2f980d8eff3e36cdb8a252ad7d9df060ed4ace3eef9",
+    "Scripts\\dance_menu.lua": "ede56fc3484c2a2f81d2d7aac607ad4f027b3d373fbb7e9532dbb6412ddd57d2"
+  }
+}

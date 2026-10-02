@@ -1,0 +1,29 @@
+{
+  "passed": true,
+  "offline_only": true,
+  "checks": [
+    "No HManager dancer receives a scoped menu-only context and exact local identity",
+    "Watcher identity mismatch refuses menu access without claiming the dancer",
+    "GameInstance outer mismatch rejects another player subsystem",
+    "Invalid and missing reflected player identity fail closed",
+    "Two local subsystems never cache the first candidate",
+    "Failed discovery scans once per refresh instead of once per frame",
+    "Successful local identity uses its getter without repeated enumeration",
+    "A changed GameInstance invalidates the old client and waits for refresh discovery",
+    "Cross-world dance managers and systems do not become eligible",
+    "Controller Pawn and VRPawn mismatches invalidate the menu binding",
+    "Cross-world controller and nonlocal Pawn are rejected",
+    "Ambiguous same-world menu actors never enable dancer controls",
+    "Dance menu eligibility retains operation and blending restrictions",
+    "Native dance blocks all POV commands before any transition writes",
+    "Existing H-POV context preserves target selection and Default mapping query",
+    "Existing H-POV transition releases native drag and preserves the native menu route"
+  ],
+  "count": 16,
+  "source_sha256": {
+    "adapter.lua": "de46d18eeb6b1b9c23f08824df753548fe2df2d2585d79f36e804801edc1aef6",
+    "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
+  },
+  "source_unchanged_during_verification": true,
+  "headset_verified": false
+}

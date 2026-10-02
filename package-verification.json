@@ -1,0 +1,13 @@
+{
+  "passed": true,
+  "archive": "FDVRComfort-Playtest-v0.2.0-candidate.zip",
+  "sha256": "a7551ec6397a6a0fa9f9b697331c6f48ec43637f268b4e0bf8106fdffd8f672b",
+  "files": 29,
+  "bytes": 66384,
+  "source_scripts": 9,
+  "payload_hashes_verified": true,
+  "archive_readback_verified": true,
+  "game_assets_in_package": false,
+  "installed": false,
+  "runtime_verified": false
+}

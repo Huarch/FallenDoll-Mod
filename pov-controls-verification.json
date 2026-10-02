@@ -1,0 +1,33 @@
+{
+  "passed": true,
+  "source_sha256": "6175858dce0ad16f6109b2f980d8eff3e36cdb8a252ad7d9df060ed4ace3eef9",
+  "source_unchanged_during_verification": true,
+  "offline_only": true,
+  "checks": [
+    "Default disabled outside POV performs no input reads or native calls",
+    "Unknown menu state refuses all POV control actions",
+    "Held grip/menu/turn on attach must release before acting",
+    "Left grip starts one native drag with index 1 and updates original movement",
+    "Grip hysteresis holds through jitter and releases native drag once",
+    "Right grip uses index 2 and avoids synthetic hand enum guesses",
+    "Another native owner is neither overwritten nor ended",
+    "Thumbstick menu click stops owned drag and invokes native menu once",
+    "Closing menu while grip remains held cannot resume an old drag",
+    "Right joystick uses original PawnRotate for both turn directions",
+    "No Trigger X A Y B or IMC_Default action is read or replayed",
+    "Exit and participant change release only same-binding owned drag",
+    "A new world discards the old pointer and never writes its drag state",
+    "Tracking loss stops owned drag and rejects further movement",
+    "Invalid analog data fails closed until a fresh POV session",
+    "Disabled config never creates a mapping context or reads raw input",
+    "Tracking alignment failure refuses drag or unhide but preserves menu fallback",
+    "Calibration loss ends owned drag and restores visibility without moving",
+    "Active or unknown Default mapping never duplicates original grip dispatch",
+    "External hide supersedes visibility for the rest of the same POV binding",
+    "Native exit visibility is never rehidden by POV cleanup",
+    "Default controls do not replay continuous joystick turning",
+    "Shortcut reset restores owned visibility before forgetting menu session"
+  ],
+  "count": 23,
+  "headset_verified": false
+}

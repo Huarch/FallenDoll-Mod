@@ -1,0 +1,143 @@
+{
+  "scope": "actual main.lua executed via Lupa; instrumented module order and dance transaction callbacks plus actual adapter/POV controls with strict UObject/native input fixtures",
+  "passed": true,
+  "cases": [
+    {
+      "name": "main_calibrate_tracking_ready_controls_order",
+      "passed": true,
+      "details": {
+        "actual_main_frame_order": [
+          "adapter.observe",
+          "controller.step",
+          "controller.is_calibrated",
+          "tracking.tick",
+          "adapter.observe_menu",
+          "controller.is_calibrated",
+          "tracking.ready",
+          "adapter.input_context",
+          "dance.tick",
+          "controls.tick",
+          "input.tick"
+        ],
+        "calibration_exported_before_tracking": true
+      }
+    },
+    {
+      "name": "post_controls_fresh_observation_before_gesture",
+      "passed": true,
+      "details": {
+        "controls_movement_and_menu_reobserve_before_gesture": true
+      }
+    },
+    {
+      "name": "gesture_stops_owned_drag_before_recenter_or_enter",
+      "passed": true,
+      "details": {
+        "gesture_ends_owned_drag_before_fresh_recenter_or_enter": true
+      }
+    },
+    {
+      "name": "keyboard_drag_end_and_map_discard_order",
+      "passed": true,
+      "details": {
+        "CtrlF9_ends_drag_and_reobserves": true,
+        "load_map_discards_without_old_world_writes": true
+      }
+    },
+    {
+      "name": "failed_or_missing_context_transitions",
+      "passed": true,
+      "details": {
+        "failed_calibration_aborts_remaining_frame": true,
+        "missing_context_propagates_without_commands": true,
+        "uncalibrated_tracking_not_marked_ready": true
+      }
+    },
+    {
+      "name": "actual_adapter_native_POV_only_CtrlF4",
+      "passed": true,
+      "details": {
+        "actual_main_and_adapter_CtrlF4_only_native_local_Hmode_POV": true,
+        "outside_POV_Hmode_or_live_binding_does_not_toggle_menu": true
+      }
+    },
+    {
+      "name": "actual_controls_tracking_readiness_gate",
+      "passed": true,
+      "details": {
+        "actual_controls_reject_failed_tracking_and_uncalibrated_origins": true,
+        "uncalibrated_menu_request_allowed_without_unhide_or_grip": true
+      }
+    },
+    {
+      "name": "actual_controls_gesture_release_fresh_context",
+      "passed": true,
+      "details": {
+        "actual_controls_GrabStart_Grabing_GrabEnd_executed": true,
+        "gesture_fresh_observation_after_drag_release": true
+      }
+    },
+    {
+      "name": "actual_controller_readiness_matches_owned_scene",
+      "passed": true,
+      "details": {
+        "actual_controller_calibration_binding_tracking_participant_and_owned_scene_gate": true
+      }
+    },
+    {
+      "name": "actual_adapter_menu_closing_and_default_mapping_scope",
+      "passed": true,
+      "details": {
+        "default_config_POV_controls_scans_native_menu": true,
+        "closing_collision_hover_drag_unknown_keep_menu_blocking": true,
+        "local_subsystem_default_mapping_boolean_and_unknown_propagated": true,
+        "nil_context_supported": true
+      }
+    },
+    {
+      "name": "actual_native_menu_state_reobserved_for_gesture",
+      "passed": true,
+      "details": {
+        "actual_controls_ToggleMenu_state_seen_by_actual_adapter_before_gesture": true
+      }
+    },
+    {
+      "name": "actual_main_dance_CtrlF4_menu_only_callback",
+      "passed": true,
+      "details": {
+        "actual_main_CtrlF4_uses_dance_toggle_with_non_HPOV_menu_fallback": true,
+        "open_close_without_camera_calibration_recenter_native_Grip_POV_or_Pawn_visibility_writes": true
+      }
+    },
+    {
+      "name": "actual_main_dance_actual_controls_Thumbstick_latch",
+      "passed": true,
+      "details": {
+        "actual_main_and_actual_controls_left_right_Thumbstick_route_to_dance_callback": true,
+        "held_click_requires_release_and_menu_change_is_reobserved": true,
+        "held_Grip_in_uncalibrated_dance_does_not_move_or_unhide_Pawn": true
+      }
+    },
+    {
+      "name": "actual_main_dance_menu_gate_and_map_discard",
+      "passed": true,
+      "details": {
+        "actual_controls_refuse_unapproved_dance_menu_context": true,
+        "actual_main_map_hook_discards_dance_before_invalid_old_world_references_without_native_restore": true
+      }
+    }
+  ],
+  "source_sha256": {
+    "adapter.lua": "de46d18eeb6b1b9c23f08824df753548fe2df2d2585d79f36e804801edc1aef6",
+    "config.lua": "0cafd2c88506f56819c946333b0103414926a52b1d0a271295681acc59883196",
+    "controller.lua": "6cf0ea26f82e600d4d163c0fdbef7fc58d1e5fa85983a0eeb78b376602ceb3b4",
+    "dance_menu.lua": "ede56fc3484c2a2f81d2d7aac607ad4f027b3d373fbb7e9532dbb6412ddd57d2",
+    "input.lua": "ed9e52c02c6986f247792b3729662e4a6111ce7f1d1d1615d215b83552e12586",
+    "main.lua": "ec5455aa2c23b8f50117447c1b326c6dbbe67f645b237f51fa26da9c404e64d5",
+    "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c",
+    "pov_controls.lua": "6175858dce0ad16f6109b2f980d8eff3e36cdb8a252ad7d9df060ed4ace3eef9",
+    "tracking.lua": "dfdbaa723779d74ee49274c69a68c57de6cc39e772def8e2c379bc790e43276c"
+  },
+  "source_unchanged_during_verification": true,
+  "limits": "Offline mocks establish main module order, menu fallback routing and actual control state gates. Dance transaction is instrumented here; its native behavior requires separate dance verification. These checks do not establish live UE4SS, real Enhanced Input mapping, stereo visibility or headset comfort."
+}

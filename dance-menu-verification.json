@@ -1,0 +1,92 @@
+{
+  "scope": "offline actual dance_menu.lua via Lupa, instrumented native UObject/transaction contracts; not real-game/XR validation",
+  "source": "D:\\zhifu\\Desktop\\code\\MotionBridge-GameMod\\outputs\\playtest-firstperson-20261003\\fd_firstperson_stabilizer\\Scripts\\dance_menu.lua",
+  "source_sha256": "ede56fc3484c2a2f81d2d7aac607ad4f027b3d373fbb7e9532dbb6412ddd57d2",
+  "tests_passed": 15,
+  "tests_total": 15,
+  "all_passed": true,
+  "cases": [
+    {
+      "name": "local_owner_and_preflight_no_writes",
+      "passed": true,
+      "details": "watcher/missing references/reflection/H-mode/operation/blend/unknown rejected before mutations"
+    },
+    {
+      "name": "pop_two_then_pawn_view_and_show",
+      "passed": true,
+      "details": "PopKey,PopEnhanced,SetViewTarget,ShowUI"
+    },
+    {
+      "name": "already_pawn_view_does_not_rewrite_camera",
+      "passed": true,
+      "details": "native pawn view remains unchanged on enter/exit"
+    },
+    {
+      "name": "wardrobe_page_waits_for_native_transitions",
+      "passed": true,
+      "details": "waits both transition flags; table/page refresh once only after wardrobe ready"
+    },
+    {
+      "name": "collision_closed_and_keys_released_before_restore",
+      "passed": true,
+      "details": "hidden-visible alone is insufficient; collision closure and known released keys required"
+    },
+    {
+      "name": "camera_CAS_external_change_still_returns_inputs",
+      "passed": true,
+      "details": "external view preserved independently of input-stack restoration"
+    },
+    {
+      "name": "view_index_CAS_preserves_external_choice",
+      "passed": true,
+      "details": "changed native view index blocks camera restore, does not strand inputs"
+    },
+    {
+      "name": "lost_tracking_still_returns_owned_inputs",
+      "passed": true,
+      "details": "tracking is an entry gate, not a restoration identity gate"
+    },
+    {
+      "name": "replaced_stage_world_input_discards_without_old_writes",
+      "passed": true,
+      "details": "system/manager/pawn/world/key/input/owner identity replacement discards old transaction"
+    },
+    {
+      "name": "failed_camera_call_restores_only_when_write_took_effect",
+      "passed": true,
+      "details": "camera-call error before/after native side effect respects view CAS and restores owned input transaction"
+    },
+    {
+      "name": "failed_show_rolls_back_after_collision_and_release",
+      "passed": true,
+      "details": "failed Show retains pending rollback; waits collision/key release; returns original inputs/view"
+    },
+    {
+      "name": "refresh_once_existing_dancer_avatar_unchanged",
+      "passed": true,
+      "details": "one native RefreshCharacter; no actor replacement/animation restart/camera function/PlayerAvatar writes"
+    },
+    {
+      "name": "actor_replacement_does_not_refresh_new_dancer",
+      "passed": true,
+      "details": "character identity replacement is never refreshed as old menu session"
+    },
+    {
+      "name": "discard_map_reset_never_touches_old_objects",
+      "passed": true,
+      "details": "discard and subsequent nil-context tick have no native mutations"
+    },
+    {
+      "name": "option_disabled_preflight_and_refresh_opt_out",
+      "passed": true,
+      "details": "feature default entry gate and dancer refresh opt-out respected"
+    }
+  ],
+  "limitations": [
+    "Native PopDanceInput/PushDanceInput internals are instrumented contracts, not native engine execution.",
+    "Native RefreshCharacter body was separately statically audited; this test verifies invocation count and untouched actor/Avatar identity.",
+    "No headset, tracking, real menu timeline/collision, backend wardrobe synchronization, or interactive input-stack behavior tested."
+  ],
+  "source_unchanged_during_verification": true,
+  "passed": true
+}

@@ -1,0 +1,15 @@
+/_build/
+/dist/
+__pycache__/
+*.py[cod]
+*.zip
+*.pak
+*.uasset
+*.uexp
+*.Cache
+*.dll
+*.key
+*.log
+.env
+.env.*
+install-state.json

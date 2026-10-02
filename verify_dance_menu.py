@@ -1,0 +1,276 @@
+"""Real-Lua offline dance-menu transaction tests. No game, installation, or XR."""
+from pathlib import Path
+import hashlib,json
+from lupa import LuaRuntime
+ROOT=Path(__file__).resolve().parent
+SCRIPT=ROOT/'fd_firstperson_stabilizer/Scripts/dance_menu.lua'
+SOURCE=SCRIPT.read_bytes()
+FIXTURE=r'''
+local f={calls={},logs={},missing=nil,keys={},serial=0}
+local function obj(name,world)
+ f.serial=f.serial+1
+ local o={name=name,address=f.serial,world=world,valid=true}
+ function o:IsValid()return self.valid end
+ function o:GetAddress()return self.address end
+ function o:GetWorld()return self.world end
+ function o:GetOwner()return self.owner end
+ return o
+end
+local function call(name,...)
+ f.calls[#f.calls+1]={name=name,args={...}}
+end
+local world=obj('world');world.world=world
+local pawn=obj('VRPawn',world);pawn.bOperateDisabled=true;pawn.bHBlending=false
+local pc=obj('LocalPC',world)
+local target=obj('DanceView',world);pc.pawn=pawn;pc.target=target
+function pc:GetPawn()return self.pawn end
+function pc:GetViewTarget()return self.target end
+function pc:SetViewTargetWithBlend(target,t,fn,exp,lock)
+ assert(t==0 and fn==0 and exp==0 and lock==false,'unexpected blend arguments')
+ call('SetViewTarget',target)
+ if target==pawn and f.fail_view=='before' then error('view call rejected')end
+ self.target=target
+ if target==pawn and f.fail_view=='after' then error('view call threw after camera changed')end
+end
+function pc:IsInputKeyDown(key)
+ assert(type(key)=='table' and type(key.KeyName)=='string','invalid FKey')
+ if f.input_unknown then return nil end
+ return f.keys[key.KeyName]==true
+end
+local manager=obj('DanceManager',world)
+local system=obj('DanceSystem',world);system.PlayerID=123;system.Character=obj('Dancer',world)
+manager.MyDanceSystem=system;manager.VR_ViewIndex=2
+manager.DanceKeyInputComp=obj('DanceKeyInput',world)
+manager.DanceEnhancedInputComp=obj('DanceEnhancedInput',world)
+manager.DanceKeyInputComp.owner=manager;manager.DanceEnhancedInputComp.owner=manager
+function manager:PopDanceInput(controller)
+ assert(controller==pc,'wrong local controller');call('PopKey',self.DanceKeyInputComp);call('PopEnhanced',self.DanceEnhancedInputComp)
+end
+function manager:PushDanceInput(controller)
+ assert(controller==pc,'wrong local controller');call('PushKey',self.DanceKeyInputComp);call('PushEnhanced',self.DanceEnhancedInputComp)
+end
+function system:RefreshCharacter()call('RefreshCharacter',self.Character)end
+local menu=obj('MainMenu',world);menu.bVisible=false;menu.collision=0
+function menu:ShowUI(right)
+ call('ShowUI',right)
+ if f.fail_show=='throw' then self.collision=1;error('ShowUI failed after collision enabled')end
+ if f.fail_show=='invisible' then self.collision=1;return end
+ self.bVisible=true;self.collision=1
+end
+function menu:HiddenUI()call('HiddenUI');self.bVisible=false end
+local main=obj('MainWidget',world);main.MenuIndex=0;main.bShowingUI=false;main.bHidingUI=false
+function main:SetOnSelected_Event(index)
+ assert(index==2,'dance menu must request wardrobe page');call('SelectPage',index);self.MenuIndex=index;self.bShowingUI=true
+end
+function main:ReassertCurrentPage()call('ReassertPage',self.MenuIndex)end
+local custom=obj('CustomManager',world);custom.PlayerAvatar=obj('OriginalAvatar',world)
+function custom:RefreshTable(kind)assert(kind==0,'unexpected wardrobe table');call('RefreshTable',kind)end
+local reflected=obj('UFunction',world)
+function FName(name)return name end
+function StaticFindObject(path)
+ assert(path:match('^/Script/'),'invalid reflection path')
+ if path==f.missing then return nil end
+ return reflected
+end
+f.ctx={key='world:pc:pawn',pc=pc,pawn=pawn,tracking=true,in_h_mode=false,
+ in_dance=true,menu_allowed=true,menu_open=false,menu_visible=false,
+ dance={owned=true,manager=manager,system=system,menu=menu,main=main,custom=custom,player_id=123}}
+f.world=world;f.pc=pc;f.pawn=pawn;f.target=target;f.manager=manager;f.system=system
+f.menu=menu;f.main=main;f.custom=custom;f.original_avatar=custom.PlayerAvatar;f.original_character=system.Character
+f.obj=obj;f.options={dance_menu={enabled=true,refresh_dancer_on_close=true}}
+function f:observe()
+ self.ctx.menu_visible=self.menu.bVisible
+ self.ctx.menu_open=self.menu.bVisible or self.menu.collision~=0
+ return self.ctx
+end
+function f:count(name)
+ local n=0;for _,c in ipairs(self.calls)do if c.name==name then n=n+1 end end;return n
+end
+function f:sequence()
+ local names={};for _,c in ipairs(self.calls)do names[#names+1]=c.name end;return table.concat(names,',')
+end
+function f:finish_close()
+ self.menu.bVisible=false;self.menu.collision=0;return self:observe()
+end
+function f:start()
+ assert(self.mod.toggle(self:observe(),true)==true,'opening was refused')
+ assert(self:sequence()=='PopKey,PopEnhanced,SetViewTarget,ShowUI','bad opening order: '..self:sequence())
+ assert(self.pc.target==self.pawn and self.mod.active(),'menu did not retain transaction')
+end
+return f
+'''
+CASES={
+'local_owner_and_preflight_no_writes':r'''
+for _,reason in ipairs({'watcher','missing_character','missing_input','reflection','H_mode','not_disabled','H_blending','unknown_H_mode'})do
+ local f=fresh()
+ if reason=='watcher'then f.ctx.dance.owned=false
+ elseif reason=='missing_character'then f.system.Character.valid=false
+ elseif reason=='missing_input'then f.manager.DanceEnhancedInputComp.valid=false
+ elseif reason=='reflection'then f.missing='/Script/Angelscript.A_VR_Actor_MainMenu:ShowUI'
+ elseif reason=='H_mode'then f.ctx.in_h_mode=true
+ elseif reason=='not_disabled'then f.pawn.bOperateDisabled=false
+ elseif reason=='H_blending'then f.pawn.bHBlending=true
+ elseif reason=='unknown_H_mode'then f.ctx.in_h_mode=nil end
+ assert(f.mod.toggle(f:observe(),true)==false,'unsafe preflight accepted: '..reason)
+ assert(#f.calls==0 and not f.mod.active(),'preflight wrote state: '..reason)
+end
+return 'watcher/missing references/reflection/H-mode/operation/blend/unknown rejected before mutations'
+''',
+'pop_two_then_pawn_view_and_show':r'''
+local f=fresh();f:start()
+assert(f.manager.VR_ViewIndex==2 and f.system.Character==f.original_character)
+assert(f.custom.PlayerAvatar==f.original_avatar and f.pawn.bOperateDisabled==true and f.pawn.bHBlending==false)
+return f:sequence()
+''',
+'already_pawn_view_does_not_rewrite_camera':r'''
+local f=fresh();f.pc.target=f.pawn
+assert(f.mod.toggle(f:observe(),false)==true)
+assert(f:sequence()=='PopKey,PopEnhanced,ShowUI')
+f.mod.toggle(f:observe(),false);f.mod.tick(f:finish_close())
+assert(f:count('SetViewTarget')==0 and f:count('PushKey')==1)
+return 'native pawn view remains unchanged on enter/exit'
+''',
+'wardrobe_page_waits_for_native_transitions':r'''
+local f=fresh();f:start();f.main.bHidingUI=true;f.mod.tick(f:observe())
+assert(f:count('SelectPage')==0 and f:count('RefreshTable')==0)
+f.main.bHidingUI=false;f.main.bShowingUI=true;f.mod.tick(f:observe())
+assert(f:count('SelectPage')==0)
+f.main.bShowingUI=false;f.mod.tick(f:observe())
+assert(f:count('SelectPage')==1 and f:count('RefreshTable')==0 and f:count('ReassertPage')==0)
+f.mod.tick(f:observe());assert(f:count('RefreshTable')==0)
+f.main.bShowingUI=false;f.mod.tick(f:observe())
+assert(f:count('RefreshTable')==1 and f:count('ReassertPage')==1)
+for i=1,20 do f.mod.tick(f:observe())end
+assert(f:count('RefreshTable')==1 and f:count('SelectPage')==1)
+return 'waits both transition flags; table/page refresh once only after wardrobe ready'
+''',
+'collision_closed_and_keys_released_before_restore':r'''
+local f=fresh();f:start();assert(f.mod.toggle(f:observe(),true)==true)
+f.mod.tick(f:observe())
+assert(f.mod.active() and f.pc.target==f.pawn and f:count('PushKey')==0)
+f.keys.OculusTouch_Right_A_Click=true;f.mod.tick(f:finish_close())
+assert(f.mod.active() and f:count('PushKey')==0)
+f.keys.OculusTouch_Right_A_Click=false;f.input_unknown=true;f.mod.tick(f:observe())
+assert(f.mod.active() and f:count('PushKey')==0)
+f.input_unknown=false;f.mod.tick(f:observe())
+assert(not f.mod.active() and f.pc.target==f.target)
+assert(f:count('PushKey')==1 and f:count('PushEnhanced')==1 and f:count('RefreshCharacter')==1)
+return 'hidden-visible alone is insufficient; collision closure and known released keys required'
+''',
+'camera_CAS_external_change_still_returns_inputs':r'''
+local f=fresh();f:start();local external=f.obj('ExternalView',f.world);f.pc.target=external
+f.mod.tick(f:observe());assert(f:count('HiddenUI')==1 and f:count('PushKey')==0)
+f.mod.tick(f:finish_close())
+assert(f.pc.target==external and f:count('SetViewTarget')==1)
+assert(f:count('PushKey')==1 and f:count('PushEnhanced')==1 and not f.mod.active())
+return 'external view preserved independently of input-stack restoration'
+''',
+'view_index_CAS_preserves_external_choice':r'''
+local f=fresh();f:start();f.manager.VR_ViewIndex=4
+f.mod.toggle(f:observe(),false);f.mod.tick(f:finish_close())
+assert(f.pc.target==f.pawn and f:count('SetViewTarget')==1 and f.manager.VR_ViewIndex==4)
+assert(f:count('PushKey')==1 and not f.mod.active())
+return 'changed native view index blocks camera restore, does not strand inputs'
+''',
+'lost_tracking_still_returns_owned_inputs':r'''
+local f=fresh();f:start();f.ctx.tracking=false
+assert(f.mod.toggle(f:observe(),false)==true,'tracking loss dropped owned menu transaction')
+f.mod.tick(f:finish_close())
+assert(f:count('PushKey')==1 and f:count('PushEnhanced')==1 and f.pc.target==f.target)
+return 'tracking is an entry gate, not a restoration identity gate'
+''',
+'replaced_stage_world_input_discards_without_old_writes':r'''
+for _,reason in ipairs({'system','manager','pawn','world','key_input','enhanced_input','key','owner'})do
+ local f=fresh();f:start();local n=#f.calls
+ if reason=='system'then f.ctx.dance.system=f.obj('OtherSystem',f.world)
+ elseif reason=='manager'then f.ctx.dance.manager=f.obj('OtherManager',f.world)
+ elseif reason=='pawn'then f.ctx.pawn=f.obj('OtherPawn',f.world)
+ elseif reason=='world'then f.pawn.world=f.obj('OtherWorld')
+ elseif reason=='key_input'then f.manager.DanceKeyInputComp=f.obj('OtherKeyInput',f.world)
+ elseif reason=='enhanced_input'then f.manager.DanceEnhancedInputComp=f.obj('OtherEnhancedInput',f.world)
+ elseif reason=='key'then f.ctx.key='otherbinding'
+ elseif reason=='owner'then f.ctx.dance.owned=false end
+ f.mod.tick(f:finish_close())
+ assert(#f.calls==n and not f.mod.active(),'old object writes on replacement: '..reason)
+end
+return 'system/manager/pawn/world/key/input/owner identity replacement discards old transaction'
+''',
+'failed_camera_call_restores_only_when_write_took_effect':r'''
+for _,failure in ipairs({'before','after'})do
+ local f=fresh();f.fail_view=failure
+ assert(f.mod.toggle(f:observe(),true)==false)
+ assert(f.mod.active() and f:count('PopKey')==1 and f:count('ShowUI')==0)
+ f.mod.tick(f:finish_close())
+ assert(not f.mod.active() and f:count('PushKey')==1 and f.pc.target==f.target,
+  'camera-call failure leaked temporary view: '..failure)
+ assert(f:count('SetViewTarget')==(failure=='after' and 2 or 1))
+end
+return 'camera-call error before/after native side effect respects view CAS and restores owned input transaction'
+''',
+'failed_show_rolls_back_after_collision_and_release':r'''
+for _,failure in ipairs({'throw','invisible'})do
+ local f=fresh();f.fail_show=failure
+ assert(f.mod.toggle(f:observe(),true)==false)
+ assert(f.mod.active() and f:count('HiddenUI')==1 and f:count('PushKey')==0 and f.pc.target==f.pawn)
+ f.mod.tick(f:observe());assert(f.mod.active() and f:count('PushKey')==0)
+ f.keys.E=true;f.mod.tick(f:finish_close());assert(f:count('PushKey')==0)
+ f.keys.E=false;f.mod.tick(f:observe())
+ assert(not f.mod.active() and f:count('PushKey')==1 and f.pc.target==f.target)
+end
+return 'failed Show retains pending rollback; waits collision/key release; returns original inputs/view'
+''',
+'refresh_once_existing_dancer_avatar_unchanged':r'''
+local f=fresh();f:start();f.mod.toggle(f:observe(),false);f.mod.tick(f:finish_close())
+for i=1,40 do f.mod.tick(f:observe())end
+assert(f:count('RefreshCharacter')==1 and f.custom.PlayerAvatar==f.original_avatar)
+assert(f.system.Character==f.original_character and f.manager.MyDanceSystem==f.system)
+for _,c in ipairs(f.calls)do
+ assert(c.name~='CreateCharacter' and c.name~='ClearCharacter' and c.name~='PlayDance' and c.name~='ChangeCamera')
+end
+return 'one native RefreshCharacter; no actor replacement/animation restart/camera function/PlayerAvatar writes'
+''',
+'actor_replacement_does_not_refresh_new_dancer':r'''
+local f=fresh();f:start();local other=f.obj('RespawnedDancer',f.world);f.system.Character=other
+f.mod.toggle(f:observe(),false);f.mod.tick(f:finish_close())
+assert(f:count('RefreshCharacter')==0,'refreshed a dancer replacement outside original session')
+return 'character identity replacement is never refreshed as old menu session'
+''',
+'discard_map_reset_never_touches_old_objects':r'''
+local f=fresh();f:start();local n=#f.calls
+f.mod.discard();f.mod.tick(nil)
+assert(not f.mod.active() and #f.calls==n)
+return 'discard and subsequent nil-context tick have no native mutations'
+''',
+'option_disabled_preflight_and_refresh_opt_out':r'''
+local f=fresh();f.options.dance_menu.enabled=false
+assert(f.mod.toggle(f:observe(),true)==false and #f.calls==0)
+f=fresh();f.options.dance_menu.refresh_dancer_on_close=false;f:start()
+f.mod.toggle(f:observe(),false);f.mod.tick(f:finish_close())
+assert(f:count('PushKey')==1 and f:count('RefreshCharacter')==0)
+return 'feature default entry gate and dancer refresh opt-out respected'
+'''
+}
+results=[]
+for name,case in CASES.items():
+ L=LuaRuntime(unpack_returned_tuples=True)
+ module=L.execute(SOURCE.decode('utf8'))
+ def fresh():
+  f=L.execute(FIXTURE)
+  f.mod=module.open(f.options,lambda msg:f.logs.__setitem__(len(f.logs)+1,msg))
+  return f
+ L.globals().fresh=fresh
+ try:results.append({'name':name,'passed':True,'details':L.execute(case)})
+ except Exception as exc:results.append({'name':name,'passed':False,'error':str(exc)})
+report={'scope':'offline actual dance_menu.lua via Lupa, instrumented native UObject/transaction contracts; not real-game/XR validation',
+ 'source':str(SCRIPT),'source_sha256':hashlib.sha256(SOURCE).hexdigest(),
+ 'tests_passed':sum(x['passed'] for x in results),'tests_total':len(results),
+ 'all_passed':all(x['passed'] for x in results),'cases':results,
+ 'limitations':['Native PopDanceInput/PushDanceInput internals are instrumented contracts, not native engine execution.',
+ 'Native RefreshCharacter body was separately statically audited; this test verifies invocation count and untouched actor/Avatar identity.',
+ 'No headset, tracking, real menu timeline/collision, backend wardrobe synchronization, or interactive input-stack behavior tested.']}
+report['source_unchanged_during_verification']=SOURCE==SCRIPT.read_bytes()
+report['passed']=report['all_passed'] and report['source_unchanged_during_verification']
+path=ROOT/'dance-menu-verification.json';path.write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n',encoding='utf8')
+print(json.dumps({'all_passed':report['all_passed'],'passed':report['tests_passed'],'total':len(results),'source_sha256':report['source_sha256'],
+ 'failed':[{'name':x['name'],'error':x['error']} for x in results if not x['passed']]},ensure_ascii=False,indent=2))
+raise SystemExit(0 if report['all_passed'] else 1)

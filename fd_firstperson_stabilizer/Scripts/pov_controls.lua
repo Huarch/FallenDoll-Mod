@@ -1,0 +1,204 @@
+-- Restore the native Touch view controls that IMC_Default removal drops in POV.
+-- Calls original Pawn methods; never writes Camera/HMD pose or game input maps.
+-- Thumbstick click opens the menu; X/A and Y/B remain native cycle/close.
+local M={}
+local function finite(v) return type(v)=='number' and v==v and math.abs(v)<math.huge end
+local function valid(object)
+    local ok,result=pcall(function()return object and object:IsValid() end)
+    return ok and result==true
+end
+function M.open(config,log)
+    local options=config.pov_controls or {}
+    log=log or function()end
+    local state
+    local last_reason
+    local function aligned(ctx)
+        return ctx and ctx.in_pov==true and ctx.in_h_mode==true and ctx.in_dance~=true
+            and ctx.calibrated==true and ctx.tracking_ready==true and ctx.tracking==true
+    end
+    local function report(reason)
+        if last_reason~=reason then last_reason=reason;log('POV CONTROLS: '..reason) end
+    end
+    local function end_owned(ctx)
+        if not state or not state.owned then return end
+        local index=state.owned;state.owned=nil
+        -- A map/Pawn/participant change never writes back through old references.
+        if ctx and ctx.key==state.key and ctx.pawn==state.pawn and valid(ctx.pawn)
+            and ctx.pawn.GrabIndex==index then
+            ctx.pawn:GrabEnd()
+            assert(ctx.pawn.GrabIndex==0,'native GrabEnd did not release owned POV drag')
+        end
+    end
+    local function visibility(ctx,required)
+        if not state then return end
+        local owned=state.visible
+        if not ctx or ctx.key~=state.key or ctx.pawn~=state.pawn or not valid(ctx.pawn)
+            or ctx.in_pov~=true then
+            -- Native Leave unhides the Pawn. Never re-hide it after POV exit.
+            state.visible=nil;return
+        end
+        required=required and aligned(ctx)
+        if owned and ctx.pawn.bHidden~=false then
+            state.visible=nil;state.visibility_superseded=true;return
+        end
+        if state.visibility_superseded then return end
+        if required then
+            assert(type(ctx.pawn.bHidden)=='boolean','native Pawn bHidden is not reflected as bool')
+            if ctx.pawn.bHidden==true then
+                ctx.pawn:SetActorHiddenInGame(false)
+                assert(ctx.pawn.bHidden==false,'native POV Pawn could not show its hands/rays')
+                state.visible=true
+            end
+        elseif owned then
+            state.visible=nil
+            -- Restore only our false value, only inside the same native POV.
+            if ctx.pawn.bHidden==false then ctx.pawn:SetActorHiddenInGame(true) end
+        end
+    end
+    local function key(name)
+        assert(type(FName)=='function','FKey/FName constructor unavailable')
+        return {KeyName=FName(name)}
+    end
+    local keys
+    local function prepare_keys()
+        if keys then return end
+        assert((options.profile or 'touch')=='touch','POV controls require the confirmed Oculus Touch profile')
+        keys={}
+        for _,hand in ipairs({'Left','Right'}) do
+            local prefix='OculusTouch_'..hand..'_'
+            keys[hand]={grip=key(prefix..'Grip_Axis'),menu=key(prefix..'Thumbstick_Click')}
+        end
+        keys.turn=key('OculusTouch_Right_Thumbstick_X')
+    end
+    local function analog(ctx,k)
+        local value=ctx.pc:GetInputAnalogKeyState(k)
+        assert(finite(value) and value>=-1.01 and value<=1.01,'invalid native analog key sample')
+        return value
+    end
+    local function tracked(pawn,hand)
+        if options.require_controller_tracking==false then return true end
+        local controller=hand=='Left' and pawn.L_MC_Hand or pawn.R_MC_Hand
+        return valid(controller) and controller:IsTracked()==true
+    end
+    local function tick(ctx)
+        local result={moved=false,grabbing=false,menu_requested=false}
+        if options.enabled==false then end_owned(ctx);visibility(ctx,false);state=nil;report('disabled');return result end
+        if not ctx or not ctx.key or not valid(ctx.pc) or not valid(ctx.pawn) then
+            state=nil;report('waiting for a verified local native VR context');return result
+        end
+        if not state or state.key~=ctx.key or state.pawn~=ctx.pawn or state.pc~=ctx.pc
+            or state.target~=ctx.target_key then
+            if state and state.key==ctx.key and state.pawn==ctx.pawn then end_owned(ctx);visibility(ctx,false) end
+            state={key=ctx.key,pawn=ctx.pawn,pc=ctx.pc,target=ctx.target_key,owned=nil,
+                turn_armed=false,
+                hands={Left={grip=false,grip_armed=false,menu=false,menu_armed=false},
+                       Right={grip=false,grip_armed=false,menu=false,menu_armed=false}}}
+        end
+        local h_pov=ctx.in_pov==true and ctx.in_h_mode==true and ctx.in_dance~=true
+        local dance=ctx.in_dance==true and ctx.menu_allowed==true and type(ctx.menu_toggle)=='function'
+        if not h_pov and not dance then
+            end_owned(ctx);visibility(ctx,false);state=nil;report('inactive outside native H-POV or verified local dance menu');return result
+        end
+        if state.blocked then report('inactive after a native interface failure; leave POV before retrying');return result end
+        if ctx.tracking~=true or type(ctx.menu_open)~='boolean' then
+            end_owned(ctx);visibility(ctx,ctx.menu_open==true);report('waiting for valid tracking and known menu state');return result
+        end
+        if not aligned(ctx) then end_owned(ctx) end
+        visibility(ctx,ctx.menu_open or state.owned~=nil)
+        prepare_keys()
+        local press=options.grip_press_threshold or 0.8
+        local release=options.grip_release_threshold or 0.25
+        assert(finite(press) and finite(release) and 0<=release and release<press and press<=1,'invalid grip thresholds')
+        local changes={}
+        for _,hand in ipairs({'Left','Right'}) do
+            local h=state.hands[hand]
+            local value=analog(ctx,keys[hand].grip)
+            assert(value>=-0.01,'grip input cannot be negative')
+            local down=h.grip and value>release or value>=press
+            local menu=ctx.pc:IsInputKeyDown(keys[hand].menu)
+            assert(type(menu)=='boolean','native Thumbstick_Click key state is not boolean')
+            changes[hand]={grip=down and not h.grip,menu=menu and not h.menu}
+            h.grip=down;h.menu=menu
+            if not down then h.grip_armed=true end
+            if not menu then h.menu_armed=true end
+        end
+        -- An entry while already held does nothing until that control releases.
+        if options.menu~=false then
+            for _,hand in ipairs({'Left','Right'}) do
+                local h=state.hands[hand]
+                if changes[hand].menu and h.menu_armed then
+                    h.menu_armed=false;end_owned(ctx)
+                    if dance then result.menu_requested=ctx.menu_toggle(hand=='Right')==true
+                    else ctx.pawn:ToggleMenu(hand=='Right');result.menu_requested=true end
+                    report('native menu requested by '..hand..' thumbstick click')
+                    return result -- menu state/visibility can change synchronously
+                end
+            end
+        end
+        if not aligned(ctx) then
+            end_owned(ctx);visibility(ctx,false)
+            for _,h in pairs(state.hands)do if h.grip then h.grip_armed=false end end
+            report('view movement paused: calibration/shared tracking is not ready');return result
+        end
+        if ctx.menu_open or ctx.pawn.bOperateDisabled~=false then
+            end_owned(ctx)
+            visibility(ctx,ctx.menu_open)
+            -- Held grips must release after the menu closes before dragging again.
+            for _,h in pairs(state.hands)do if h.grip then h.grip_armed=false end end
+            report('view movement paused while menu/interaction is active');return result
+        end
+        -- A third-party restoration of Default would already dispatch Grabing.
+        -- Unknown mapping state also disables raw Grip replay to prevent doubles.
+        if options.grip~=false and ctx.default_input_active==false then
+            if state.owned then
+                local hand=state.owned==1 and 'Left' or 'Right'
+                if not state.hands[hand].grip or not tracked(ctx.pawn,hand) then end_owned(ctx);visibility(ctx,false)
+                elseif ctx.pawn.GrabIndex~=state.owned then state.owned=nil
+                else
+                    ctx.pawn:Grabing(state.owned)
+                    result.moved=true;result.grabbing=true;return result
+                end
+            end
+            if ctx.pawn.GrabIndex==0 then
+                for _,hand in ipairs({'Left','Right'}) do
+                    local h=state.hands[hand]
+                    if changes[hand].grip and h.grip_armed and tracked(ctx.pawn,hand) then
+                        local index=hand=='Left' and 1 or 2
+                        h.grip_armed=false;ctx.pawn:GrabStart(index)
+                        assert(ctx.pawn.GrabIndex==index,'native GrabStart refused the selected hand')
+                        state.owned=index;result.grabbing=true
+                        visibility(ctx,true)
+                        report('native '..hand..' POV grip drag started');return result
+                    end
+                end
+            end
+        elseif state.owned then
+            end_owned(ctx);visibility(ctx,false)
+        end
+        if options.turn==true and ctx.default_input_active==false and not state.owned and ctx.pawn.GrabIndex==0 and tracked(ctx.pawn,'Right') then
+            local x=analog(ctx,keys.turn)
+            local threshold=options.turn_deadzone or 0.6
+            assert(finite(threshold) and threshold>0 and threshold<1,'invalid turn deadzone')
+            if math.abs(x)<0.25 then state.turn_armed=true end
+            if math.abs(x)>=threshold and state.turn_armed then
+                ctx.pawn:PawnRotate(x<0)
+                result.moved=true;report('native POV thumbstick turn')
+            end
+        end
+        return result
+    end
+    return {
+        tick=function(ctx)
+            local ok,result=pcall(tick,ctx)
+            if ok then return result end
+            pcall(end_owned,ctx)
+            pcall(visibility,ctx,false)
+            if state then state.blocked=true end
+            report('native input interface unavailable: '..tostring(result))
+            return {moved=false,grabbing=false,menu_requested=false,error=tostring(result)}
+        end,
+        reset=function(ctx)end_owned(ctx);visibility(ctx,false);state=nil;last_reason=nil end,
+        readiness=function()return {active=state~=nil and not state.blocked,grabbing=state and state.owned~=nil,reason=last_reason}end,
+    }
+end
+return M

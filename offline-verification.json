@@ -1,0 +1,171 @@
+{
+  "scope": "pure Lua executed via Lupa; independent NumPy affine transform oracle; no game/headset execution",
+  "passed": true,
+  "cases": [
+    {
+      "name": "native_positive_xy_and_origin_minus_88_drift",
+      "passed": true,
+      "details": {
+        "native_eye_cm": [
+          64.0,
+          -34.0,
+          -88.0
+        ],
+        "fixed_eye_cm": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "name": "full_parent_frame_uniform_scale_nonuniform_scene_scale",
+      "passed": true,
+      "details": {
+        "scenarios": 40,
+        "max_world_eye_error_cm": 2.3789921560227195e-13,
+        "nonuniform_scene_scale_preserved": true
+      }
+    },
+    {
+      "name": "preserve_post_entry_6dof_and_head_pitch_roll",
+      "passed": true,
+      "details": {
+        "preserved_move_cm": [
+          13.857191970206372,
+          -7.487538360559391,
+          6.300000000000011
+        ],
+        "pitch_roll_preserved": true
+      }
+    },
+    {
+      "name": "leave_restore_reentry_translation_and_heading",
+      "passed": true,
+      "details": {
+        "entries": 2,
+        "restores": 2,
+        "new_head_translation_and_yaw_recalibrated": true
+      }
+    },
+    {
+      "name": "head_movement_does_not_recalibrate_participant_change_does",
+      "passed": true,
+      "details": {
+        "physical_tracking_frames": 20,
+        "continuous_recenter_writes": 0,
+        "participant_change_writes": 1
+      }
+    },
+    {
+      "name": "coldattach_and_invalid_tracking_wait",
+      "passed": true,
+      "details": {
+        "coldattach_waited": true,
+        "untracked_entry_waited": true,
+        "tracked_retry_succeeded": true
+      }
+    },
+    {
+      "name": "replacement_identity_and_world_reset_no_cross_restore",
+      "passed": true,
+      "details": {
+        "new_identity_never_received_old_baseline": true,
+        "map_reset_coldattach_waited": true
+      }
+    },
+    {
+      "name": "exit_origin_compare_and_swap_respects_external_edit",
+      "passed": true,
+      "details": {
+        "superseded_origin_preserved": true
+      }
+    },
+    {
+      "name": "same_pov_same_participant_native_reentry_signature",
+      "passed": true,
+      "details": {
+        "same_state_native_entry_repaired_once": true,
+        "ordinary_motion_and_external_origin_not_overwritten": true
+      }
+    },
+    {
+      "name": "optional_target_follow_preserves_head_6dof",
+      "passed": true,
+      "details": {
+        "target_animation_frames": 7,
+        "target_world_delta_exact": true,
+        "tracking_translation_and_yaw_retained": true,
+        "head_only_frame_no_write": true
+      }
+    },
+    {
+      "name": "optional_follow_respects_external_origin_and_moving_parent",
+      "passed": true,
+      "details": {
+        "external_origin_retained_and_follow_paused": true,
+        "native_parent_follow_not_doubled": true
+      }
+    },
+    {
+      "name": "optional_follow_large_target_jump_cutoff_and_recenter",
+      "passed": true,
+      "details": {
+        "greater_than_25_cm_jump_pauses_until_manual_recenter": true,
+        "explicit_recenter_rearms_follow": true
+      }
+    },
+    {
+      "name": "unsupported_nonuniform_parent_rejected",
+      "passed": true,
+      "details": {
+        "nonuniform_parent_rejected": true
+      }
+    },
+    {
+      "name": "unreasonable_or_invalid_tracking_pose_rejected",
+      "passed": true,
+      "details": {
+        "invalid_and_out_of_bounds_pose_rejected": true
+      }
+    },
+    {
+      "name": "unreal_rotator_pitch_roll_signs_and_roundtrip",
+      "passed": true,
+      "details": {
+        "rotations": 65,
+        "positive_pitch_looks_up": true,
+        "positive_roll_rotates_y_towards_minus_z": true
+      }
+    },
+    {
+      "name": "adapter_local_world_scope_flags_and_real_write_callbacks",
+      "passed": true,
+      "details": {
+        "actual_adapter_and_controller_executed": true,
+        "local_owner_and_world_scope": true,
+        "outside_h_mode_entry_rejected_leave_allowed": true,
+        "unknown_menu_state_retained_for_fail_closed_input": true,
+        "no_per_frame_global_scan": true,
+        "relative_properties_roundtrip": true,
+        "K2_SetRelativeTransform_arguments_verified": true,
+        "invalid_flags_or_nonlocal_or_cross_world_rejected": true,
+        "nil_observation_shortcut_handled": true,
+        "animation_camera_world_position_plus_native_forward_10_cm": true
+      }
+    }
+  ],
+  "source_sha256": {
+    "adapter.lua": "de46d18eeb6b1b9c23f08824df753548fe2df2d2585d79f36e804801edc1aef6",
+    "config.lua": "0cafd2c88506f56819c946333b0103414926a52b1d0a271295681acc59883196",
+    "controller.lua": "6cf0ea26f82e600d4d163c0fdbef7fc58d1e5fa85983a0eeb78b376602ceb3b4",
+    "dance_menu.lua": "ede56fc3484c2a2f81d2d7aac607ad4f027b3d373fbb7e9532dbb6412ddd57d2",
+    "input.lua": "ed9e52c02c6986f247792b3729662e4a6111ce7f1d1d1615d215b83552e12586",
+    "main.lua": "ec5455aa2c23b8f50117447c1b326c6dbbe67f645b237f51fa26da9c404e64d5",
+    "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c",
+    "pov_controls.lua": "6175858dce0ad16f6109b2f980d8eff3e36cdb8a252ad7d9df060ed4ace3eef9",
+    "tracking.lua": "dfdbaa723779d74ee49274c69a68c57de6cc39e772def8e2c379bc790e43276c"
+  },
+  "source_unchanged_during_verification": true,
+  "runtime_api_validation": "Not established by these pure module tests. Adapter reflection and game-thread calls require explicit UFunction contracts or a later runtime test."
+}

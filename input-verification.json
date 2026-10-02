@@ -1,0 +1,30 @@
+{
+  "passed": true,
+  "source_sha256": "ed9e52c02c6986f247792b3729662e4a6111ce7f1d1d1615d215b83552e12586",
+  "source_unchanged_during_verification": true,
+  "offline_only": true,
+  "checks": [
+    "Default disabled never reads input or creates native mappings",
+    "Explicit enable without verified consumer stays inactive",
+    "Unverified device consumer is closed and no raw polling occurs",
+    "Enable while held is disarmed until complete release",
+    "Opposite hands cannot form same-hand combo",
+    "Same hand fires once while held, including POV mapping change",
+    "Partial release cannot rearm and analog hysteresis rejects jitter",
+    "Opening or unknown menu closes mappings and clears latch",
+    "World/pawn binding change closes old mappings and held pose cannot fire",
+    "Invalid analog value closes mapping and refuses action",
+    "Reset is idempotent and closes active context",
+    "Index profile uses Trackpad Force and never A menu button",
+    "Native candidate constructs real transient chord context before raw polling",
+    "Missing chord reflection causes no input reads or mapping mutation",
+    "MapKey failure leaves native game input contexts untouched and no polling",
+    "Failure after native add removes only the new transient context",
+    "Native ForEach with zero-based callback index validates storage order"
+  ],
+  "count": 17,
+  "native_consumer_implemented": true,
+  "enabled_by_default": false,
+  "headset_verified": false,
+  "actual_consumption_verified": false
+}

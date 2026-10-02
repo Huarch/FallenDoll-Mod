@@ -1,0 +1,2 @@
+# Preserve the exact bytes checked by manifests and verification reports.
+* -text

@@ -1,0 +1,76 @@
+"""Package the standalone scripts and authored docs only; never install or launch."""
+from pathlib import Path
+import hashlib, json, zipfile, sys
+ROOT=Path(__file__).resolve().parent
+MOD=ROOT/'fd_firstperson_stabilizer'
+FILES=['main.lua','adapter.lua','controller.lua','math3d.lua','config.lua','input.lua','tracking.lua','pov_controls.lua','dance_menu.lua']
+manifest={'version':'0.2.0-vr-candidate','edition':'Playtest-native-VR',
+          'exe_sha256':'290760a7b8c57d4a841fb3484f3159aec8f3164cb9a797e185c60f851b51f57d',
+          'pak02_sha256':'1bd834d1bd5992e8c65436b21687527a53c3ad2e58aa7651e877a876738978ea',
+          'pak29_sha256':'c307c372a19451433d83b5d9229e4526eab5ab652c12ca53a44ae994f411caaf',
+          'runtime_verified':False,'headset_verified':False,
+          'default_touch_gesture':False,'default_position_follow':False,
+          'default_pov_grip':True,'default_pov_menu':True,'default_shared_tracking_origin':True,
+          'default_local_dance_wardrobe':True,
+          'payload':{'Scripts\\'+name:hashlib.sha256((MOD/'Scripts'/name).read_bytes()).hexdigest() for name in FILES}}
+(ROOT/'package-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
+launchers={'Install VR.cmd':('Install-Mod.ps1',False,False),
+           'Install Quest Gesture Test.cmd':('Install-Mod.ps1',True,False),
+           'Install Quest Follow Test.cmd':('Install-Mod.ps1',True,True),
+           'Uninstall VR.cmd':('Uninstall-Mod.ps1',False,False)}
+for name,(script,touch,follow) in launchers.items():
+    # Package paths stay data in environment variables, never interpolated PS code.
+    command="& (Join-Path $env:FDVR_PACKAGE_DIR '"+script+"')"
+    if script=='Install-Mod.ps1':
+        command+=" -EnableTouchGesture:($env:FDVR_ENABLE_TOUCH -eq '1') -EnablePositionFollow:($env:FDVR_ENABLE_FOLLOW -eq '1')"
+    body='@echo off\nsetlocal DisableDelayedExpansion\nset "PSModulePath=%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\Modules"\nset "FDVR_PACKAGE_DIR=%~dp0"\nset "FDVR_ENABLE_TOUCH='+str(int(touch))+'"\nset "FDVR_ENABLE_FOLLOW='+str(int(follow))+'"\npowershell.exe -NoProfile -ExecutionPolicy Bypass -Command "'+command+'"\nif errorlevel 1 echo Installation or removal did not complete. Read the error above.\npause\n'
+    (ROOT/name).write_bytes(body.replace('\n','\r\n').encode('ascii'))
+if '--manifest-only' in sys.argv:
+    print('Generated current manifest and launchers; archive unchanged.')
+    raise SystemExit(0)
+reports=['offline-verification.json','input-verification.json','offline-tracking-verification.json',
+         'pov-controls-verification.json','integration-verification.json','dance-menu-verification.json',
+         'dance-adapter-verification.json','installation-verification.json','launcher-verification.json']
+for name in reports:
+    data=json.loads((ROOT/name).read_text(encoding='utf-8'))
+    assert data.get('passed') is True, 'Verification failed: '+name
+    if isinstance(data.get('source_sha256'),dict):
+        expected={key.split('\\')[-1]:value for key,value in manifest['payload'].items()}
+        assert all(expected.get(script)==digest for script,digest in data['source_sha256'].items()), 'Stale source report: '+name
+        if name in ['offline-verification.json','integration-verification.json']:assert set(data['source_sha256'])==set(expected)
+    elif name in ['input-verification.json','offline-tracking-verification.json','pov-controls-verification.json','dance-menu-verification.json']:
+        script={'input-verification.json':'input.lua','offline-tracking-verification.json':'tracking.lua','pov-controls-verification.json':'pov_controls.lua','dance-menu-verification.json':'dance_menu.lua'}[name]
+        assert data['source_sha256']==manifest['payload']['Scripts\\'+script], 'Stale module report: '+name
+    if name=='installation-verification.json':
+        assert data['source_payload']==manifest['payload']
+        for script,digest in data['source_installers'].items():
+            assert hashlib.sha256((ROOT/script).read_bytes()).hexdigest()==digest
+    if name=='launcher-verification.json':
+        for script,digest in data['source_launchers'].items():
+            assert hashlib.sha256((ROOT/script).read_bytes()).hexdigest()==digest
+deliver=['README.md','ANALYSIS.md','Install-Mod.ps1','Uninstall-Mod.ps1','package-manifest.json',
+         'analysis/vr/DANCE-MENU-CONTRACT.md','analysis/vr/DANCE-CAMERA-OUTFIT.md',
+         'offline-verification.json','input-verification.json','offline-tracking-verification.json',
+         'pov-controls-verification.json','integration-verification.json','dance-menu-verification.json','dance-adapter-verification.json',
+         'installation-verification.json','launcher-verification.json',*launchers]
+archive=ROOT/'FDVRComfort-Playtest-v0.2.0-candidate.zip'
+with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+    for relative in deliver:
+        if (ROOT/relative).is_file():z.write(ROOT/relative,'FDVRComfort-Playtest-v0.2.0/'+relative)
+    for name in FILES:z.write(MOD/'Scripts'/name,'FDVRComfort-Playtest-v0.2.0/fd_firstperson_stabilizer/Scripts/'+name)
+with zipfile.ZipFile(archive) as z:
+    assert z.testzip() is None
+    assert len(z.namelist())==len(set(z.namelist()))
+    assert not any(x.lower().endswith(('.uasset','.uexp','.pak','.dll','.cache','.key')) for x in z.namelist())
+    for name in FILES:
+        data=z.read('FDVRComfort-Playtest-v0.2.0/fd_firstperson_stabilizer/Scripts/'+name)
+        assert hashlib.sha256(data).hexdigest()==manifest['payload']['Scripts\\'+name]
+    for name in launchers:
+        data=z.read('FDVRComfort-Playtest-v0.2.0/'+name)
+        assert data.isascii() and b'\n' not in data.replace(b'\r\n',b'')
+result={'passed':True,'archive':archive.name,'sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),
+        'files':len(z.namelist()),'bytes':archive.stat().st_size,'source_scripts':len(FILES),
+        'payload_hashes_verified':True,'archive_readback_verified':True,
+        'game_assets_in_package':False,'installed':False,'runtime_verified':False}
+(ROOT/'package-verification.json').write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')
+print(json.dumps(result,indent=2))

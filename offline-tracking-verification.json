@@ -1,0 +1,121 @@
+{
+  "scope": "actual candidate tracking.lua executed through Lupa with strict UObject/attachment fixtures; no game or headset run",
+  "passed": true,
+  "cases": [
+    {
+      "name": "entry_exit_preserves_latest_tracking_pose",
+      "passed": true,
+      "details": {
+        "original_components_reused": true,
+        "pose_not_replayed_on_exit": true,
+        "20_active_frames_no_extra_attachment": true,
+        "all_attach_flags_KeepRelative": true
+      }
+    },
+    {
+      "name": "calibration_and_pov_scope_and_config_gate",
+      "passed": true,
+      "details": {
+        "calibration_required": true,
+        "pov_required": true,
+        "explicit_config_required": true,
+        "nil_context_does_not_guess_exit": true
+      }
+    },
+    {
+      "name": "all_four_and_reflection_preflight_before_write",
+      "passed": true,
+      "details": {
+        "invalid_sibling_parent_absolute_owner_gc_reflection_or_duplicate_identity_before_first_write": true
+      }
+    },
+    {
+      "name": "atomic_partial_failure_rollback",
+      "passed": true,
+      "details": {
+        "failed_third_attachment_rolled_back_first_two": true,
+        "false_return_after_side_effect_also_rolled_back": true,
+        "failed_session_not_retried_each_frame": true,
+        "exit_rearms_retry": true
+      }
+    },
+    {
+      "name": "compare_and_swap_external_reparent_is_preserved",
+      "passed": true,
+      "details": {
+        "external_parent_not_stolen_during_pov_or_exit": true,
+        "remaining_three_restored": true
+      }
+    },
+    {
+      "name": "reset_skips_gc_invalid_component_or_world",
+      "passed": true,
+      "details": {
+        "invalid_component_skipped_other_three_restored": true,
+        "invalid_world_no_pointer_mutation": true
+      }
+    },
+    {
+      "name": "same_world_scene_replacement_cleanup",
+      "passed": true,
+      "details": {
+        "old_live_same_world_components_cleaned_before_new_binding": true,
+        "new_binding_waits_for_calibration": true
+      }
+    },
+    {
+      "name": "cross_world_replacement_never_replays_old_tracking",
+      "passed": true,
+      "details": {
+        "old_tracking_not_restored_or_applied_across_world_replacement": true
+      }
+    },
+    {
+      "name": "changed_component_owner_no_restore",
+      "passed": true,
+      "details": {
+        "component_no_longer_owned_by_original_pawn_not_mutated": true
+      }
+    },
+    {
+      "name": "unreadable_replacement_world_no_mutation",
+      "passed": true,
+      "details": {
+        "stale_or_invalid_current_pawn_world_discarded_without_exception_or_mutation": true
+      }
+    },
+    {
+      "name": "ready_read_only_complete_binding_contract",
+      "passed": true,
+      "details": {
+        "only_complete_calibrated_matching_binding_ready": true,
+        "four_original_live_owner_world_parent_flags_checked": true,
+        "blocked_failed_transaction_not_ready": true,
+        "replacement_component_not_ready": true,
+        "stale_pointer_method_failure_returns_false": true,
+        "read_only_no_attachment_or_pose_writes": true
+      }
+    },
+    {
+      "name": "map_reset_requires_current_world_or_discards",
+      "passed": true,
+      "details": {
+        "reset_without_fresh_context_discards_no_write": true,
+        "load_map_discard_has_no_old_object_calls": true,
+        "reset_different_active_world_does_not_write_old_valid_objects": true,
+        "reset_same_current_world_restores": true
+      }
+    },
+    {
+      "name": "exact_native_None_socket_contract",
+      "passed": true,
+      "details": {
+        "custom_original_socket_or_unknown_getter_preflight_rejected": true,
+        "external_same_parent_socket_change_not_ready_and_not_stolen_on_exit": true
+      }
+    }
+  ],
+  "source_sha256": "dfdbaa723779d74ee49274c69a68c57de6cc39e772def8e2c379bc790e43276c",
+  "source_unchanged_during_verification": true,
+  "limits": "Mocks verify transaction, identity, flags, latest-pose retention and no repeated writes. Real UE4SS UFunction callability, live attachment and stereo/controller appearance remain unverified."
+}
