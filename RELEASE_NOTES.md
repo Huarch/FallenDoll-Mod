@@ -1,3 +1,17 @@
+# v0.4.0-candidate · Playtest VR 单手 Demo 操作
+
+- 默认右手，无需键盘。A 打开／关闭菜单；同手 Grip＋Trigger进入第一人称，已进入时重居中；摇杆按压切人物视点／本人舞蹈机位；B 保留原生退出。
+- Grip 只平移和调高度，POV 右摇杆回中后单次转 30°；只要求主手释放与追踪，POV只调整主手Hand／Aim，不依赖另一侧组件。
+- 统一的输入消费映射共享给 Grip 平移，菜单里关闭 POV chord、保留原生 Trigger 点击；不用互相竞争的两个 Grip context。
+- 保留第一人称重入校准、碰撞检查、本人钢管舞菜单换装及备份卸载。
+- 提供默认右手、左手镜像、位置跟随实验三种安装按钮；旧的独立手势实验按钮从本包移除，Demo 组合默认启用。
+
+**测试候选：12 项离线／隔离验证工具及包校验全部通过，未进行实际游戏、Quest头显或真实输入消费验证；未安装到实际游戏。**
+
+下载 FDVRComfort-Playtest-v0.4.0-candidate.zip，完整解压后，手动关闭游戏，先卸载已装旧版同名Mod，再运行 Install VR.cmd。左手选择 Install VR Left Hand.cmd。详细按键与头显测试步骤见 README.md。
+
+ZIP SHA256：`c5c31580f9002aa4e445a3b175f40dcb4cbc9750a11a69777a18465301efb6f0`
+
 # v0.3.0-candidate · Playtest VR 操作调整
 
 - 默认自由 VR／POV 中 Grip 只平移和调高度，不按射线落点切换旋转；使用追踪局部位置防止自身移动产生反馈。

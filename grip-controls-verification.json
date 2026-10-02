@@ -2,7 +2,7 @@
   "passed": true,
   "offline_only": true,
   "actual_lua_executed": true,
-  "count": 23,
+  "count": 31,
   "groups": [
     {
       "name": "Native construction reserves only the two Grip axes and leaves other keys untouched",
@@ -118,10 +118,50 @@
       "name": "Reset preserves the consumer while discard releases only owned input context",
       "passed": true,
       "details": "Same-session reset retains mappings and disarms held input; discard is idempotent and does not clear unrelated mappings."
+    },
+    {
+      "name": "Single right-hand movement never reads or samples an unavailable left controller",
+      "passed": true,
+      "details": "Selected Right completes free and POV XYZ movement while unused Left raw access throws, pose is nil, and tracking is unavailable."
+    },
+    {
+      "name": "Single-hand release latch depends only on the selected Grip",
+      "passed": true,
+      "details": "Unused Left remains held throughout; only Right must release to arm, stop, and restart."
+    },
+    {
+      "name": "Selecting Left excludes unavailable Right input and preserves the opposite clench",
+      "passed": true,
+      "details": "Left choice moves independently of Right and sends nil for Right cosmetic state through press and release."
+    },
+    {
+      "name": "Right-only cosmetic updates leave Left unchanged through menu and face-action pauses",
+      "passed": true,
+      "details": "Unused Left is neither zeroed nor rewritten; selected Right animation still updates while movement is paused."
+    },
+    {
+      "name": "Face-action suppression ends Grip drag and requires release after the action ends",
+      "passed": true,
+      "details": "Held face-button/long-action pause cancels owner; releasing the face action alone never resumes drag or replays paused displacement."
+    },
+    {
+      "name": "Changing the selected hand disarms without rebuilding either Grip mapping",
+      "passed": true,
+      "details": "Right-to-Left change requires fresh selected release; explicit disabled restores the original both-hand release contract without mapping churn."
+    },
+    {
+      "name": "Single-hand mode still reserves both native Grips and rolls back only its own context",
+      "passed": true,
+      "details": "Both native Grip keys remain blocked even though only one is read; Left-mode partial Add removes only its candidate and preserves unrelated contexts."
+    },
+    {
+      "name": "Invalid selected hand fails before constructing mappings or polling either controller",
+      "passed": true,
+      "details": "Malformed enabled single-hand selection cannot silently choose another controller."
     }
   ],
   "source_sha256": {
-    "grip_controls.lua": "499b2843b3b51c5534efc578f5f55a34ce421f41afd0f82656a79576e6df039e",
+    "grip_controls.lua": "68c2f0985eb99d997e5c9e75115c5b7123ea0bdbdb48f7736f35de12f2ba0bc0",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,

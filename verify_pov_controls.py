@@ -161,6 +161,32 @@ check('POV snap turn is explicit 30 degrees once until stick returns to neutral'
  ctx.grip_active=false;dedicated.tick(ctx);assert(#turns==2)
  dedicated.reset(ctx);ctx.pov_turn=nil;values={}
 end)
+check('Selected-hand POV turn and no duplicate menu work with unused controller unavailable',function()
+ for _,primary in ipairs({'Right','Left'})do
+  local prefix='OculusTouch_'..primary..'_';local samples={};local turns={}
+  local singlepc=obj({
+   GetInputAnalogKeyState=function(_,k)
+    assert(k.KeyName:sub(1,#prefix)==prefix,'read unused hand analog input')
+    return samples[k.KeyName] or 0
+   end,
+   IsInputKeyDown=function(_,k)
+    assert(k.KeyName:sub(1,#prefix)==prefix,'read unused hand button')
+    return samples[k.KeyName]==1
+   end})
+  local singlepawn=obj({GrabIndex=0,bOperateDisabled=false,bHidden=true})
+  singlepawn[primary=='Right' and 'R_MC_Hand' or 'L_MC_Hand']=hand
+  local single_ctx={key='single'..primary,pc=singlepc,pawn=singlepawn,in_pov=true,in_h_mode=true,
+    tracking=true,menu_open=false,calibrated=true,tracking_ready=true,default_input_active=false,
+    pov_turn=function(degrees)turns[#turns+1]=degrees;return true end}
+  local dedicated=M.open({singlehand={enabled=true,hand=primary},grip_controls={enabled=true},pov_controls={turn=true}},function()end)
+  dedicated.tick(single_ctx)
+  samples[prefix..'Thumbstick_Click']=1
+  assert(not dedicated.tick(single_ctx).menu_requested)
+  samples[prefix..'Thumbstick_X']=1
+  assert(dedicated.tick(single_ctx).moved and turns[1]==30)
+  dedicated.tick(single_ctx);assert(#turns==1)
+ end
+end)
 return checks
 ''')
 checks=list(result.values())

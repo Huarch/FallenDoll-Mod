@@ -11,6 +11,10 @@ function M.open(config,log)
     local options=config.pov_controls or {}
     log=log or function()end
     local state
+    local single=config.singlehand and config.singlehand.enabled==true
+    local primary
+    if single then primary=config.singlehand.hand;if primary==nil then primary='Right' end end
+    local read_hands=single and {primary} or {'Left','Right'}
     local last_reason
     local function aligned(ctx)
         return ctx and ctx.in_pov==true and ctx.in_h_mode==true and ctx.in_dance~=true
@@ -68,7 +72,8 @@ function M.open(config,log)
             local prefix='OculusTouch_'..hand..'_'
             keys[hand]={grip=key(prefix..'Grip_Axis'),menu=key(prefix..'Thumbstick_Click')}
         end
-        keys.turn=key('OculusTouch_Right_Thumbstick_X')
+        assert(not single or primary=='Left' or primary=='Right','invalid selected hand')
+        keys.turn=key('OculusTouch_'..(primary or 'Right')..'_Thumbstick_X')
     end
     local function analog(ctx,k)
         local value=ctx.pc:GetInputAnalogKeyState(k)
@@ -77,7 +82,8 @@ function M.open(config,log)
     end
     local function tracked(pawn,hand)
         if options.require_controller_tracking==false then return true end
-        local controller=hand=='Left' and pawn.L_MC_Hand or pawn.R_MC_Hand
+        local controller
+        if hand=='Left' then controller=pawn.L_MC_Hand else controller=pawn.R_MC_Hand end
         return valid(controller) and controller:IsTracked()==true
     end
     local function tick(ctx)
@@ -110,7 +116,7 @@ function M.open(config,log)
         local release=options.grip_release_threshold or 0.25
         assert(finite(press) and finite(release) and 0<=release and release<press and press<=1,'invalid grip thresholds')
         local changes={}
-        for _,hand in ipairs({'Left','Right'}) do
+        for _,hand in ipairs(read_hands) do
             local h=state.hands[hand]
             local value=analog(ctx,keys[hand].grip)
             assert(value>=-0.01,'grip input cannot be negative')
@@ -123,7 +129,7 @@ function M.open(config,log)
             if not menu then h.menu_armed=true end
         end
         -- An entry while already held does nothing until that control releases.
-        if options.menu~=false then
+        if options.menu~=false and not single then
             for _,hand in ipairs({'Left','Right'}) do
                 local h=state.hands[hand]
                 if changes[hand].menu and h.menu_armed then
@@ -149,6 +155,10 @@ function M.open(config,log)
             -- Held grips must release after the menu closes before dragging again.
             for _,h in pairs(state.hands)do if h.grip then h.grip_armed=false end end
             report('view movement paused while menu/interaction is active');return result
+        end
+        if single and ctx.singlehand_suppress_grip==true then
+            state.turn_armed=false;end_owned(ctx)
+            return result
         end
         -- A third-party restoration of Default would already dispatch Grabing.
         -- Unknown mapping state also disables raw Grip replay to prevent doubles.
@@ -181,7 +191,7 @@ function M.open(config,log)
         end
         if options.turn==true and ctx.default_input_active==false and not state.owned and ctx.grip_active~=true
             and not state.hands.Left.grip and not state.hands.Right.grip
-            and ctx.pawn.GrabIndex==0 and tracked(ctx.pawn,'Right') then
+            and ctx.pawn.GrabIndex==0 and tracked(ctx.pawn,primary or 'Right') then
             local x=analog(ctx,keys.turn)
             local threshold=options.turn_deadzone or 0.6
             assert(finite(threshold) and threshold>0 and threshold<1,'invalid turn deadzone')

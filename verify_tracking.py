@@ -209,6 +209,125 @@ def exact_socket_contract():
     return {'custom_original_socket_or_unknown_getter_preflight_rejected':True,
             'external_same_parent_socket_change_not_ready_and_not_stolen_on_exit':True}
 
+def selected_fixture(hand='Right'):
+    f,m=fixture()
+    f.options.singlehand=L.table_from({'enabled':True,'hand':hand})
+    return f,m,((2,4) if hand=='Right' else (1,3)),((1,3) if hand=='Right' else (2,4))
+
+def singlehand_no_unused_dependency():
+    for hand in ('Right','Left'):
+        for absent in ('nil','throwing_getter'):
+            f,m,selected,unused=selected_fixture(hand)
+            for i in unused:
+                f.components[i].valid=False
+                f.components[i].GetOwner=L.eval("function() error('unused MC owner getter') end")
+                f.components[i].GetAttachParent=L.eval("function() error('unused MC parent getter') end")
+                f.pawn[f.names[i]]=None
+            if absent=='throwing_getter':
+                forbidden=L.table_from({f.names[i]:True for i in unused})
+                L.eval("function(pawn,names) setmetatable(pawn,{__index=function(_,key) if names[key] then error('unused MC property getter') end end}) end")(f.pawn,forbidden)
+            assert m.ready(f.ctx)==False
+            m.tick(f.ctx);assert_calls(f,2);assert m.ready(f.ctx)==True
+            for i in selected:
+                assert same(f.components[i].parent,f.scene)
+                f.components[i].pose.X+=100;f.components[i].pose.Z+=7
+            for _ in range(10):
+                m.tick(f.ctx);assert m.ready(f.ctx)==True
+            assert_calls(f,2)
+            f.ctx.in_pov=False;m.tick(f.ctx);assert_calls(f,4);assert m.ready(f.ctx)==False
+            for i in selected:
+                assert same(f.components[i].parent,f.origin)
+                assert f.components[i].pose.X==i*10+100 and f.components[i].pose.Z==157+i
+            for i in unused:
+                assert same(f.components[i].parent,f.origin)
+                assert f.components[i].pose.X==i*10 and f.components[i].pose.Z==150+i
+            addresses={f.components[i].address for i in selected}
+            assert all(call.component.address in addresses for call in f.calls.values())
+    return {'Right_and_Left_with_unused_nil_and_throwing_property_getter':True,
+            'exactly_two_entry_and_two_exit_KeepRelative_attachments':True,
+            'unused_invalid_owner_parent_getters_never_accessed':True,
+            'live_selected_tracking_pose_retained_unused_zero_calls':True}
+
+def singlehand_selection_transition():
+    f,m,selected,unused=selected_fixture('Right');m.tick(f.ctx);assert_calls(f,2)
+    f.options.singlehand.hand='Left';assert m.ready(f.ctx)==False
+    m.tick(f.ctx);assert_calls(f,6);assert m.ready(f.ctx)==True
+    for i in selected:assert same(f.components[i].parent,f.origin)
+    for i in unused:assert same(f.components[i].parent,f.scene)
+    f.options.singlehand.enabled=False;assert m.ready(f.ctx)==False
+    m.tick(f.ctx);assert_calls(f,12);assert m.ready(f.ctx)==True and parent_is(f,f.scene)
+    f.options.singlehand.enabled=True;f.options.singlehand.hand='Right';assert m.ready(f.ctx)==False
+    m.tick(f.ctx);assert_calls(f,18);assert m.ready(f.ctx)==True
+    for i in selected:assert same(f.components[i].parent,f.scene)
+    for i in unused:assert same(f.components[i].parent,f.origin)
+    messages=list(f.logs.values())
+    assert any('original 2' in msg and '(Right)' in msg for msg in messages)
+    assert any('original 2' in msg and '(Left)' in msg for msg in messages)
+    assert any('original 4' in msg and '(dual)' in msg for msg in messages)
+    return {'wrong_hand_not_ready_before_transaction':True,'old_selected_restored_before_new_selected_attached':True,
+            'explicit_false_returns_to_four_components':True,'count_and_hand_label_match_two_or_four':True}
+
+def singlehand_unknown_configuration():
+    for hand in ('Unknown','right','',False):
+        f,m,_,_=selected_fixture(hand);m.tick(f.ctx)
+        assert_calls(f,0);assert m.ready(f.ctx)==False
+        assert any('invalid selected tracking hand' in msg for msg in f.logs.values())
+    f,m,_,_=selected_fixture();m.tick(f.ctx);assert_calls(f,2)
+    f.options.singlehand.hand='Unknown';assert m.ready(f.ctx)==False
+    m.tick(f.ctx);assert_calls(f,2)
+    return {'invalid_enabled_hand_before_first_write':True,'invalid_selection_change_does_not_restore_or_attach':True,
+            'readiness_false_without_exception':True}
+
+def singlehand_selected_replacement_and_external_parent():
+    f,m,selected,unused=selected_fixture();m.tick(f.ctx)
+    replacement=f.new_object('new-right-hand',f.pawn,f.world);replacement.parent=f.origin
+    f.pawn.R_MC_Hand=replacement
+    assert m.ready(f.ctx)==False;m.tick(f.ctx);assert_calls(f,2)
+    assert same(replacement.parent,f.origin)
+    f,m,selected,unused=selected_fixture();m.tick(f.ctx)
+    external=f.new_object('external',f.pawn,f.world);f.components[2].parent=external
+    assert m.ready(f.ctx)==False;m.tick(f.ctx);assert_calls(f,2)
+    f.options.singlehand.hand='Left';m.tick(f.ctx);assert_calls(f,5)
+    assert same(f.components[2].parent,external) and same(f.components[4].parent,f.origin)
+    assert same(f.components[1].parent,f.scene) and same(f.components[3].parent,f.scene)
+    assert m.ready(f.ctx)==True
+    return {'selected_property_replacement_invalidates_ready_without_stealing_new_component':True,
+            'external_selected_parent_not_stolen_during_tick_or_hand_switch':True,
+            'other_owned_selected_component_restored_before_switch':True}
+
+def singlehand_rollback():
+    for fail_after in (False,True):
+        f,m,selected,unused=selected_fixture();f.fail_on=2;f.fail_after=fail_after
+        m.tick(f.ctx);assert m.ready(f.ctx)==False
+        assert_calls(f,4 if fail_after else 3)
+        assert parent_is(f,f.origin)
+        addresses={f.components[i].address for i in selected}
+        assert all(call.component.address in addresses for call in f.calls.values())
+        n=len(f.calls);m.tick(f.ctx);assert_calls(f,n)
+        f.ctx.in_pov=False;m.tick(f.ctx);f.ctx.in_pov=True;f.fail_on=None
+        m.tick(f.ctx);assert m.ready(f.ctx)==True
+    return {'second_selected_attachment_failure_rolls_back_only_selected':True,
+            'failure_after_native_side_effect_also_restored':True,'failed_binding_not_retried_each_frame':True}
+
+def singlehand_reset_and_world_discard():
+    f,m,selected,unused=selected_fixture();m.tick(f.ctx);m.reset(f.ctx)
+    assert_calls(f,4);assert parent_is(f,f.origin)
+    assert all(call.component.address in {f.components[i].address for i in selected} for call in f.calls.values())
+    for cleanup in ('reset','discard','cross_world'):
+        f,m,selected,unused=selected_fixture();m.tick(f.ctx)
+        if cleanup=='reset':m.reset()
+        elif cleanup=='discard':m.discard()
+        else:
+            world=f.new_object('new_world');pawn=f.new_object('new_pawn',None,world)
+            m.reset(L.table_from({'pawn':pawn}))
+        assert_calls(f,2);assert m.ready(f.ctx)==False
+    f,m,selected,unused=selected_fixture();m.tick(f.ctx)
+    world=f.new_object('new_world');pawn=f.new_object('new_pawn',None,world)
+    f.ctx.pawn=pawn;f.ctx.key='new-world';f.ctx.calibrated=False;f.options.singlehand.hand='Left'
+    m.tick(f.ctx);assert_calls(f,2)
+    return {'same_world_reset_restores_exactly_owned_two':True,'map_discard_or_missing_current_world_never_replays_old_references':True,
+            'cross_world_hand_change_does_not_write_old_selected_components':True}
+
 case('entry_exit_preserves_latest_tracking_pose',enter_exit_fresh_pose)
 case('calibration_and_pov_scope_and_config_gate',scope_calibration)
 case('all_four_and_reflection_preflight_before_write',preflight)
@@ -222,11 +341,18 @@ case('unreadable_replacement_world_no_mutation',unreadable_replacement_world)
 case('ready_read_only_complete_binding_contract',ready_contract)
 case('map_reset_requires_current_world_or_discards',map_reset_contract)
 case('exact_native_None_socket_contract',exact_socket_contract)
+case('singlehand_no_dependency_on_unused_controller',singlehand_no_unused_dependency)
+case('singlehand_selection_switch_and_dual_compatibility',singlehand_selection_transition)
+case('singlehand_unknown_config_fails_before_write',singlehand_unknown_configuration)
+case('singlehand_selected_replacement_and_external_parent_CAS',singlehand_selected_replacement_and_external_parent)
+case('singlehand_two_component_atomic_rollback',singlehand_rollback)
+case('singlehand_reset_and_map_discard_only_owned_two',singlehand_reset_and_world_discard)
 unchanged=SCRIPT.read_bytes()==SOURCE
 result={'scope':'actual candidate tracking.lua executed through Lupa with strict UObject/attachment fixtures; no game or headset run',
         'passed':all(c['passed'] for c in cases) and unchanged,'cases':cases,
+        'count':len(cases),'offline_only':True,'headset_verified':False,'off_device_behavior_verified':False,
         'source_sha256':hashlib.sha256(SOURCE).hexdigest(),'source_unchanged_during_verification':unchanged,
-        'limits':'Mocks verify transaction, identity, flags, latest-pose retention and no repeated writes. Real UE4SS UFunction callability, live attachment and stereo/controller appearance remain unverified.'}
+        'limits':'Mocks verify transaction, identity, flags, latest-pose retention and no repeated writes. Single-hand checks prove the module never reads or reparents unused controller objects, even when absent or throwing. Real UE4SS UFunction callability, live attachment, headset behavior with the unused controller powered off, and stereo/controller appearance remain unverified.'}
 (ROOT/'offline-tracking-verification.json').write_text(json.dumps(result,indent=2,ensure_ascii=False),encoding='utf-8')
 print(json.dumps(result,indent=2,ensure_ascii=False))
 raise SystemExit(0 if result['passed'] else 1)

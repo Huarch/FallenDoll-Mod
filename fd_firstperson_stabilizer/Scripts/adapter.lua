@@ -37,6 +37,7 @@ function M.open(math3d,config,log)
             or (config.pov_controls and config.pov_controls.enabled==true)
             or (config.dance_menu and config.dance_menu.enabled==true)
             or (config.grip_controls and config.grip_controls.enabled==true)
+            or (config.singlehand and config.singlehand.enabled==true)
     end
     local function refresh_menu(pawn)
         if not needs_menu() then return end
@@ -268,7 +269,13 @@ function M.open(math3d,config,log)
                 and same(scene:GetOwner(),pawn) and same(parent:GetOwner(),pawn),'camera hierarchy unsupported')
             assert(zero_absolute(scene) and zero_absolute(camera) and camera.bLockToHmd==true
                 and camera.bUsePawnControlRotation==false,'tracking flags unsupported')
-            local hands={Left=pawn.L_MC_Hand,Right=pawn.R_MC_Hand}
+            local single=config.singlehand and config.singlehand.enabled==true
+            local primary
+            if single then primary=config.singlehand.hand;if primary==nil then primary='Right' end end
+            assert(not single or primary=='Left' or primary=='Right','invalid primary hand')
+            local hands={}
+            if not single or primary=='Left' then hands.Left=pawn.L_MC_Hand end
+            if not single or primary=='Right' then hands.Right=pawn.R_MC_Hand end
             local hand_parents={}
             for name,hand in pairs(hands) do
                 assert(valid(hand) and same(hand:GetOwner(),pawn) and zero_absolute(hand),'hand hierarchy unsupported')
@@ -278,9 +285,14 @@ function M.open(math3d,config,log)
                 -- not evidence that RelativeLocation is tracking-space input.
                 assert(same(hand_parents[name],scene) or same(hand_parents[name],parent),'unknown hand tracking frame')
             end
-            ctx.grip_mode=table.concat({ctx.in_pov and 'pov' or 'free',ctx.target_key or '-',
-                tostring(scene:GetAddress()),tostring(hands.Left:GetAddress()),tostring(hands.Right:GetAddress()),
-                tostring(hand_parents.Left:GetAddress()),tostring(hand_parents.Right:GetAddress())},':')
+            local identities={ctx.in_pov and 'pov' or 'free',ctx.target_key or '-',tostring(scene:GetAddress()),primary or 'Both'}
+            for _,name in ipairs({'Left','Right'}) do
+                if hands[name] then
+                    identities[#identities+1]=tostring(hands[name]:GetAddress())
+                    identities[#identities+1]=tostring(hand_parents[name]:GetAddress())
+                end
+            end
+            ctx.grip_mode=table.concat(identities,':')
             local function current()
                 assert(valid(pawn) and valid(pc) and same(pc:GetPawn(),pawn) and same(pc.VRPawn,pawn)
                     and same(camera:GetAttachParent(),scene) and same(scene:GetAttachParent(),parent),'VR binding changed before movement')
@@ -313,9 +325,14 @@ function M.open(math3d,config,log)
             end
             ctx.grip_clench=function(left,right)
                 assert(valid(pawn) and same(pc:GetPawn(),pawn),'hand display owner changed')
-                assert(math3d.finite(left) and math3d.finite(right) and left>=0 and left<=1 and right>=0 and right<=1,'invalid Grip hand display')
-                assert(type(pawn.L_LowerClench)=='number' and type(pawn.R_LowerClench)=='number','Grip hand display fields unavailable')
-                pawn.L_LowerClench=left;pawn.R_LowerClench=right
+                for _,entry in ipairs({{value=left,field='L_LowerClench'},{value=right,field='R_LowerClench'}}) do
+                    if entry.value~=nil then
+                        assert(math3d.finite(entry.value) and entry.value>=0 and entry.value<=1,'invalid Grip hand display')
+                        assert(type(pawn[entry.field])=='number','Grip hand display field unavailable')
+                    end
+                end
+                if left~=nil then pawn.L_LowerClench=left end
+                if right~=nil then pawn.R_LowerClench=right end
             end
             local speed=pawn.MoveSpeed
             assert(math3d.finite(speed) and speed>=0 and speed<=1,'native move speed unavailable')
@@ -340,7 +357,42 @@ function M.open(math3d,config,log)
         end)
         if not okay then ctx.grip_allowed=false;ctx.grip_error=tostring(problem) end
     end
-    return {refresh=refresh,observe=observe,observe_menu=observe_menu,command=command,reset=clear,
+    local function singlehand_context(ctx)
+        ctx.singlehand_allowed=false;ctx.singlehand_tracked=false;ctx.singlehand_menu_allowed=false
+        if not config.singlehand or config.singlehand.enabled~=true then return end
+        local pawn,pc=ctx.pawn,ctx.pc
+        ctx.singlehand_identity=ctx.grip_identity
+        ctx.singlehand_mode=table.concat({ctx.grip_mode or 'unknown',ctx.in_dance and 'dance' or 'room',
+            tostring(ctx.menu_open),tostring(ctx.menu_visible)},':')
+        local okay,problem=pcall(function()
+            local hand=config.singlehand.hand
+            if hand==nil then hand='Right' end
+            assert(hand=='Left' or hand=='Right','invalid single-hand preset')
+            local component
+            if hand=='Right' then component=pawn.R_MC_Hand else component=pawn.L_MC_Hand end
+            assert(valid(component) and same(component:GetOwner(),pawn),'selected hand component unavailable')
+            ctx.singlehand_tracked=component:IsTracked()==true
+            ctx.singlehand_allowed=ctx.grip_mode_known==true and ctx.grip_mode~=nil and ctx.tracking==true
+                and pawn.bVRReady==true and pawn.bHBlending==false and ctx.singlehand_tracked
+            ctx.singlehand_menu_allowed=ctx.singlehand_allowed
+                and (not ctx.in_dance or ctx.menu_allowed==true)
+            ctx.menu_ready=ctx.singlehand_menu_allowed
+                and (ctx.menu_visible==true or (ctx.menu_visible==false and ctx.menu_open==false))
+        end)
+        if not okay then ctx.singlehand_allowed=false;ctx.menu_ready=false;ctx.singlehand_error=tostring(problem) end
+    end
+    local function dance_command(ctx)
+        local d=ctx and ctx.dance
+        if not ctx or ctx.in_dance~=true or not d or d.owned~=true or ctx.menu_open~=false
+            or not valid(d.manager) or not valid(d.system) or not same(d.manager.MyDanceSystem,d.system)
+            or d.system.PlayerID~=d.player_id or not same(d.system:GetWorld(),ctx.pawn:GetWorld())
+            or not same(ctx.pc:GetPawn(),ctx.pawn) then return false end
+        local path='/Script/Angelscript.A_DanceManager:VR_StepViewIndex'
+        assert(valid(StaticFindObject(path)),'original dance view step unavailable')
+        d.manager:VR_StepViewIndex()
+        return true
+    end
+    return {refresh=refresh,observe=observe,observe_menu=observe_menu,command=command,dance_command=dance_command,reset=clear,
         input_context=function(ctx)
             if not ctx then return nil end
             ctx.in_h_mode=room_state(ctx.pawn)
@@ -352,9 +404,14 @@ function M.open(math3d,config,log)
             if needs_menu() and valid(menu) and same(menu:GetWorld(),ctx.pawn:GetWorld()) then
                 ctx.menu_visible=menu.bVisible
                 local left,right=ctx.pawn.VRWidgetInteractionLeft,ctx.pawn.VRWidgetInteractionRight
+                local no_hover=false
+                if config.singlehand and config.singlehand.enabled==true then
+                    local active
+                    if config.singlehand.hand=='Left' then active=left else active=right end
+                    no_hover=valid(active) and active:IsOverHitTestVisibleWidget()==false
+                else no_hover=valid(left) and valid(right) and left:IsOverHitTestVisibleWidget()==false and right:IsOverHitTestVisibleWidget()==false end
                 if menu.bVisible==false and menu.bLeftDrag==false and menu.bRightDrag==false and valid(menu.Widget)
-                    and menu.Widget:GetCollisionEnabled()==0 and valid(left) and valid(right)
-                    and left:IsOverHitTestVisibleWidget()==false and right:IsOverHitTestVisibleWidget()==false then
+                    and menu.Widget:GetCollisionEnabled()==0 and no_hover then
                     ctx.menu_open=false
                 else ctx.menu_open=true end
             end
@@ -377,6 +434,7 @@ function M.open(math3d,config,log)
             -- The menu close animation initially clears bVisible while collision
             -- is still active. Missing drag/collision/hover data keeps gestures off.
             grip_context(ctx)
+            singlehand_context(ctx)
             return ctx
         end}
 end

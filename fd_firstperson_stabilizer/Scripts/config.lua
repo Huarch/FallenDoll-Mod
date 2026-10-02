@@ -7,12 +7,20 @@ return {
     -- Default off until headset comfort is checked. No forced head rotation.
     follow_target_position=false,
     max_follow_step_cm=25,
-    shortcuts=true,
+    shortcuts=false, -- native VR controls are entirely on the selected hand
     toggle_key='F7', -- Ctrl+F7: original VR POV Enter / Leave
     cycle_key='F8',  -- Ctrl+F8: original VR POV Change
     recenter_key='F9', -- Ctrl+F9: align current head pose once, inside POV only
     menu_key='F4', -- Ctrl+F4: native menu in VR POV
     controls={tracking_reparent=true},
+    singlehand={
+        enabled=true,
+        hand='Right', -- Left mirrors A to X; B/Y keep their native exit behavior
+        experimental_native_mapping=true,
+        mapping_priority=30000,
+        press_threshold=0.8,
+        release_threshold=0.25,
+    },
     grip_controls={
         enabled=true,
         profile='touch',

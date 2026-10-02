@@ -31,17 +31,18 @@ assert version.returncode==0 and version.stdout.strip().startswith('5.1.'),(vers
 checks=[]
 def run(script='Install-Mod.ps1',*args,okay=True):
     assert script in ('Install-Mod.ps1','Uninstall-Mod.ps1')
-    assert set(args)<= {'-DryRun','-EnableTouchGesture','-EnablePositionFollow'}
+    assert set(args)<= {'-DryRun','-EnableTouchGesture','-EnablePositionFollow','-LeftHand'}
     process_environment=environment.copy()
     process_environment.update(FDVR_PACKAGE_DIR=str(PACKAGE),FDVR_GAME_ROOT=str(GAME),
         FDVR_DRY_RUN='1' if '-DryRun' in args else '0',
         FDVR_ENABLE_TOUCH='1' if '-EnableTouchGesture' in args else '0',
+        FDVR_PRIMARY_HAND='Left' if '-LeftHand' in args else 'Right',
         FDVR_ENABLE_FOLLOW='1' if '-EnablePositionFollow' in args else '0')
     # The command is constant; paths and flags are environment values, never
     # interpolated PowerShell text. This matches the reliable .cmd launch path.
     command="& (Join-Path $env:FDVR_PACKAGE_DIR '"+script+"') -GameRoot $env:FDVR_GAME_ROOT -DryRun:($env:FDVR_DRY_RUN -eq '1')"
     if script=='Install-Mod.ps1':
-        command+=" -EnableTouchGesture:($env:FDVR_ENABLE_TOUCH -eq '1') -EnablePositionFollow:($env:FDVR_ENABLE_FOLLOW -eq '1')"
+        command+=" -PrimaryHand $env:FDVR_PRIMARY_HAND -EnableTouchGesture:($env:FDVR_ENABLE_TOUCH -eq '1') -EnablePositionFollow:($env:FDVR_ENABLE_FOLLOW -eq '1')"
     result=subprocess.run([shell,'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-Command',command],capture_output=True,text=True,encoding='utf-8',errors='replace',env=process_environment,timeout=60)
     assert (result.returncode==0)==okay,(script,args,result.returncode,result.stdout,result.stderr)
     return result
@@ -58,6 +59,7 @@ run('Install-Mod.ps1','-EnableTouchGesture','-EnablePositionFollow')
 state=json.loads((TARGET/'install-state.json').read_text());assert state['touch_gesture_experiment'] and state['position_follow_experiment']
 cfg=(TARGET/'Scripts/config.lua').read_text();assert 'follow_target_position=true' in cfg and 'enabled=true' in cfg.split('gesture={')[1]
 assert cfg.split('grip_controls={')[1].split('},',1)[0].strip().startswith('enabled=false')
+assert cfg.split('singlehand={')[1].split('},',1)[0].strip().startswith('enabled=false')
 assert (TARGET/'enabled.txt').exists()
 for relative,digest in state['payload'].items():assert hashlib.sha256((TARGET/relative.replace('\\','/')).read_bytes()).hexdigest()==digest
 text=modsfile.read_text();assert text.count('fd_firstperson_stabilizer : 1')==1 and 'fd_tcode_probe : 1' in text and 'fd_clothing_guard : 1' in text
@@ -76,7 +78,15 @@ run('Uninstall-Mod.ps1');assert not TARGET.exists()
 checks.append('already-absent uninstall is harmless')
 run();cfg=(TARGET/'Scripts/config.lua').read_text();assert 'follow_target_position=false' in cfg and 'enabled=false' in cfg.split('gesture={')[1]
 assert cfg.split('grip_controls={')[1].split('},',1)[0].strip().startswith('enabled=true')
-checks.append('default enables Grip translation; legacy gesture preset disables competing consumer')
+assert cfg.split('singlehand={')[1].split('},',1)[0].strip().startswith('enabled=true') and "hand='Right'" in cfg
+assert 'shortcuts=false' in cfg
+checks.append('default enables right-hand Demo controls and Grip translation, without keyboard shortcuts')
+run('Uninstall-Mod.ps1')
+run('Install-Mod.ps1','-LeftHand')
+cfg=(TARGET/'Scripts/config.lua').read_text();state=json.loads((TARGET/'install-state.json').read_text())
+assert "hand='Left'" in cfg and "hand='Right'" not in cfg and state['primary_hand']=='Left'
+assert 'shortcuts=false' in cfg
+checks.append('left-hand installation mirrors the entire preset and records exact installed configuration')
 run('Uninstall-Mod.ps1')
 source_installers={name:hashlib.sha256((PACKAGE/name).read_bytes()).hexdigest() for name in ['Install-Mod.ps1','Uninstall-Mod.ps1']}
 assert all(hashlib.sha256((ROOT/name).read_bytes()).hexdigest()==digest for name,digest in source_installers.items())

@@ -1,7 +1,8 @@
 -- Candidate: put the original tracked hands/aims in the calibrated eye origin.
 -- KeepRelative preserves current XR tracking-local pose. No pose samples or writes.
 local M={}
-local names={'L_MC_Hand','R_MC_Hand','L_MC_Aim','R_MC_Aim'}
+local dual_names={'L_MC_Hand','R_MC_Hand','L_MC_Aim','R_MC_Aim'}
+local selected_names={Left={'L_MC_Hand','L_MC_Aim'},Right={'R_MC_Hand','R_MC_Aim'}}
 local function valid(o)
     local ok,value=pcall(function() return o~=nil and o:IsValid() end)
     return ok and value==true
@@ -21,6 +22,16 @@ function M.open(config,log)
     log=log or function() end
     local state,last_message
     local options=config.controls or {}
+    local function selection()
+        local single=config.singlehand
+        if single==nil then return dual_names,'dual' end
+        assert(type(single)=='table','invalid single-hand tracking configuration')
+        if single.enabled~=true then return dual_names,'dual' end
+        local hand=single.hand
+        if hand==nil then hand='Right' end
+        assert(hand=='Right' or hand=='Left','invalid selected tracking hand')
+        return selected_names[hand],hand
+    end
     local function report(message)
         if message~=last_message then last_message=message;log('TRACKING: '..message) end
     end
@@ -56,7 +67,7 @@ function M.open(config,log)
         end
         report(string.format('%s: restored=%d skipped=%d; latest tracking-local pose retained',reason,restored,skipped))
     end
-    local function start(ctx)
+    local function start(ctx,names,selected)
         assert(type(StaticFindObject)=='function' and type(FName)=='function','reflection/FName API unavailable')
         local function_object=StaticFindObject('/Script/Engine.SceneComponent:K2_AttachToComponent')
         assert(valid(function_object),'K2_AttachToComponent reflection contract unavailable')
@@ -67,7 +78,8 @@ function M.open(config,log)
         assert(valid(world) and valid(parent) and same(ctx.scene:GetOwner(),ctx.pawn) and same(parent:GetOwner(),ctx.pawn),'Scene owner/parent contract mismatch')
         assert(relative_flags(ctx.scene) and no_socket(ctx.scene),'Scene absolute transform flags/socket are unsupported')
         local entries,addresses={},{}
-        -- Check all four before the first mutation. Never replace originals with new MCs.
+        -- Check only the required originals before mutation. Single-hand mode
+        -- never reads the other controller, even when it is absent or stale.
         for _,name in ipairs(names) do
             local component=ctx.pawn[name]
             assert(valid(component) and same(component:GetOwner(),ctx.pawn),'original '..name..' unavailable or owned by another pawn')
@@ -77,7 +89,8 @@ function M.open(config,log)
             addresses[address]=true
             entries[#entries+1]={name=name,component=component,parent=parent}
         end
-        state={key=ctx.key,pawn=ctx.pawn,scene=ctx.scene,world=world,entries=entries,blocked=false}
+        state={key=ctx.key,pawn=ctx.pawn,scene=ctx.scene,world=world,entries=entries,
+            selection=selected,blocked=false}
         local okay,problem=pcall(function()
             for _,entry in ipairs(entries) do
                 assert(compatible(state,entry) and same(entry.component:GetAttachParent(),entry.parent),'tracking binding changed before attachment')
@@ -90,19 +103,21 @@ function M.open(config,log)
             restore(state,'ROLLBACK')
             report('attachment failed; this POV binding waits until exit: '..tostring(problem));return
         end
-        report('original four tracked hand/aim components share calibrated Scene; headset result unverified')
+        report(string.format('original %d tracked hand/aim components (%s) share calibrated Scene; headset result unverified',#entries,selected))
     end
     return {
         ready=function(ctx)
             -- Read-only gate for menu/movement: all original tracked components
             -- must still share the calibrated eye origin in this exact binding.
             local okay,result=pcall(function()
+                local names,selected=selection()
                 if not state or state.blocked or not ctx or options.tracking_reparent~=true
                     or not ctx.in_pov or ctx.calibrated~=true or ctx.key~=state.key
                     or not same(ctx.pawn,state.pawn) or not same(ctx.scene,state.scene)
-                    or not relative_flags(state.scene) or not no_socket(state.scene) or #state.entries~=4 then return false end
-                for _,entry in ipairs(state.entries) do
-                    if not compatible(state,entry) or not same(state.pawn[entry.name],entry.component)
+                    or state.selection~=selected or not relative_flags(state.scene) or not no_socket(state.scene)
+                    or #state.entries~=#names then return false end
+                for i,entry in ipairs(state.entries) do
+                    if entry.name~=names[i] or not compatible(state,entry) or not same(state.pawn[entry.name],entry.component)
                         or not same(entry.component:GetAttachParent(),state.scene) then return false end
                 end
                 return true
@@ -121,7 +136,10 @@ function M.open(config,log)
             state=nil
         end,
         tick=function(ctx)
-            if state and ctx and (ctx.key~=state.key or not same(ctx.pawn,state.pawn) or not same(ctx.scene,state.scene)) then
+            local readable,names,selected=pcall(selection)
+            if not readable then report('WAIT: '..tostring(names));return end
+            if state and ctx and (ctx.key~=state.key or not same(ctx.pawn,state.pawn)
+                or not same(ctx.scene,state.scene) or state.selection~=selected) then
                 restore(state,'REPLACEMENT',ctx);state=nil
             end
             if not ctx then return end -- Missing observation is not proof of POV exit.
@@ -130,7 +148,7 @@ function M.open(config,log)
             end
             if state then return end -- No repeated pose writes or stealing external reparenting.
             if ctx.calibrated~=true then return end
-            local okay,problem=pcall(start,ctx)
+            local okay,problem=pcall(start,ctx,names,selected)
             if not okay then report('WAIT: '..tostring(problem)) end
         end,
     }

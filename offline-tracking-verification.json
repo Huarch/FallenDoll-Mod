@@ -113,9 +113,69 @@
         "custom_original_socket_or_unknown_getter_preflight_rejected": true,
         "external_same_parent_socket_change_not_ready_and_not_stolen_on_exit": true
       }
+    },
+    {
+      "name": "singlehand_no_dependency_on_unused_controller",
+      "passed": true,
+      "details": {
+        "Right_and_Left_with_unused_nil_and_throwing_property_getter": true,
+        "exactly_two_entry_and_two_exit_KeepRelative_attachments": true,
+        "unused_invalid_owner_parent_getters_never_accessed": true,
+        "live_selected_tracking_pose_retained_unused_zero_calls": true
+      }
+    },
+    {
+      "name": "singlehand_selection_switch_and_dual_compatibility",
+      "passed": true,
+      "details": {
+        "wrong_hand_not_ready_before_transaction": true,
+        "old_selected_restored_before_new_selected_attached": true,
+        "explicit_false_returns_to_four_components": true,
+        "count_and_hand_label_match_two_or_four": true
+      }
+    },
+    {
+      "name": "singlehand_unknown_config_fails_before_write",
+      "passed": true,
+      "details": {
+        "invalid_enabled_hand_before_first_write": true,
+        "invalid_selection_change_does_not_restore_or_attach": true,
+        "readiness_false_without_exception": true
+      }
+    },
+    {
+      "name": "singlehand_selected_replacement_and_external_parent_CAS",
+      "passed": true,
+      "details": {
+        "selected_property_replacement_invalidates_ready_without_stealing_new_component": true,
+        "external_selected_parent_not_stolen_during_tick_or_hand_switch": true,
+        "other_owned_selected_component_restored_before_switch": true
+      }
+    },
+    {
+      "name": "singlehand_two_component_atomic_rollback",
+      "passed": true,
+      "details": {
+        "second_selected_attachment_failure_rolls_back_only_selected": true,
+        "failure_after_native_side_effect_also_restored": true,
+        "failed_binding_not_retried_each_frame": true
+      }
+    },
+    {
+      "name": "singlehand_reset_and_map_discard_only_owned_two",
+      "passed": true,
+      "details": {
+        "same_world_reset_restores_exactly_owned_two": true,
+        "map_discard_or_missing_current_world_never_replays_old_references": true,
+        "cross_world_hand_change_does_not_write_old_selected_components": true
+      }
     }
   ],
-  "source_sha256": "dfdbaa723779d74ee49274c69a68c57de6cc39e772def8e2c379bc790e43276c",
+  "count": 19,
+  "offline_only": true,
+  "headset_verified": false,
+  "off_device_behavior_verified": false,
+  "source_sha256": "fe34c71bf014d6631840cddc3375e7a9c35761ca6b9cbe7e2435ec9b1aeb9507",
   "source_unchanged_during_verification": true,
-  "limits": "Mocks verify transaction, identity, flags, latest-pose retention and no repeated writes. Real UE4SS UFunction callability, live attachment and stereo/controller appearance remain unverified."
+  "limits": "Mocks verify transaction, identity, flags, latest-pose retention and no repeated writes. Single-hand checks prove the module never reads or reparents unused controller objects, even when absent or throwing. Real UE4SS UFunction callability, live attachment, headset behavior with the unused controller powered off, and stereo/controller appearance remain unverified."
 }

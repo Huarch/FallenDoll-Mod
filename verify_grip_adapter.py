@@ -162,11 +162,54 @@ def eye_pivot_full_transform():
             'view_target_change_prevents_snap_write': True}
 
 
+def selected_adapter_has_no_unused_hand_dependency():
+    for hand, unused in [('Right', 'Left'), ('Left', 'Right')]:
+        f, lua, math3d, _ = fixture()
+        f.config.singlehand = lua.table_from({'enabled': True, 'hand': hand})
+        f.pawn['L_MC_Hand' if unused == 'Left' else 'R_MC_Hand'] = None
+        f.pawn['VRWidgetInteraction' + unused] = None
+        adapter = lua.execute(SOURCES['adapter.lua'].decode()).open(math3d, f.config, lambda _: None)
+        adapter.refresh()
+        ctx = adapter.input_context(adapter.observe_menu(None))
+        assert ctx.grip_allowed and ctx.singlehand_allowed and ctx.menu_ready
+        assert ctx.singlehand_tracked and ctx.input_time is None
+        assert ctx.grip_sample(hand).tracked
+        rejected(lambda: ctx.grip_sample(unused))
+        before_left, before_right = f.pawn.L_LowerClench, f.pawn.R_LowerClench
+        ctx.grip_clench(0.8 if hand == 'Left' else None, 0.8 if hand == 'Right' else None)
+        assert f.pawn.L_LowerClench == (0.8 if hand == 'Left' else before_left)
+        assert f.pawn.R_LowerClench == (0.8 if hand == 'Right' else before_right)
+    return {'right_and_left_adapter_allow_missing_unused_MC_and_WidgetInteraction': True,
+            'selected_camera_menu_tracking_and_clench_work_without_clock_or_keyboard': True}
+
+
+def dance_cycle_is_owned_and_menu_closed():
+    f, lua, math3d, ctx = fixture()
+    lua.execute(r'''
+     local f,ctx=...
+     local system={PlayerID=17,IsValid=function()return true end,GetWorld=function()return f.world end,GetAddress=function()return 700 end}
+     local manager={MyDanceSystem=system,IsValid=function()return true end,
+       VR_StepViewIndex=function()f.dance_steps=(f.dance_steps or 0)+1 end}
+     ctx.in_dance=true;ctx.dance={owned=true,system=system,manager=manager,player_id=17}
+    ''', f, ctx)
+    adapter = lua.execute(SOURCES['adapter.lua'].decode()).open(math3d, f.config, lambda _: None)
+    assert adapter.dance_command(ctx) is True and f.dance_steps == 1
+    ctx.menu_open = True
+    assert adapter.dance_command(ctx) is False and f.dance_steps == 1
+    ctx.menu_open = False;ctx.dance.owned = False
+    assert adapter.dance_command(ctx) is False and f.dance_steps == 1
+    ctx.dance.owned = True;ctx.dance.system.PlayerID = 18
+    assert adapter.dance_command(ctx) is False and f.dance_steps == 1
+    return {'only_current_owned_dancer_and_closed_menu_can_step_native_camera': True}
+
+
 cases = []
 for name, fn in [('FVector_out_collision_move', vector_out_collision),
                  ('invalid_movement_no_write', invalid_moves_no_write),
                  ('local_tracking_sample_and_clench', tracking_sample_and_clench),
-                 ('eye_pivot_complete_transform', eye_pivot_full_transform)]:
+                 ('eye_pivot_complete_transform', eye_pivot_full_transform),
+                 ('selected_hand_adapter_scope', selected_adapter_has_no_unused_hand_dependency),
+                 ('owned_dance_view_cycle', dance_cycle_is_owned_and_menu_closed)]:
     try: cases.append({'name': name, 'passed': True, 'details': fn()})
     except Exception as exc:
         cases.append({'name': name, 'passed': False, 'error': str(exc), 'traceback': traceback.format_exc()})

@@ -28,6 +28,19 @@ function M.open(config,log)
     end
     local release_keys
     local function released(ctx)
+        if config.singlehand and config.singlehand.enabled==true then
+            local hand=config.singlehand.hand
+            if hand==nil then hand='Right' end
+            assert(hand=='Left' or hand=='Right','invalid selected dance hand')
+            local prefix='OculusTouch_'..hand..'_'
+            for _,suffix in ipairs({hand=='Right' and 'A_Click' or 'X_Click',
+                hand=='Right' and 'B_Click' or 'Y_Click','Thumbstick_Click'}) do
+                local down=ctx.pc:IsInputKeyDown({KeyName=FName(prefix..suffix)})
+                if type(down)~='boolean' or down then return false end
+            end
+            local trigger=ctx.pc:GetInputAnalogKeyState({KeyName=FName(prefix..'Trigger_Axis')})
+            return type(trigger)=='number' and trigger==trigger and trigger>=0 and trigger<=0.25
+        end
         if not release_keys then
             release_keys={}
             for _,name in ipairs({'OculusTouch_Left_X_Click','OculusTouch_Right_A_Click',

@@ -241,6 +241,27 @@ f.mod.discard();f.mod.tick(nil)
 assert(not f.mod.active() and #f.calls==n)
 return 'discard and subsequent nil-context tick have no native mutations'
 ''',
+'singlehand_restoration_uses_only_selected_controller_release':r'''
+for _,hand in ipairs({'Right','Left'}) do
+ local f=fresh();f.options.singlehand={enabled=true,hand=hand}
+ local prefix='OculusTouch_'..hand..'_';local trigger=1
+ f.pc.IsInputKeyDown=function(_,key)
+  assert(key.KeyName:sub(1,#prefix)==prefix,'read keyboard or unused hand during dance restoration')
+  return f.keys[key.KeyName]==true
+ end
+ f.pc.GetInputAnalogKeyState=function(_,key)
+  assert(key.KeyName==prefix..'Trigger_Axis','read unused Trigger')
+  return trigger
+ end
+ f:start();f.mod.toggle(f:observe(),hand=='Right');f.mod.tick(f:finish_close())
+ assert(f.mod.active() and f:count('PushKey')==0)
+ trigger=0;f.keys[prefix..(hand=='Right' and 'B_Click' or 'Y_Click')]=true
+ f.mod.tick(f:observe());assert(f.mod.active() and f:count('PushKey')==0)
+ f.keys={};f.mod.tick(f:observe())
+ assert(not f.mod.active() and f:count('PushKey')==1 and f.pc.target==f.target)
+end
+return 'selected A/B/stick and Trigger release only; no keyboard or inactive controller dependency'
+''',
 'option_disabled_preflight_and_refresh_opt_out':r'''
 local f=fresh();f.options.dance_menu.enabled=false
 assert(f.mod.toggle(f:observe(),true)==false and #f.calls==0)

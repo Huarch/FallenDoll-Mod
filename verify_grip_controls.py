@@ -18,7 +18,9 @@ local function object(props)
     f.objects[#f.objects+1]=o;return o
 end
 f.pc=object({GetInputAnalogKeyState=function(_,k)
-    f.reads=f.reads+1;return f.values[k.KeyName] or 0
+    f.reads=f.reads+1
+    if f.forbidden_key==k.KeyName then error('unused hand raw input must never be read')end
+    return f.values[k.KeyName] or 0
 end})
 function FName(name)return name end
 f.subsystem=object({
@@ -87,6 +89,7 @@ f.tracked={Left=true,Right=true}
 f.ctx={pc=f.pc,pawn=object(),grip_identity='world:pc:pawn',grip_mode='free',
     menu_open=false,grip_allowed=true,grip_gain=1,tracking=true}
 f.ctx.grip_sample=function(hand)
+    if f.forbidden_hand==hand then error('unused hand pose/tracking must never be sampled')end
     f.samples=f.samples+1
     return {position=f.positions[hand],parent=f.parent,pawn=f.pose,eye=f.eye,tracked=f.tracked[hand]}
 end
@@ -337,6 +340,99 @@ f.tick();assert(not f.mod.readiness().grabbing)
 f.mod.discard();assert(f.removes==removes+1 and f.contexts[9999])
 f.mod.discard();assert(f.removes==removes+1)
 return 'Same-session reset retains mappings and disarms held input; discard is idempotent and does not clear unrelated mappings.'
+'''),
+('Single right-hand movement never reads or samples an unavailable left controller', r'''
+f.options.singlehand={enabled=true}
+f.forbidden_key='OculusTouch_Left_Grip_Axis';f.forbidden_hand='Left'
+f.tracked.Left=nil;f.positions.Left=nil;f.down('Left',0/0)
+local r=f.start('Right');assert(not r.error and r.grabbing and f.mod.readiness().selected_hand=='Right')
+r=f.move('Right',12,3,104);assert(not r.error and r.moved)
+f.approx(f.pose.Translation.X,-2);f.approx(f.pose.Translation.Y,-3);f.approx(f.pose.Translation.Z,-4)
+f.ctx.in_pov=true;f.ctx.calibrated=true;f.ctx.tracking_ready=true;f.ctx.grip_mode='pov:target:scene:Right'
+f.tick();assert(not f.mod.readiness().grabbing)
+f.down('Right',0);f.tick();f.down('Right',1);f.tick();r=f.move('Right',13,3,105)
+assert(not r.error and r.moved and f.mod.readiness().hand=='Right')
+return 'Selected Right completes free and POV XYZ movement while unused Left raw access throws, pose is nil, and tracking is unavailable.'
+'''),
+('Single-hand release latch depends only on the selected Grip', r'''
+f.options.singlehand={enabled=true,hand='Right'}
+f.down('Left',1);f.down('Right',1);f.tick();assert(not f.mod.readiness().grabbing)
+f.expect_reason('waiting for Right Grip to release')
+f.down('Right',0.25);f.tick();assert(f.mod.readiness().armed)
+f.expect_reason('ready after Right Grip released')
+f.down('Right',1);f.tick();assert(f.mod.readiness().hand=='Right')
+f.down('Right',0);f.tick();assert(f.mod.readiness().armed and not f.mod.readiness().grabbing)
+f.down('Right',1);f.tick();assert(f.mod.readiness().hand=='Right')
+return 'Unused Left remains held throughout; only Right must release to arm, stop, and restart.'
+'''),
+('Selecting Left excludes unavailable Right input and preserves the opposite clench', r'''
+f.options.singlehand={enabled=true,hand='Left'}
+f.forbidden_key='OculusTouch_Right_Grip_Axis';f.forbidden_hand='Right'
+f.tracked.Right=false;f.positions.Right=nil;f.down('Right',1)
+local cosmetic={Left=0.2,Right=0.9}
+f.ctx.grip_clench=function(left,right)
+    assert(right==nil,'unused Right clench must not be changed')
+    if left~=nil then cosmetic.Left=left end
+end
+f.start('Left');f.move('Left',1,2,103)
+f.approx(f.pose.Translation.X,-1);f.approx(f.pose.Translation.Y,-2);f.approx(f.pose.Translation.Z,-3)
+assert(f.mod.readiness().hand=='Left' and cosmetic.Left==1 and cosmetic.Right==0.9)
+f.down('Left',0);f.tick();assert(cosmetic.Left==0 and cosmetic.Right==0.9)
+return 'Left choice moves independently of Right and sends nil for Right cosmetic state through press and release.'
+'''),
+('Right-only cosmetic updates leave Left unchanged through menu and face-action pauses', r'''
+f.options.singlehand={enabled=true,hand='Right'}
+local cosmetic={Left=0.77,Right=0.66};local n=0
+f.ctx.grip_clench=function(left,right)
+    assert(left==nil and type(right)=='number');n=n+1;cosmetic.Right=right
+end
+f.tick();f.down('Right',0.4);f.ctx.menu_open=true;f.tick()
+assert(cosmetic.Left==0.77 and cosmetic.Right==0.4)
+f.ctx.menu_open=false;f.ctx.singlehand_suppress_grip=true;f.down('Right',1);f.tick()
+assert(cosmetic.Left==0.77 and cosmetic.Right==1 and n>=3 and not f.mod.readiness().grabbing)
+f.expect_reason('single-hand action active; release Right Grip before recovery')
+return 'Unused Left is neither zeroed nor rewritten; selected Right animation still updates while movement is paused.'
+'''),
+('Face-action suppression ends Grip drag and requires release after the action ends', r'''
+f.options.singlehand={enabled=true,hand='Right'}
+f.start('Right');f.move('Right',11,0,100);local moves=#f.moves
+f.ctx.singlehand_suppress_grip=true;f.move('Right',12,0,100)
+assert(not f.mod.readiness().grabbing and #f.moves==moves)
+f.expect_reason('single-hand action active; release Right Grip before recovery')
+f.ctx.singlehand_suppress_grip=false;f.move('Right',13,0,100)
+assert(not f.mod.readiness().grabbing and #f.moves==moves)
+f.down('Right',0);f.tick();f.down('Right',1);f.tick();assert(f.mod.readiness().hand=='Right')
+f.move('Right',14,0,100);assert(#f.moves==moves+1);f.approx(f.pose.Translation.X,-2)
+return 'Held face-button/long-action pause cancels owner; releasing the face action alone never resumes drag or replays paused displacement.'
+'''),
+('Changing the selected hand disarms without rebuilding either Grip mapping', r'''
+f.options.singlehand={enabled=true,hand='Right'}
+f.start('Right');f.down('Left',1);local adds,removes=f.adds,f.removes
+f.options.singlehand.hand='Left';f.tick();assert(not f.mod.readiness().grabbing)
+f.expect_reason('waiting for Left Grip to release')
+assert(f.adds==adds and f.removes==removes)
+f.down('Left',0);f.tick();f.down('Left',1);f.tick();assert(f.mod.readiness().hand=='Left')
+f.options.singlehand.enabled=false;f.tick();assert(not f.mod.readiness().grabbing)
+f.expect_reason('waiting for all Grips to release')
+f.down('Left',0);f.tick();assert(not f.mod.readiness().armed,'legacy dual mode must still wait for held Right')
+f.down('Right',0);f.tick();assert(f.mod.readiness().armed and not f.mod.readiness().singlehand)
+return 'Right-to-Left change requires fresh selected release; explicit disabled restores the original both-hand release contract without mapping churn.'
+'''),
+('Single-hand mode still reserves both native Grips and rolls back only its own context', r'''
+f.options.singlehand={enabled=true,hand='Right'};f.tick()
+assert(#f.maps==2 and f.maps[1].key=='OculusTouch_Left_Grip_Axis' and f.maps[2].key=='OculusTouch_Right_Grip_Axis')
+for _,m in ipairs(f.maps)do assert(m.action.bConsumeInput==true and #m.action.Triggers==0)end
+f.contexts[9999]=true;f.mod.discard();assert(f.contexts[9999] and f.removes==1)
+f.new();f.options.singlehand={enabled=true,hand='Left'};f.fail='after_add';local reads=f.reads
+f.tick();assert(f.contexts[9999] and f.removes==2 and f.reads==reads and not f.mod.readiness().consumer_ready)
+local n=0;for _ in pairs(f.contexts)do n=n+1 end;assert(n==1)
+return 'Both native Grip keys remain blocked even though only one is read; Left-mode partial Add removes only its candidate and preserves unrelated contexts.'
+'''),
+('Invalid selected hand fails before constructing mappings or polling either controller', r'''
+f.options.singlehand={enabled=true,hand='Unknown'};local r=f.tick()
+assert(r.error and f.adds==0 and f.reads==0 and not f.mod.readiness().grabbing)
+assert(r.error:find('invalid selected Grip hand',1,true))
+return 'Malformed enabled single-hand selection cannot silently choose another controller.'
 '''),
 ]
 

@@ -1,5 +1,7 @@
 # v0.3.0：Grip 平移与摇杆转向
 
+v0.4.0 当前更新见 [单手 Demo 控制设计](SINGLEHAND-DEMO-CONTROLS.md)：主手 Grip／Trigger／A 已统一消费映射；只等待主手释放，只校验主手 Hand＋Aim。下文保留 v0.3.0 的双手基线。
+
 范围是当前校验构建的 Playtest 原生单人 VR、Quest/Oculus Touch。Demo 的实用分工作为参考，Demo 的全局双手状态等缺陷不照搬。游戏和头显测试尚未完成。
 
 ## 原因与改法

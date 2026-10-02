@@ -1,5 +1,7 @@
 -- Translation-only Grip replacement. The two owned consuming Grip mappings
 -- remain across menu/POV transitions; no Trigger/joystick/native grab is replayed.
+-- Single-hand mode reserves both native Grip keys, but reads/animates only the
+-- selected controller. The unused hand cannot end a drag or block release.
 local M={}
 local function valid(o)
     local okay,value=pcall(function()return o~=nil and o:IsValid() end)
@@ -14,11 +16,25 @@ function M.open(math3d,config,log)
     local options=config.grip_controls or {}
     log=log or function()end
     local identity,pc,pawn,binding,attempted,consumer_ready
+    local selected_hand
     local reason='waiting for a verified local Grip context'
     local logic={armed=false,hands={Left=false,Right=false}}
     local keys
     local function report(message)
+        if selected_hand then
+            message=message:gsub('both Grips',selected_hand..' Grip'):gsub('all Grips',selected_hand..' Grip')
+        end
         if reason~=message then reason=message;log('GRIP CONTROLS: '..message) end
+    end
+    local function configured_hand()
+        local single=config.singlehand
+        if single==nil then return nil end -- older config keeps the dual-hand contract
+        assert(type(single)=='table','invalid single-hand configuration')
+        if single.enabled~=true then return nil end
+        local hand=single.hand
+        if hand==nil then hand='Right' end
+        assert(hand=='Right' or hand=='Left','invalid selected Grip hand')
+        return hand
     end
     local function clear(mode)
         logic={mode=mode,armed=false,hands={Left=false,Right=false}}
@@ -131,6 +147,9 @@ function M.open(math3d,config,log)
         logic.owner=nil;logic.armed=false;report(message)
     end
     local function movement(ctx,down,edges,released,result)
+        if ctx.singlehand_suppress_grip==true then
+            disarm('single-hand action active; release both Grips before recovery');return
+        end
         if ctx.tracking~=true then disarm('tracking unavailable; release both Grips before recovery');return end
         if type(ctx.menu_open)~='boolean' then disarm('unknown menu gate; release both Grips');return end
         if ctx.menu_open then disarm('menu open; release both Grips after menu closes');return end
@@ -146,7 +165,8 @@ function M.open(math3d,config,log)
         end
         if not hand then
             if not logic.armed then report('waiting for all Grips to release');return end
-            hand=edges.Left and 'Left' or edges.Right and 'Right' or nil
+            if selected_hand then hand=edges[selected_hand] and selected_hand or nil
+            else hand=edges.Left and 'Left' or edges.Right and 'Right' or nil end
             if not hand then return end
             local current=sample(ctx,hand)
             if not current.tracked then disarm('selected controller tracking unavailable; release both Grips');return end
@@ -199,6 +219,8 @@ function M.open(math3d,config,log)
         if config.gesture and config.gesture.enabled==true then
             close_binding();clear();report('conflict: Grip replacement and Grip+Trigger gesture cannot both be enabled');return
         end
+        local selected=configured_hand()
+        if selected~=selected_hand then selected_hand=selected;clear() end
         if not ctx or type(ctx.grip_identity)~='string' or ctx.grip_identity==''
             or not valid(ctx.pc) or not valid(ctx.pawn) then
             clear();consumer_ready=false;report('waiting for a verified local Grip context');return
@@ -219,7 +241,8 @@ function M.open(math3d,config,log)
         assert(math3d.finite(press) and math3d.finite(release) and release>=0
             and release<press and press<=1,'invalid Grip thresholds')
         local values,down,edges={},{},{}
-        for _,hand in ipairs({'Left','Right'}) do
+        local read_hands=selected_hand and {selected_hand} or {'Left','Right'}
+        for _,hand in ipairs(read_hands) do
             local value=ctx.pc:GetInputAnalogKeyState(keys[hand])
             assert(math3d.finite(value) and value>=-0.01 and value<=1.01,'invalid Grip analog sample')
             value=math.max(0,math.min(1,value));values[hand]=value
@@ -227,7 +250,9 @@ function M.open(math3d,config,log)
             edges[hand]=down[hand] and not logic.hands[hand]
         end
         logic.hands=down
-        local released=values.Left<=release and values.Right<=release
+        local released
+        if selected_hand then released=values[selected_hand]<=release
+        else released=values.Left<=release and values.Right<=release end
         movement(ctx,down,edges,released,result)
         -- Cosmetic fist values are independent of translation/menu ownership.
         if ctx.tracking==true and type(ctx.menu_open)=='boolean' then
@@ -253,6 +278,7 @@ function M.open(math3d,config,log)
         readiness=function()
             return {active=binding~=nil and consumer_ready==true,consumer_ready=consumer_ready==true,
                 armed=logic.armed==true,grabbing=logic.owner~=nil,hand=logic.owner,
+                selected_hand=selected_hand,singlehand=selected_hand~=nil,
                 experimental=options.experimental_native_mapping==true,reason=reason}
         end,
     }

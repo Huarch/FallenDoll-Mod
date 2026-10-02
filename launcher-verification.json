@@ -2,15 +2,15 @@
   "passed": true,
   "checks": [
     "Install VR.cmd launches the expected inert script and switches through spaces, apostrophe and Unicode path",
-    "Install Quest Gesture Test.cmd launches the expected inert script and switches through spaces, apostrophe and Unicode path",
-    "Install Quest Follow Test.cmd launches the expected inert script and switches through spaces, apostrophe and Unicode path",
+    "Install VR Left Hand.cmd launches the expected inert script and switches through spaces, apostrophe and Unicode path",
+    "Install VR Follow Test.cmd launches the expected inert script and switches through spaces, apostrophe and Unicode path",
     "Uninstall VR.cmd launches the expected inert script and switches through spaces, apostrophe and Unicode path"
   ],
   "source_launchers": {
-    "Install VR.cmd": "1147b66c78901f0704a8dc7aa83ccc26a8378dc95141efe4033614a0e9a85c4a",
-    "Install Quest Gesture Test.cmd": "b923fe9b4193819b20c4f9732b2c2f6513082d7022d588a1c01a6352639653dd",
-    "Install Quest Follow Test.cmd": "5a257b1c50558a4500c6490ca2cfbece6414fd289bc6963594c730635de38bb1",
-    "Uninstall VR.cmd": "3a5af6a5d97d5c7c15e6ed96f064a0216e5636ef7920edd5d3332fa715ac07a5"
+    "Install VR.cmd": "0c65152f1ce460b7692bf8c85ad32df422e604a13cc0070b1d53f043d6ad8aa1",
+    "Install VR Left Hand.cmd": "6171690caabf32ab82457188803f40c203e8ff3830f5e61b04df2ab59ce405e1",
+    "Install VR Follow Test.cmd": "543ec26e5b199597fa769bd315e06adcc229cd58a9afd9c3ee63f29634e695ee",
+    "Uninstall VR.cmd": "4a201d6bc4cda7aa16109bd36684b85ad258b23b3617b57669e0fd55fd6305b1"
   },
   "actual_cmd_execution": true,
   "probe_scripts_only": true,

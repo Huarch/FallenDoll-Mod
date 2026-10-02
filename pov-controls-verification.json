@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "source_sha256": "0e8bc3b609eaff8f2e3ccf77a1b83797f7634543d45dba17b5fe01a6b0ddbdc7",
+  "source_sha256": "c2723f14df0b1670de4e199d730e1a24d404d0193c660bd01f1402c6ddbd43a9",
   "source_unchanged_during_verification": true,
   "offline_only": true,
   "checks": [
@@ -28,8 +28,9 @@
     "Default controls do not replay continuous joystick turning",
     "Shortcut reset restores owned visibility before forgetting menu session",
     "New Grip module delegates movement and exposes POV hands without native Grab calls",
-    "POV snap turn is explicit 30 degrees once until stick returns to neutral"
+    "POV snap turn is explicit 30 degrees once until stick returns to neutral",
+    "Selected-hand POV turn and no duplicate menu work with unused controller unavailable"
   ],
-  "count": 25,
+  "count": 26,
   "headset_verified": false
 }

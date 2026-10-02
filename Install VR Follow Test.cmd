@@ -2,8 +2,8 @@
 setlocal DisableDelayedExpansion
 set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules"
 set "FDVR_PACKAGE_DIR=%~dp0"
-set "FDVR_ENABLE_TOUCH=1"
+set "FDVR_PRIMARY_HAND=Right"
 set "FDVR_ENABLE_FOLLOW=1"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& (Join-Path $env:FDVR_PACKAGE_DIR 'Install-Mod.ps1') -EnableTouchGesture:($env:FDVR_ENABLE_TOUCH -eq '1') -EnablePositionFollow:($env:FDVR_ENABLE_FOLLOW -eq '1')"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& (Join-Path $env:FDVR_PACKAGE_DIR 'Install-Mod.ps1') -PrimaryHand $env:FDVR_PRIMARY_HAND -EnablePositionFollow:($env:FDVR_ENABLE_FOLLOW -eq '1')"
 if errorlevel 1 echo Installation or removal did not complete. Read the error above.
 pause

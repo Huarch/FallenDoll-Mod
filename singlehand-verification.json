@@ -1,0 +1,72 @@
+{
+  "scope": "actual final Demo-style singlehand.lua via Lupa; prepared candidate consumer plus native reflected construction/readback/rollback mocks",
+  "passed": true,
+  "cases": [
+    {
+      "name": "Demo_A_combo_stick_press_edges",
+      "passed": true,
+      "details": {
+        "A_menu_and_stick_cycle_are_press_edges": true,
+        "same_hand_Grip_Trigger_enters_or_repeatedly_recenters_without_exit": true
+      }
+    },
+    {
+      "name": "selected_hand_and_B_Y_native_preservation",
+      "passed": true,
+      "details": {
+        "Left_mirrors_menu_to_X_and_uses_only_left_combo_and_stick": true,
+        "B_Y_and_other_hand_are_not_polled": true
+      }
+    },
+    {
+      "name": "state_recovery_and_Trigger_scope",
+      "passed": true,
+      "details": {
+        "mode_menu_tracking_Hscope_and_consumer_loss_disarm_combo": true,
+        "recovery_requires_release_without_rebuilding_context": true,
+        "Trigger_chord_disabled_outside_closed_tracked_Hscope": true
+      }
+    },
+    {
+      "name": "initial_hold_failure_and_callback_exception",
+      "passed": true,
+      "details": {
+        "initial_held_combo_requires_release": true,
+        "missing_preparation_or_scope_readback_prevents_commands": true,
+        "callback_throw_retains_changed_to_force_main_reobservation": true
+      }
+    },
+    {
+      "name": "reset_shared_Grip_consumer_and_discard",
+      "passed": true,
+      "details": {
+        "Grip_shares_current_generation_consumer_and_its_close_is_noop": true,
+        "reset_retains_context_and_identity_discard_close_only_owned_context": true
+      }
+    },
+    {
+      "name": "actual_native_six_mapping_Chord_constructor",
+      "passed": true,
+      "details": {
+        "actual_native_constructor_creates_six_expected_mappings_and_consumption_flags": true,
+        "Trigger_has_reflected_ChordAction_and_Down_threshold_readback": true,
+        "menu_gate_changes_0_8_to_1_1_and_restores_without_context_readd": true,
+        "external_ChordAction_mutation_is_detected": true
+      }
+    },
+    {
+      "name": "actual_native_constructor_failure_rollback",
+      "passed": true,
+      "details": {
+        "MapKey_consume_trigger_threshold_readback_and_after_Add_exceptions_fail_closed": true,
+        "later_scope_threshold_write_readback_failure_removes_owned_context": true,
+        "only_owned_context_rolled_back_and_no_per_frame_reallocation": true
+      }
+    }
+  ],
+  "source_sha256": {
+    "singlehand.lua": "21f4b308b02532b9123d2c9820d54b9d7a6dd1e86f2ad4bd747605dee3f8e2a8"
+  },
+  "source_unchanged_during_verification": true,
+  "limits": "Reflection and factory mocks check contract/state logic only. They do not prove real Enhanced Input consumption, original native Trigger dispatch, game or headset behavior."
+}

@@ -1,9 +1,9 @@
 {
   "scope": "offline actual dance_menu.lua via Lupa, instrumented native UObject/transaction contracts; not real-game/XR validation",
   "source": "D:\\zhifu\\Desktop\\code\\MotionBridge-GameMod\\private-repos\\FallenDoll-VRComfort\\fd_firstperson_stabilizer\\Scripts\\dance_menu.lua",
-  "source_sha256": "ede56fc3484c2a2f81d2d7aac607ad4f027b3d373fbb7e9532dbb6412ddd57d2",
-  "tests_passed": 15,
-  "tests_total": 15,
+  "source_sha256": "1e144b9fd32880ba6ce63d24abda9c0b2fefb5b26a4f5738f9481096239dc06c",
+  "tests_passed": 16,
+  "tests_total": 16,
   "all_passed": true,
   "cases": [
     {
@@ -75,6 +75,11 @@
       "name": "discard_map_reset_never_touches_old_objects",
       "passed": true,
       "details": "discard and subsequent nil-context tick have no native mutations"
+    },
+    {
+      "name": "singlehand_restoration_uses_only_selected_controller_release",
+      "passed": true,
+      "details": "selected A/B/stick and Trigger release only; no keyboard or inactive controller dependency"
     },
     {
       "name": "option_disabled_preflight_and_refresh_opt_out",
