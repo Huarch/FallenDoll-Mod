@@ -97,7 +97,7 @@ Default/Menu/POV 总映射数分别为 40/8/32，Touch 条数为 10/2/8。Quest 
 
 ## 补充：用户所说的“Drag 调高度”存在三条不同路径
 
-用户新报告“VR drag 操作（调整高度）经常触发角度旋转”。目前尚未确认其实际使用的是 Grip、相机页滑块还是菜单拖动区域；以下区分原生实现，不把静态机制当成该次现场故障的输入归因。
+用户新报告“VR drag 操作（调整高度）经常触发角度旋转”，随后确认实际操作是 **握住 Grip，抬高或降低手柄来移动视角**。因此此次反馈应优先对应前文 GrabStart 的射线世界 Z<10 cm 旋转分支；相机滑块与菜单 Pointer 路径仅作为独立发现保留。具体现场 GrabType 和事件顺序仍需头显日志确认，不把静态机制当成所有意外旋转的已实测归因。
 
 **相机页确有独立滑块，而且高度与俯仰被同一数值直接耦合。** `U_VR_UI_Camera.OnSliderValueChanged(In_Value)` **18110837** 不经过 GrabStart/Grabing。它取一个 A_VR_MainPawn，把滑块 0..1 映射为 −85..+85 度，将该值写为 Pawn actor **Pitch**，保留原 Yaw、Roll（op 26–66）；随后保留 Pawn actor X/Y，把**世界 Z 直接改为 Abs(Pitch)**（op 154–180）。见 完整滑块函数（本地证据 `analysis/vr/xref-OnSliderValueChanged-18110837.txt:17`）及位置写入（本地证据 `analysis/vr/xref-OnSliderValueChanged-18110837.txt:90`）。因此，若用户是拿 Trigger 拖这个滑块，“调高度同时变角度”是该函数本身的明确行为；无需经过 Grip 的世界射线 Z<10 cm 旋转分支，也无需 HBlend 干扰。
 
