@@ -1,0 +1,450 @@
+{
+  "scope": "Static current-export mapping audit; action definitions, binding, priority and runtime consumption must be checked separately.",
+  "source_file": "Playtest-IMC-current.txt",
+  "source_sha256": "24296ad312bd237fc27b83467cc973f636a379c5757501f492ac8537ec6c7a4f",
+  "contexts": {
+    "IMC_Default": {
+      "mapping_count": 40,
+      "quest_touch": [
+        {
+          "action": "IA_Move_JoyStick_Right",
+          "key": "OculusTouch_Right_Thumbstick_2D",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        },
+        {
+          "action": "IA_Move_Grab_Left",
+          "key": "OculusTouch_Left_Grip_Axis",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 1,
+          "modifiers": [
+            {
+              "type": "InputModifierDeadZone",
+              "properties": {
+                "LowerThreshold": 0.5,
+                "UpperThreshold": 0.9
+              }
+            }
+          ]
+        },
+        {
+          "action": "IA_Move_Grab_Right",
+          "key": "OculusTouch_Right_Grip_Axis",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 1,
+          "modifiers": [
+            {
+              "type": "InputModifierDeadZone",
+              "properties": {
+                "LowerThreshold": 0.5,
+                "UpperThreshold": 0.9
+              }
+            }
+          ]
+        },
+        {
+          "action": "IA_Menu_Open_Left",
+          "key": "OculusTouch_Left_X_Click",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        },
+        {
+          "action": "IA_Menu_Open_Right",
+          "key": "OculusTouch_Right_A_Click",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        },
+        {
+          "action": "IA_Move_JoyStick_Left",
+          "key": "OculusTouch_Left_Thumbstick_2D",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        },
+        {
+          "action": "IA_Menu_Close_Left",
+          "key": "OculusTouch_Left_Y_Click",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        },
+        {
+          "action": "IA_Menu_Close_Right",
+          "key": "OculusTouch_Right_B_Click",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        },
+        {
+          "action": "IA_Click_Trigger_Left",
+          "key": "OculusTouch_Left_Trigger_Axis",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        },
+        {
+          "action": "IA_Click_Trigger_Right",
+          "key": "OculusTouch_Right_Trigger_Axis",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        }
+      ],
+      "duplicates": [],
+      "OculusTouch_action_keys": {
+        "IA_Move_JoyStick_Right": [
+          "OculusTouch_Right_Thumbstick_2D"
+        ],
+        "IA_Move_Grab_Left": [
+          "OculusTouch_Left_Grip_Axis"
+        ],
+        "IA_Move_Grab_Right": [
+          "OculusTouch_Right_Grip_Axis"
+        ],
+        "IA_Menu_Open_Left": [
+          "OculusTouch_Left_X_Click"
+        ],
+        "IA_Menu_Open_Right": [
+          "OculusTouch_Right_A_Click"
+        ],
+        "IA_Move_JoyStick_Left": [
+          "OculusTouch_Left_Thumbstick_2D"
+        ],
+        "IA_Menu_Close_Left": [
+          "OculusTouch_Left_Y_Click"
+        ],
+        "IA_Menu_Close_Right": [
+          "OculusTouch_Right_B_Click"
+        ],
+        "IA_Click_Trigger_Left": [
+          "OculusTouch_Left_Trigger_Axis"
+        ],
+        "IA_Click_Trigger_Right": [
+          "OculusTouch_Right_Trigger_Axis"
+        ]
+      },
+      "ValveIndex_action_keys": {
+        "IA_Move_JoyStick_Right": [
+          "ValveIndex_Right_Thumbstick_2D"
+        ],
+        "IA_Move_JoyStick_Left": [
+          "ValveIndex_Left_Thumbstick_2D"
+        ],
+        "IA_Move_Grab_Left": [
+          "ValveIndex_Left_Trackpad_Force"
+        ],
+        "IA_Move_Grab_Right": [
+          "ValveIndex_Right_Trackpad_Force"
+        ],
+        "IA_Click_Trigger_Left": [
+          "ValveIndex_Left_Trigger_Axis"
+        ],
+        "IA_Click_Trigger_Right": [
+          "ValveIndex_Right_Trigger_Axis"
+        ],
+        "IA_Menu_Open_Left": [
+          "ValveIndex_Left_A_Click"
+        ],
+        "IA_Menu_Open_Right": [
+          "ValveIndex_Right_A_Click"
+        ],
+        "IA_Menu_Close_Left": [
+          "ValveIndex_Left_B_Click"
+        ],
+        "IA_Menu_Close_Right": [
+          "ValveIndex_Right_B_Click"
+        ]
+      },
+      "Vive_action_keys": {
+        "IA_Move_JoyStick_Right": [
+          "Vive_Right_Trackpad_2D"
+        ],
+        "IA_Move_Grab_Left": [
+          "Vive_Left_Grip_Click"
+        ],
+        "IA_Move_Grab_Right": [
+          "Vive_Right_Grip_Click"
+        ],
+        "IA_Menu_Open_Left": [
+          "Vive_Left_Menu_Click"
+        ],
+        "IA_Menu_Open_Right": [
+          "Vive_Right_Menu_Click"
+        ],
+        "IA_Move_JoyStick_Left": [
+          "Vive_Left_Trackpad_2D"
+        ],
+        "IA_Menu_Close_Left": [
+          "Vive_Left_Trackpad_Down"
+        ],
+        "IA_Menu_Close_Right": [
+          "Vive_Right_Trackpad_Down"
+        ],
+        "IA_Click_Trigger_Left": [
+          "Vive_Left_Trigger_Axis"
+        ],
+        "IA_Click_Trigger_Right": [
+          "Vive_Right_Trigger_Axis"
+        ]
+      },
+      "MixedReality_action_keys": {
+        "IA_Move_JoyStick_Right": [
+          "MixedReality_Right_Thumbstick_2D"
+        ],
+        "IA_Move_Grab_Left": [
+          "MixedReality_Left_Grip_Click"
+        ],
+        "IA_Move_Grab_Right": [
+          "MixedReality_Right_Grip_Click"
+        ],
+        "IA_Menu_Open_Left": [
+          "MixedReality_Left_Menu_Click"
+        ],
+        "IA_Menu_Open_Right": [
+          "MixedReality_Right_Menu_Click"
+        ],
+        "IA_Move_JoyStick_Left": [
+          "MixedReality_Left_Thumbstick_2D"
+        ],
+        "IA_Menu_Close_Left": [
+          "MixedReality_Left_Trackpad_Down"
+        ],
+        "IA_Menu_Close_Right": [
+          "MixedReality_Right_Trackpad_Down"
+        ],
+        "IA_Click_Trigger_Left": [
+          "MixedReality_Left_Trigger_Axis"
+        ],
+        "IA_Click_Trigger_Right": [
+          "MixedReality_Right_Trigger_Axis"
+        ]
+      }
+    },
+    "IMC_Menu": {
+      "mapping_count": 8,
+      "quest_touch": [
+        {
+          "action": "IA_Menu_Click_Left",
+          "key": "OculusTouch_Left_Trigger_Axis",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        },
+        {
+          "action": "IA_Menu_Click_Right",
+          "key": "OculusTouch_Right_Trigger_Axis",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        }
+      ],
+      "duplicates": [
+        {
+          "action": "IA_Menu_Click_Left",
+          "key": "Vive_Left_Trigger_Axis",
+          "count": 2
+        }
+      ],
+      "OculusTouch_action_keys": {
+        "IA_Menu_Click_Left": [
+          "OculusTouch_Left_Trigger_Axis"
+        ],
+        "IA_Menu_Click_Right": [
+          "OculusTouch_Right_Trigger_Axis"
+        ]
+      },
+      "ValveIndex_action_keys": {
+        "IA_Menu_Click_Right": [
+          "ValveIndex_Right_Trigger_Axis"
+        ]
+      },
+      "Vive_action_keys": {
+        "IA_Menu_Click_Left": [
+          "Vive_Left_Trigger_Axis",
+          "Vive_Left_Trigger_Axis"
+        ],
+        "IA_Menu_Click_Right": [
+          "Vive_Right_Trigger_Axis"
+        ]
+      },
+      "MixedReality_action_keys": {
+        "IA_Menu_Click_Left": [
+          "MixedReality_Left_Trigger_Axis"
+        ],
+        "IA_Menu_Click_Right": [
+          "MixedReality_Right_Trigger_Axis"
+        ]
+      }
+    },
+    "IMC_POV": {
+      "mapping_count": 32,
+      "quest_touch": [
+        {
+          "action": "IA_POV_Change_Right",
+          "key": "OculusTouch_Right_A_Click",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        },
+        {
+          "action": "IA_POV_Change_Left",
+          "key": "OculusTouch_Left_X_Click",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        },
+        {
+          "action": "IA_POV_Close_Left",
+          "key": "OculusTouch_Left_Y_Click",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        },
+        {
+          "action": "IA_POV_Close_Right",
+          "key": "OculusTouch_Right_B_Click",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        },
+        {
+          "action": "IA_POV_JoyStick_X_Right",
+          "key": "OculusTouch_Right_Thumbstick_X",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        },
+        {
+          "action": "IA_POV_JoyStick_X_Left",
+          "key": "OculusTouch_Left_Thumbstick_X",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        },
+        {
+          "action": "IA_POV_JoyStick_Y_Right",
+          "key": "OculusTouch_Right_Thumbstick_Y",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        },
+        {
+          "action": "IA_POV_JoyStick_Y_Left",
+          "key": "OculusTouch_Left_Thumbstick_Y",
+          "mapping_trigger_count": 0,
+          "mapping_modifier_count": 0,
+          "modifiers": []
+        }
+      ],
+      "duplicates": [],
+      "OculusTouch_action_keys": {
+        "IA_POV_Change_Right": [
+          "OculusTouch_Right_A_Click"
+        ],
+        "IA_POV_Change_Left": [
+          "OculusTouch_Left_X_Click"
+        ],
+        "IA_POV_Close_Left": [
+          "OculusTouch_Left_Y_Click"
+        ],
+        "IA_POV_Close_Right": [
+          "OculusTouch_Right_B_Click"
+        ],
+        "IA_POV_JoyStick_X_Right": [
+          "OculusTouch_Right_Thumbstick_X"
+        ],
+        "IA_POV_JoyStick_X_Left": [
+          "OculusTouch_Left_Thumbstick_X"
+        ],
+        "IA_POV_JoyStick_Y_Right": [
+          "OculusTouch_Right_Thumbstick_Y"
+        ],
+        "IA_POV_JoyStick_Y_Left": [
+          "OculusTouch_Left_Thumbstick_Y"
+        ]
+      },
+      "ValveIndex_action_keys": {
+        "IA_POV_Change_Right": [
+          "ValveIndex_Right_A_Click"
+        ],
+        "IA_POV_Change_Left": [
+          "ValveIndex_Left_A_Click"
+        ],
+        "IA_POV_Close_Right": [
+          "ValveIndex_Right_B_Click"
+        ],
+        "IA_POV_Close_Left": [
+          "ValveIndex_Left_B_Click"
+        ],
+        "IA_POV_JoyStick_X_Right": [
+          "ValveIndex_Right_Thumbstick_X"
+        ],
+        "IA_POV_JoyStick_X_Left": [
+          "ValveIndex_Left_Thumbstick_X"
+        ],
+        "IA_POV_JoyStick_Y_Right": [
+          "ValveIndex_Right_Thumbstick_Y"
+        ],
+        "IA_POV_JoyStick_Y_Left": [
+          "ValveIndex_Left_Thumbstick_Y"
+        ]
+      },
+      "Vive_action_keys": {
+        "IA_POV_Change_Right": [
+          "Vive_Right_Menu_Click"
+        ],
+        "IA_POV_Change_Left": [
+          "Vive_Left_Menu_Click"
+        ],
+        "IA_POV_Close_Left": [
+          "Vive_Left_Trackpad_Down"
+        ],
+        "IA_POV_Close_Right": [
+          "Vive_Right_Trackpad_Down"
+        ],
+        "IA_POV_JoyStick_X_Right": [
+          "Vive_Right_Trackpad_X"
+        ],
+        "IA_POV_JoyStick_X_Left": [
+          "Vive_Left_Trackpad_X"
+        ],
+        "IA_POV_JoyStick_Y_Right": [
+          "Vive_Right_Trackpad_Y"
+        ],
+        "IA_POV_JoyStick_Y_Left": [
+          "Vive_Left_Trackpad_Y"
+        ]
+      },
+      "MixedReality_action_keys": {
+        "IA_POV_Change_Right": [
+          "MixedReality_Right_Menu_Click"
+        ],
+        "IA_POV_Change_Left": [
+          "MixedReality_Left_Menu_Click"
+        ],
+        "IA_POV_Close_Left": [
+          "MixedReality_Left_Trackpad_Down"
+        ],
+        "IA_POV_Close_Right": [
+          "MixedReality_Right_Trackpad_Down"
+        ],
+        "IA_POV_JoyStick_X_Right": [
+          "MixedReality_Right_Thumbstick_X"
+        ],
+        "IA_POV_JoyStick_X_Left": [
+          "MixedReality_Left_Thumbstick_X"
+        ],
+        "IA_POV_JoyStick_Y_Right": [
+          "MixedReality_Right_Thumbstick_Y"
+        ],
+        "IA_POV_JoyStick_Y_Left": [
+          "MixedReality_Left_Thumbstick_Y"
+        ]
+      }
+    }
+  },
+  "headset_verified": false
+}
