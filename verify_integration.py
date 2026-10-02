@@ -11,11 +11,13 @@ SOURCES={p.name:p.read_bytes() for p in SCRIPTS.glob('*.lua')}
 FIXTURE=r'''
 local f={events={},logs={},keys={},revision=0,calibrated=true,tracking_ok=true,gesture=false,
          controls_result={moved=false,menu_requested=false},fail_step=false,noctx=false,drag=false,
-         menu_fallback=false,in_dance=false,dance_allowed=true}
+         menu_fallback=false,in_dance=false,dance_allowed=true,grip_drag=false,
+         grip_result={moved=false,grabbing=false},grip_failure=false,consumer_ready=true,
+         consumer_prepared=true,grip_mode='free',turns=0}
 local function event(name,ctx)
  f.events[#f.events+1]={name=name,revision=ctx and ctx.revision or -1,
  calibrated=ctx and ctx.calibrated,tracking_ready=ctx and ctx.tracking_ready,in_pov=ctx and ctx.in_pov,
- in_dance=ctx and ctx.in_dance,menu_only=ctx and ctx.menu_only}
+ in_dance=ctx and ctx.in_dance,menu_only=ctx and ctx.menu_only,grip_active=ctx and ctx.grip_active}
 end
 f.event=event
 local id=0
@@ -33,15 +35,20 @@ local pawn=object('/Script/Angelscript.A_VR_MainPawn',world)
 local manager=object('/Script/Angelscript.A_VR_HManager',world)
 local room=object('/Script/Angelscript.A_VR_RoomManager',world)
 room.customManager=object('CustomManager',world);room.customManager.InHMode=true
-pc.pawn=pawn;pawn.bVRReady=true;pawn.bHidden=true;pawn.bOperateDisabled=false;pawn.GrabIndex=0
+pc.pawn=pawn;pawn.bVRReady=true;pawn.bHidden=true;pawn.bOperateDisabled=false;pawn.bHBlending=false;pawn.GrabIndex=0
+pawn.MoveSpeed=0.5;pawn.L_LowerClench=0;pawn.R_LowerClench=0
 function pc:GetPawn()return self.pawn end
+function pc:GetViewTarget()return self.view_target or pawn end
 function pawn:GetController()return pc end
 function pawn:IsLocallyControlled()return true end
 function manager:GetOwner()return pc end
 function pawn:K2_GetActorLocation()return {X=0,Y=0,Z=100}end
 function pawn:K2_GetActorRotation()return {Pitch=0,Yaw=0,Roll=0}end
+function pawn:K2_GetActorScale3D()return {X=1,Y=1,Z=1}end
 local parent=object('Parent',world);local scene=object('Scene',world);local camera=object('Camera',world)
 local identity={Translation={X=0,Y=0,Z=0},Rotation={X=0,Y=0,Z=0,W=1},Scale3D={X=1,Y=1,Z=1}}
+function pawn:GetActorTransform()return identity end
+function pawn:K2_GetActorTransform()return identity end
 for _,c in ipairs({parent,scene,camera})do
  c.bAbsoluteLocation=false;c.bAbsoluteRotation=false;c.bAbsoluteScale=false
  c.RelativeLocation={X=0,Y=0,Z=0};c.RelativeRotation={Pitch=0,Yaw=0,Roll=0};c.RelativeScale3D={X=1,Y=1,Z=1}
@@ -51,6 +58,8 @@ for _,c in ipairs({parent,scene,camera})do
 end
 scene.parent=parent;camera.parent=scene;camera.bLockToHmd=true;camera.bUsePawnControlRotation=false
 pawn.Scene=scene;pawn.Camera=camera
+function camera:K2_GetComponentLocation()return {X=10,Y=20,Z=160}end
+pawn.RootComponent=parent;pawn.VROrigin=parent
 local participant=object('Participant',world);participant.Camera=camera
 manager.bInPOV=true;manager.PovComp=object('POV',world);manager.PovComp.POVCurrentIndex=0
 manager.PovComp.PovAnimInstanceList={}
@@ -72,7 +81,13 @@ f.analog={};f.down={}
 function pc:GetInputAnalogKeyState(key)return f.analog[key.KeyName] or 0 end
 function pc:IsInputKeyDown(key)return f.down[key.KeyName] or false end
 for _,name in ipairs({'L_MC_Hand','R_MC_Hand'})do
- pawn[name]=object('MC',world);pawn[name].IsTracked=function()return true end
+ local mc=object('MC',world);pawn[name]=mc;mc.parent=parent
+ mc.RelativeLocation={X=0,Y=0,Z=1};mc.RelativeRotation={Pitch=0,Yaw=0,Roll=0};mc.RelativeScale3D={X=1,Y=1,Z=1}
+ mc.bAbsoluteLocation=false;mc.bAbsoluteRotation=false;mc.bAbsoluteScale=false
+ function mc:IsTracked()return f.hand_tracked~=false end
+ function mc:GetAttachParent()return self.parent end
+ function mc:GetOwner()return pawn end
+ function mc:K2_GetComponentToWorld()return identity end
 end
 local menu=object('/Script/Angelscript.A_VR_Actor_MainMenu',world)
 menu.bVisible=false;menu.bLeftDrag=false;menu.bRightDrag=false
@@ -108,7 +123,7 @@ function StaticFindObject(path)
  return {path=path,IsValid=function()return true end}
 end
 function FindAllOf(name)
- if name=='A_VR_HManager'then return {manager}end
+ if name=='A_VR_HManager'then return f.no_manager and {} or {manager}end
  if name=='A_VR_MainPawn'then return {pawn}end
  if name=='A_VR_RoomManager'then return {room}end
  if name=='A_VR_Actor_MainMenu'then return {menu}end
@@ -116,9 +131,38 @@ function FindAllOf(name)
 end
 function FName(value)return value end
 f.pawn=pawn;f.pc=pc;f.manager=manager;f.room=room;f.world=world;f.menu=menu
+f.camera=camera;f.scene=scene;f.parent=parent;f.identity=identity
 f.config={enabled=true,require_valid_tracking=true,shortcuts=true,toggle_key='F7',cycle_key='F8',recenter_key='F9',menu_key='F4',
  controls={tracking_reparent=true},gesture={enabled=false},pov_controls={enabled=true,profile='touch',grip=true,menu=true},
- dance_menu={enabled=true}}
+ dance_menu={enabled=true},grip_controls={enabled=true,profile='touch',experimental_native_mapping=true}}
+f.config.grip_controls.consumer_factory=function(actual_pc,profile_name,profile)
+ assert(actual_pc==pc and profile_name=='touch','Grip consumer local input scope mismatch')
+ event('consumer.create');f.consumer_count=(f.consumer_count or 0)+1
+ return {profile='touch',prepared=f.consumer_prepared,ready=function()return f.consumer_ready end,
+         close=function()event('consumer.close');f.consumer_closes=(f.consumer_closes or 0)+1 end}
+end
+f.position={X=0,Y=0,Z=100};f.hand_position={X=0,Y=0,Z=1}
+f.hand_tracked=true
+local function attach_grip(ctx)
+ if not ctx then return ctx end
+ ctx.grip_identity='world:pc:pawn';ctx.grip_mode=f.grip_mode
+ ctx.grip_allowed=ctx.menu_open==false and ctx.in_dance~=true and ctx.tracking==true
+   and ctx.pawn.bOperateDisabled==false and (ctx.in_pov~=true or (ctx.calibrated==true and ctx.tracking_ready==true))
+ ctx.grip_gain=1
+ ctx.grip_sample=function(hand)
+  return {position={X=f.hand_position.X,Y=f.hand_position.Y,Z=f.hand_position.Z},parent=identity,
+    pawn={Translation={X=f.position.X,Y=f.position.Y,Z=f.position.Z},Rotation=identity.Rotation,Scale3D=identity.Scale3D},
+    eye={X=f.position.X,Y=f.position.Y,Z=f.position.Z+160},tracked=f.hand_tracked}
+ end
+ ctx.grip_move=function(old,proposed)
+  assert(old.X==f.position.X and old.Y==f.position.Y and old.Z==f.position.Z,'Grip move used stale Pawn pose')
+  event('native.translate',ctx);f.position={X=proposed.X,Y=proposed.Y,Z=proposed.Z};f.revision=f.revision+1
+  return f.position
+ end
+ ctx.grip_clench=function(left,right)f.left_clench=left;f.right_clench=right end
+ ctx.pov_turn=function(degrees)event('native.pivot_turn',ctx);f.turns=f.turns+1;f.turn_degrees=degrees;return true end
+ return ctx
+end
 local function context()
  if f.noctx then return nil end
  return {key='world:pc:pawn:scene',revision=f.revision,pawn=pawn,pc=pc,scene=scene,in_pov=manager.bInPOV,
@@ -139,7 +183,7 @@ local adapter={
    ctx.in_dance=f.in_dance;ctx.menu_allowed=f.in_dance and f.dance_allowed
    ctx.menu_open=menu.bVisible;ctx.menu_visible=menu.bVisible
   end
-  event('adapter.input_context',ctx);return ctx
+  event('adapter.input_context',ctx);return attach_grip(ctx)
  end,
  reset=function()event('adapter.reset')end,
  command=function(ctx,action)event('adapter.command.'..action,ctx);f.command_ctx=ctx;return ctx~=nil end,
@@ -168,6 +212,21 @@ local input={
  tick=function(ctx,callback)event('input.tick',ctx);f.input_ctx=ctx;if f.gesture then callback()end end,
  reset=function()event('input.reset')end,
 }
+local grip={
+ tick=function(ctx)
+  event('grip.tick',ctx);f.grip_ctx=ctx
+  if f.grip_failure then return {moved=false,grabbing=false,error='consumer unavailable'}end
+  if not ctx or ctx.in_dance==true or ctx.menu_open~=false then f.grip_drag=false;return {moved=false,grabbing=false}end
+  if f.grip_result.moved then f.revision=f.revision+1 end
+  f.grip_drag=f.grip_result.grabbing==true
+  return f.grip_result
+ end,
+ reset=function(ctx)
+  event('grip.reset',ctx);if f.grip_drag then f.revision=f.revision+1 end;f.grip_drag=false
+ end,
+ discard=function()event('grip.discard');f.grip_discarded=true;f.grip_drag=false end,
+ readiness=function()return {grabbing=f.grip_drag,active=true}end,
+}
 local dance={
  tick=function(ctx)event('dance.tick',ctx);f.dance_tick_ctx=ctx end,
  toggle=function(ctx,right)
@@ -178,12 +237,20 @@ local dance={
  end,
  discard=function()event('dance.discard');f.dance_discarded=true end,
 }
-f.adapter=adapter;f.controller=controller;f.tracking=tracking;f.controls=controls;f.dance=dance
+f.adapter=adapter;f.controller=controller;f.tracking=tracking;f.controls=controls;f.dance=dance;f.grip=grip
 local modules={['config.lua']=f.config,['math3d.lua']={},['adapter.lua']={open=function()return adapter end},
  ['controller.lua']={open=function()return controller end},['tracking.lua']={open=function()return tracking end},
  ['pov_controls.lua']={open=function()return controls end},['input.lua']={open=function()return input end},
- ['dance_menu.lua']={open=function()return dance end}}
+ ['dance_menu.lua']={open=function()return dance end},['grip_controls.lua']={open=function()return grip end}}
 f.modules=modules
+function f.wrap_grip(instance)
+ return {
+  tick=function(ctx)event('grip.tick',ctx);f.grip_ctx=ctx;return instance.tick(ctx)end,
+  reset=function(ctx)event('grip.reset',ctx);return instance.reset(ctx)end,
+  discard=function()event('grip.discard');return instance.discard()end,
+  readiness=function()return instance.readiness()end,
+ }
+end
 function dofile(path)local name=path:match('([^/\\]+)$');assert(modules[name],name);return modules[name]end
 EngineTickAvailable=true
 function LoopInGameThreadAfterFrames(frames,fn)assert(frames==1);f.frame=fn end
@@ -197,9 +264,16 @@ function print(message)f.logs[#f.logs+1]=message end
 return f
 '''
 
-def fixture(actual_adapter=False,actual_controls=False):
+def fixture(actual_adapter=False,actual_controls=False,grip_enabled=True,actual_grip=False,no_manager=False):
     lua=LuaRuntime(unpack_returned_tuples=True)
     f=lua.execute(FIXTURE)
+    f.config.grip_controls.enabled=grip_enabled
+    if no_manager:
+        f.no_manager=True
+        f.pc['class']='/Script/Angelscript.A_VR_RoomManager'
+        f.pc.VRPawn=f.pawn
+        f.pc.customManager=f.room.customManager
+        f.pc.customManager.InHMode=False
     if actual_adapter:
         math3d=lua.execute(SOURCES['math3d.lua'].decode())
         module=lua.execute(SOURCES['adapter.lua'].decode())
@@ -212,6 +286,14 @@ def fixture(actual_adapter=False,actual_controls=False):
         module=lua.execute(SOURCES['pov_controls.lua'].decode())
         instance=module.open(f.config,lambda text:None)
         f.modules['pov_controls.lua']=lua.table_from({'open':lambda *args, selected_instance=instance:selected_instance})
+    if actual_grip:
+        math3d=lua.execute(SOURCES['math3d.lua'].decode())
+        module=lua.execute(SOURCES['grip_controls.lua'].decode())
+        instance=module.open(math3d,f.config,lambda text:None)
+        f.actual_grip=instance
+        wrapped=f.wrap_grip(instance)
+        f.modules['math3d.lua']=math3d
+        f.modules['grip_controls.lua']=lua.table_from({'open':lambda *args, selected_instance=wrapped:selected_instance})
     lua.execute(SOURCES['main.lua'].decode(),name='@'+str(SCRIPTS/'main.lua'))
     return f,lua
 
@@ -228,7 +310,7 @@ def main_order():
     f,_=fixture();assert f.frame()==False
     order=events(f)
     expected=['adapter.observe','controller.step','controller.is_calibrated','tracking.tick','adapter.observe_menu',
-              'controller.is_calibrated','tracking.ready','adapter.input_context','dance.tick','controls.tick','input.tick']
+              'controller.is_calibrated','tracking.ready','adapter.input_context','dance.tick','controls.tick','grip.tick','input.tick']
     assert order==expected,order
     assert f.tracking_seen_calibrated==True and f.controls_ctx.tracking_ready==True
     assert f.input_ctx.revision==0
@@ -239,7 +321,8 @@ def after_movement_menu_fresh():
         f,_=fixture();f.controls_result[flag]=True;f.frame()
         assert f.controls_ctx.revision==0 and f.input_ctx.revision==1
         order=events(f);ci=order.index('controls.tick');ii=order.index('input.tick')
-        assert order[ci+1:ii]==['adapter.observe','adapter.observe_menu','controller.is_calibrated','tracking.ready','adapter.input_context']
+        extra=['grip.reset'] if flag=='menu_requested' else []
+        assert order[ci+1:ii]==extra+['adapter.observe','adapter.observe_menu','controller.is_calibrated','tracking.ready','adapter.input_context','grip.tick'],order
     return {'controls_movement_and_menu_reobserve_before_gesture':True}
 
 def gesture_owned_drag():
@@ -258,9 +341,9 @@ def key_and_map_reset():
     order=events(f);assert order[-1]=='controller.recenter'
     assert order.index('controls.reset')<len(order)-1 and order.count('adapter.observe')==2
     clear(f);f.drag=True;f.map_hook()
-    assert events(f)==['dance.discard','controls.reset','tracking.discard','input.reset','controller.reset','adapter.reset']
+    assert events(f)==['grip.discard','dance.discard','controls.reset','tracking.discard','input.reset','controller.reset','adapter.reset']
     assert 'tracking.reset' not in events(f) and not any(x.startswith('native.') for x in events(f))
-    assert f.events[2].revision==-1
+    assert f.events[3].revision==-1
     return {'CtrlF9_ends_drag_and_reobserves':True,'load_map_discards_without_old_world_writes':True}
 
 def failure_transitions():
@@ -300,7 +383,9 @@ def actual_controls_not_ready_gate():
             'uncalibrated_menu_request_allowed_without_unhide_or_grip':True}
 
 def actual_drag_gesture_reset():
-    f,_=fixture(actual_controls=True)
+    # Keep the reversible legacy configuration covered independently of the
+    # new default consumer; modern ownership is exercised below.
+    f,_=fixture(actual_controls=True,grip_enabled=False)
     f.frame();f.analog.OculusTouch_Left_Grip_Axis=1;f.frame()
     assert f.pawn.GrabIndex==1 and f.drag
     f.gesture=True;f.frame()
@@ -433,10 +518,109 @@ def dance_gate_and_map_discard():
     clear(f)
     f.pawn.valid=False;f.pc.valid=False;f.menu.valid=False
     f.map_hook()
-    assert events(f)==['dance.discard','tracking.discard','input.reset','controller.reset','adapter.reset'],events(f)
+    assert events(f)==['grip.discard','dance.discard','tracking.discard','input.reset','controller.reset','adapter.reset'],events(f)
     assert f.dance_discarded==True and not any(x.startswith('native.') for x in events(f))
     return {'actual_controls_refuse_unapproved_dance_menu_context':True,
             'actual_main_map_hook_discards_dance_before_invalid_old_world_references_without_native_restore':True}
+
+
+def grip_main_fresh_and_shortcuts():
+    f,_=fixture();f.grip_result.moved=True;f.grip_result.grabbing=True;f.frame()
+    assert f.grip_ctx.revision==0 and f.input_ctx.revision==1
+    order=events(f);gi=order.index('grip.tick');ii=order.index('input.tick')
+    assert order[gi+1:ii]==['adapter.observe','adapter.observe_menu','controller.is_calibrated','tracking.ready','adapter.input_context']
+    for key,operation in [('F7','adapter.command.toggle'),('F8','adapter.command.cycle'),('F9','controller.recenter')]:
+        f,_=fixture();f.grip_drag=True;f['keys'][key]()
+        order=events(f);assert order.index('grip.reset')<order.index(operation)
+        assert f.grip_drag==False and 'adapter.observe' in order[order.index('grip.reset'):order.index(operation)]
+    f,_=fixture();f.grip_drag=True;f.gesture=True;f.frame()
+    order=events(f);assert order.index('grip.reset')<order.index('controller.recenter')
+    return {'pure_translation_reobserved_before_gesture':True,'all_POV_shortcuts_end_owned_Grip_before_fresh_camera_command':True}
+
+
+def actual_grip_menu_reset_and_discard():
+    f,_=fixture(actual_grip=True,actual_controls=True)
+    f.frame();f.analog.OculusTouch_Left_Grip_Axis=1;f.frame()
+    assert f.actual_grip.readiness().grabbing==True
+    f.hand_position.Z=3;f.frame();assert f.position.Z==98
+    clear(f);f.down.OculusTouch_Left_Thumbstick_Click=True;f.frame()
+    assert f.native_menu==1 and f.actual_grip.readiness().grabbing==False
+    assert f.position.Z==98 and events(f).index('grip.reset')<events(f).index('native.menu')
+    assert f.input_ctx.menu_open==True
+    f.frame();assert f.position.Z==98
+    f.down.OculusTouch_Left_Thumbstick_Click=False;f.frame()
+    f.down.OculusTouch_Left_Thumbstick_Click=True;f.frame()
+    assert f.native_menu==2 and f.actual_grip.readiness().grabbing==False
+    f.hand_position.Z=10;f.frame();assert f.position.Z==98 # Held Grip cannot restart after close.
+    assert f.consumer_count==1 and f.consumer_closes is None
+    clear(f);f.pawn.valid=False;f.pc.valid=False;f.map_hook()
+    assert f.consumer_closes==1 and not any(x.startswith('native.') for x in events(f))
+    return {'actual_main_menu_wrapper_releases_mod_Grip_before_native_toggle':True,
+            'menu_cycle_retains_consumer_requires_Grip_release_no_stale_delta':True,
+            'map_hook_closes_only_own_consumer_without_old_Pawn_calls':True}
+
+
+def actual_grip_free_POV_modes_and_failures():
+    for pov in (False,True):
+        f,_=fixture(actual_grip=True,actual_controls=True)
+        f.manager.bInPOV=pov;f.room.customManager.InHMode=pov;f.grip_mode='pov:0' if pov else 'free'
+        f.frame();f.analog.OculusTouch_Left_Grip_Axis=1;f.frame()
+        assert f.actual_grip.readiness().grabbing==True
+        f.hand_position.Z=-2;f.frame();assert f.position.Z==103
+        assert not any(x in ('native.grab_start','native.grabbing','native.grab_end','native.turn','native.pivot_turn') for x in events(f))
+        f.grip_mode='pov:1' if pov else 'new-free-mode';f.hand_position.Z=-20;f.frame()
+        assert f.actual_grip.readiness().grabbing==False and f.position.Z==103
+        f.frame();assert f.position.Z==103
+    f,_=fixture(actual_grip=True,actual_controls=True);f.consumer_prepared=False
+    f.frame();f.analog.OculusTouch_Left_Grip_Axis=1;f.hand_position.Z=25;f.frame()
+    assert f.position.Z==100 and f.actual_grip.readiness().grabbing==False
+    f,_=fixture(actual_grip=True,actual_controls=True);f.frame()
+    f.analog.OculusTouch_Left_Grip_Axis=1;f.frame();f.consumer_ready=False;f.hand_position.Z=25;f.frame()
+    assert f.position.Z==100 and f.actual_grip.readiness().grabbing==False
+    f,_=dance_fixture();f.grip_result.moved=True;f.grip_result.grabbing=True;f.frame()
+    assert f.grip_drag==False and not any(x.startswith('native.') for x in events(f))
+    return {'actual_Grip_free_and_calibrated_POV_translate_below_floor_without_rotation':True,
+            'mode_or_target_change_disarms_without_applying_old_delta':True,
+            'consumer_failure_and_dance_disable_movement':True}
+
+
+def actual_modern_controls_no_legacy_drag_snap_latch():
+    f,lua=fixture(actual_controls=True)
+    # Real controls get the new default settings before their first frame.
+    f.config.pov_controls.turn=True;f.config.pov_controls.snap_turn_degrees=30
+    f.frame();f.analog.OculusTouch_Left_Grip_Axis=1;f.frame()
+    assert f.pawn.GrabIndex==0 and not f.drag
+    assert not any(x in ('native.grab_start','native.grabbing','native.grab_end') for x in events(f))
+    f.analog.OculusTouch_Left_Grip_Axis=0;f.frame()
+    f.analog.OculusTouch_Right_Thumbstick_X=1;f.frame();assert f.turns==1 and f.turn_degrees==30
+    f.frame();assert f.turns==1
+    f.analog.OculusTouch_Right_Thumbstick_X=-1;f.frame();assert f.turns==1
+    f.analog.OculusTouch_Right_Thumbstick_X=0;f.frame()
+    f.analog.OculusTouch_Right_Thumbstick_X=-1;f.frame();assert f.turns==2 and f.turn_degrees==-30
+    assert 'native.turn' not in events(f)
+    return {'new_Grip_config_suppresses_old_native_grab_callbacks':True,
+            'POV_pivot_turn_once_per_neutral_armed_deflection_no_hold_or_reverse_repeat':True}
+
+
+def actual_adapter_free_without_HManager():
+    f,_=fixture(actual_adapter=True,no_manager=True)
+    a=f.actual_adapter
+    assert a.observe() is None # Camera calibration still requires its own manager.
+    ctx=a.input_context(a.observe_menu(None))
+    assert ctx is not None and ctx.in_pov==False and ctx.in_dance!=True
+    assert ctx.grip_identity is not None and ctx.grip_mode is not None and ctx.grip_allowed==True
+    assert ctx.grip_sample is not None and ctx.grip_move is not None and ctx.grip_clench is not None
+    f.menu.bVisible=True
+    assert a.input_context(a.observe_menu(None)).grip_allowed==False
+    f.menu.bVisible=False;f.pawn.bOperateDisabled=True
+    assert a.input_context(a.observe_menu(None)).grip_allowed==False
+    f.pawn.bOperateDisabled=False;f.pawn.bVRReady=False
+    blocked=a.input_context(a.observe_menu(None))
+    assert blocked is None or blocked.grip_allowed!=True
+    f.pawn.bVRReady=True;f.pc.pawn=None
+    assert a.observe_menu(None) is None
+    return {'actual_adapter_local_free_VR_does_not_require_HManager_for_Grip':True,
+            'menu_disabled_not_ready_and_Pawn_replacement_reject_free_movement':True}
 
 case('main_calibrate_tracking_ready_controls_order',main_order)
 case('post_controls_fresh_observation_before_gesture',after_movement_menu_fresh)
@@ -452,13 +636,18 @@ case('actual_native_menu_state_reobserved_for_gesture',actual_menu_transition_fr
 case('actual_main_dance_CtrlF4_menu_only_callback',dance_keyboard_menu_callback)
 case('actual_main_dance_actual_controls_Thumbstick_latch',dance_thumbstick_callback_and_release)
 case('actual_main_dance_menu_gate_and_map_discard',dance_gate_and_map_discard)
+case('actual_main_Grip_translation_fresh_observation_and_shortcuts',grip_main_fresh_and_shortcuts)
+case('actual_main_actual_Grip_menu_lifecycle_and_map_discard',actual_grip_menu_reset_and_discard)
+case('actual_main_actual_Grip_free_POV_mode_and_failure_gates',actual_grip_free_POV_modes_and_failures)
+case('actual_controls_modern_Grip_suppression_and_snap_turn_latch',actual_modern_controls_no_legacy_drag_snap_latch)
+case('actual_adapter_free_Grip_contract_without_HManager',actual_adapter_free_without_HManager)
 
 unchanged=all((SCRIPTS/name).read_bytes()==data for name,data in SOURCES.items())
-result={'scope':'actual main.lua executed via Lupa; instrumented module order and dance transaction callbacks plus actual adapter/POV controls with strict UObject/native input fixtures',
+result={'scope':'actual main.lua executed via Lupa; instrumented module order and dance transaction callbacks plus actual adapter, POV controls and pure-translation Grip controller with strict UObject/native input fixtures',
         'passed':all(c['passed'] for c in cases) and unchanged,'cases':cases,
         'source_sha256':{name:hashlib.sha256(data).hexdigest() for name,data in SOURCES.items()},
         'source_unchanged_during_verification':unchanged,
-        'limits':'Offline mocks establish main module order, menu fallback routing and actual control state gates. Dance transaction is instrumented here; its native behavior requires separate dance verification. These checks do not establish live UE4SS, real Enhanced Input mapping, stereo visibility or headset comfort.'}
+        'limits':'Offline mocks execute the actual main, adapter, POV controls and pure-translation Grip controller with an instrumented consumer and collision adapter. Dance transaction is instrumented; its native behavior needs separate dance verification. These checks do not establish live UE4SS, real Enhanced Input consumption, collision geometry, stereo visibility or headset comfort.'}
 (ROOT/'integration-verification.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
 print(json.dumps(result,ensure_ascii=False,indent=2))
 raise SystemExit(0 if result['passed'] else 1)

@@ -13,6 +13,15 @@ return {
     recenter_key='F9', -- Ctrl+F9: align current head pose once, inside POV only
     menu_key='F4', -- Ctrl+F4: native menu in VR POV
     controls={tracking_reparent=true},
+    grip_controls={
+        enabled=true,
+        profile='touch',
+        experimental_native_mapping=true, -- registered/read back; headset consumption unverified
+        mapping_priority=20000,
+        press_threshold=0.8,
+        release_threshold=0.25,
+        max_step_cm=25,
+    },
     dance_menu={
         enabled=true,
         refresh_dancer_on_close=true,
@@ -21,8 +30,9 @@ return {
         enabled=true,
         profile='touch',
         menu=true, -- either thumbstick click; retains native X/A/Y/B POV actions
-        grip=true, -- original GrabStart / Grabing / GrabEnd, no Trigger replay
-        turn=false, -- optional continuous native turn is not enabled by default
+        grip=true, -- legacy fallback only when grip_controls is explicitly disabled
+        turn=true,
+        snap_turn_degrees=30, -- one turn per neutral-to-deflected stick gesture in POV
         require_controller_tracking=true,
         grip_press_threshold=0.8,
         grip_release_threshold=0.25,

@@ -1,0 +1,370 @@
+"""Actual-Lua Grip replacement verification. No game process or XR hardware access."""
+import hashlib
+import json
+from pathlib import Path
+from lupa import LuaRuntime
+
+ROOT = Path(__file__).resolve().parent
+SCRIPTS = ROOT / 'fd_firstperson_stabilizer/Scripts'
+REPORT = ROOT / 'grip-controls-verification.json'
+
+FIXTURE = r'''
+local f={values={},logs={},moves={},clenches={},contexts={},maps={},objects={},adds=0,removes=0,
+    reads=0,samples=0,serial=20,fail=nil}
+local function object(props)
+    f.serial=f.serial+1;local o=props or {};o.address=f.serial;o.valid=true
+    function o:IsValid()return self.valid end
+    function o:GetAddress()return self.address end
+    f.objects[#f.objects+1]=o;return o
+end
+f.pc=object({GetInputAnalogKeyState=function(_,k)
+    f.reads=f.reads+1;return f.values[k.KeyName] or 0
+end})
+function FName(name)return name end
+f.subsystem=object({
+    AddMappingContext=function(_,c,priority,opts)
+        assert(priority==20000,'unexpected mapping priority')
+        assert(opts.bForceImmediately==true,'mapping rebuild must be immediate')
+        assert(opts.bNotifyUserSettings==false,'candidate must not change persisted input settings')
+        f.contexts[c.address]=true;f.adds=f.adds+1
+        if f.fail=='after_add' then error('fixture failure after engine-side add')end
+    end,
+    RemoveMappingContext=function(_,c)
+        f.contexts[c.address]=nil;f.removes=f.removes+1
+    end,
+    HasMappingContext=function(_,c)return f.contexts[c.address]==true end,
+})
+local found={}
+local known={
+    ['/Script/EnhancedInput.InputMappingContext']=true,
+    ['/Script/EnhancedInput.InputAction']=true,
+    ['/Script/EnhancedInput.EnhancedInputLocalPlayerSubsystem']=true,
+    ['/Script/Engine.Default__SubsystemBlueprintLibrary']=true,
+    ['/Script/Engine.SubsystemBlueprintLibrary:GetLocalPlayerSubSystemFromPlayerController']=true,
+    ['/Script/EnhancedInput.InputMappingContext:MapKey']=true,
+    ['/Script/EnhancedInput.EnhancedInputSubsystemInterface:AddMappingContext']=true,
+    ['/Script/EnhancedInput.EnhancedInputSubsystemInterface:RemoveMappingContext']=true,
+    ['/Script/EnhancedInput.EnhancedInputSubsystemInterface:HasMappingContext']=true,
+}
+function StaticFindObject(path)
+    assert(known[path],'unknown reflection path: '..path)
+    if f.fail=='missing_reflection' and path=='/Script/EnhancedInput.InputAction' then return nil end
+    if not found[path] then
+        local o=object({path=path})
+        if path:find(':GetLocalPlayerSubSystemFromPlayerController',1,true)then
+            setmetatable(o,{__call=function(_,_,pc)
+                assert(pc.address==f.pc.address,'wrong local player');return f.subsystem
+            end})
+        end
+        found[path]=o
+    end
+    return found[path]
+end
+function StaticConstructObject(class,outer)
+    if f.fail=='construct' then return nil end
+    local o=object({class=class.path,outer=outer})
+    if class.path=='/Script/EnhancedInput.InputAction' then o.Triggers={} end
+    if class.path=='/Script/EnhancedInput.InputMappingContext' then
+        function o:MapKey(action,k)
+            if f.fail=='map_key' then error('fixture mapping failure')end
+            f.maps[#f.maps+1]={action=action,key=k.KeyName,context=self}
+            return {Action=action,Key=k}
+        end
+    end
+    if class.path=='/Script/EnhancedInput.InputAction' and f.fail=='consume_write' then
+        setmetatable(o,{__newindex=function(self,key,v)
+            if key=='bConsumeInput' then rawset(self,key,false)else rawset(self,key,v)end
+        end})
+    end
+    return o
+end
+local MATH=assert(load(MATH_SOURCE))()
+local MODULE=assert(load(GRIP_SOURCE))()
+f.math=MATH
+f.pose=MATH.identity();f.parent=MATH.identity();f.eye={X=0,Y=0,Z=160}
+f.positions={Left={X=0,Y=0,Z=100},Right={X=10,Y=0,Z=100}}
+f.tracked={Left=true,Right=true}
+f.ctx={pc=f.pc,pawn=object(),grip_identity='world:pc:pawn',grip_mode='free',
+    menu_open=false,grip_allowed=true,grip_gain=1,tracking=true}
+f.ctx.grip_sample=function(hand)
+    f.samples=f.samples+1
+    return {position=f.positions[hand],parent=f.parent,pawn=f.pose,eye=f.eye,tracked=f.tracked[hand]}
+end
+f.ctx.grip_move=function(old,proposed)
+    local oldcopy=MATH.vec(old);local proposedcopy=MATH.vec(proposed)
+    f.moves[#f.moves+1]={old=oldcopy,proposed=proposedcopy}
+    if f.fail=='move' then error('fixture collision/write failure')end
+    local actual=f.collision and f.collision(oldcopy,proposedcopy) or proposedcopy
+    actual=MATH.vec(actual)
+    local d={X=actual.X-f.pose.Translation.X,Y=actual.Y-f.pose.Translation.Y,Z=actual.Z-f.pose.Translation.Z}
+    f.pose.Translation=MATH.vec(actual)
+    for _,key in ipairs({'X','Y','Z'})do
+        f.parent.Translation[key]=f.parent.Translation[key]+d[key]
+        f.eye[key]=f.eye[key]+d[key]
+    end
+    return actual
+end
+f.ctx.grip_clench=function(left,right)f.clenches[#f.clenches+1]={Left=left,Right=right}end
+function f.down(hand,value)f.values['OculusTouch_'..hand..'_Grip_Axis']=value end
+function f.new(options)
+    f.options={grip_controls=options or {enabled=true,profile='touch',mapping_priority=20000,
+        experimental_native_mapping=true,press_threshold=0.8,release_threshold=0.25,max_step_cm=25},gesture={enabled=false}}
+    f.mod=MODULE.open(MATH,f.options,function(msg)f.logs[#f.logs+1]=msg end)
+    return f.mod
+end
+function f.tick()return f.mod.tick(f.ctx)end
+function f.start(hand)
+    f.tick();f.down(hand,1);return f.tick()
+end
+function f.reason()return f.mod.readiness().reason end
+function f.expect_reason(expected)assert(f.reason()==expected,'reason '..tostring(f.reason())..' != '..expected)end
+function f.approx(a,b)assert(math.abs(a-b)<0.000001,tostring(a)..' != '..tostring(b))end
+function f.move(hand,x,y,z)
+    f.positions[hand]={X=x,Y=y,Z=z};return f.tick()
+end
+f.new()
+return f
+'''
+
+CASES = [
+('Native construction reserves only the two Grip axes and leaves other keys untouched', r'''
+f.tick();assert(f.adds==1 and #f.maps==2)
+local expected={OculusTouch_Left_Grip_Axis=true,OculusTouch_Right_Grip_Axis=true}
+for _,m in ipairs(f.maps)do
+    assert(expected[m.key]);expected[m.key]=nil
+    assert(m.action.ValueType==1 and m.action.bConsumeInput==true)
+    assert(not m.action.Triggers or #m.action.Triggers==0,'consumer must be unconditional, without chord/threshold triggers')
+end
+assert(next(expected)==nil and f.mod.readiness().consumer_ready)
+local reads,samples,clenches=f.reads,f.samples,#f.clenches
+f.maps[1].action.bConsumeInput=false;f.down('Left',1);f.tick()
+assert(not f.mod.readiness().consumer_ready and f.reads==reads and f.samples==samples and #f.clenches==clenches)
+f.expect_reason('consumer lost readiness; release both Grips before recovery')
+return 'One transient context and two unconditional Axis1D consuming Grip actions only; corrupted consumption stops polling before sample/clench/write.'
+'''),
+('Construction and mapping failures remain inactive before raw polling', r'''
+for _,fail in ipairs({'missing_reflection','construct','map_key','consume_write'})do
+    f.mod.discard();f.fail=fail;f.new();local reads=f.reads;local samples=f.samples
+    f.tick();assert(f.reads==reads and f.samples==samples and next(f.contexts)==nil)
+    assert(not f.mod.readiness().consumer_ready and type(f.reason())=='string')
+    f.tick();f.expect_reason('consumer preparation failed; no repeated construction in this lifecycle')
+end
+return 'Missing class, nil constructor, MapKey exception, and rejected consuming bool each fail closed.'
+'''),
+('Engine-side partial add is rolled back without touching another context', r'''
+f.contexts[9999]=true;f.fail='after_add';f.tick()
+assert(f.removes==1 and f.contexts[9999] and f.reads==0)
+local n=0;for _ in pairs(f.contexts)do n=n+1 end;assert(n==1)
+assert(not f.mod.readiness().consumer_ready)
+return 'A throw after engine-side Add removes only the candidate; preexisting context survives.'
+'''),
+('Persistent context survives free-to-POV changes and repeated idle ticks', r'''
+f.tick();local adds=f.adds
+for _=1,20 do f.tick()end
+f.ctx.grip_mode='pov:target1:scene1';f.tick();f.ctx.grip_mode='free';f.tick()
+assert(f.adds==adds and f.removes==0 and f.mod.readiness().consumer_ready)
+return 'No repeated AddMappingContext and no mapping churn across the same local identity.'
+'''),
+('Initially held grips cannot start until both controls fully release', r'''
+f.down('Left',1);f.down('Right',1);f.tick();assert(not f.mod.readiness().grabbing)
+f.expect_reason('waiting for all Grips to release')
+f.down('Left',0);f.tick();assert(not f.mod.readiness().armed)
+f.down('Left',1);f.tick();assert(not f.mod.readiness().grabbing)
+f.down('Left',0);f.down('Right',0);f.tick();assert(f.mod.readiness().armed)
+f.down('Left',1);f.tick();assert(f.mod.readiness().grabbing and f.mod.readiness().hand=='Left')
+return 'Both-hand release gate excludes held input on activation.'
+'''),
+('Relative XYZ movement translates with gain and never rotates the Pawn', r'''
+f.ctx.grip_gain=2;f.start('Left');f.move('Left',2,3,104)
+f.approx(f.pose.Translation.X,-4);f.approx(f.pose.Translation.Y,-6);f.approx(f.pose.Translation.Z,-8)
+assert(f.pose.Rotation.X==0 and f.pose.Rotation.Y==0 and f.pose.Rotation.Z==0 and f.pose.Rotation.W==1)
+return 'Independent X/Y/Z deltas, including height, apply negative gain without a rotation write.'
+'''),
+('Moving the Pawn and tracking parent produces no world-delta feedback', r'''
+f.start('Left');f.move('Left',3,0,100);f.approx(f.pose.Translation.X,-3)
+local n=#f.moves
+for _=1,10 do f.tick()end
+f.approx(f.pose.Translation.X,-3);assert(#f.moves==n)
+return 'Ten stationary relative samples after parent/Pawn movement do not cause additional displacement.'
+'''),
+('Parent rotation transforms local movement into the correct world direction', r'''
+f.parent.Rotation=f.math.yaw(90);f.pose.Rotation=f.math.yaw(90)
+f.start('Left');f.move('Left',2,0,100)
+f.approx(f.pose.Translation.X,0);f.approx(f.pose.Translation.Y,-2)
+f.approx(f.math.yaw_degrees(f.pose.Rotation),90)
+return 'Local X under 90-degree parent yaw becomes world Y while Pawn heading is preserved.'
+'''),
+('Second hand cannot end or steal the first hand drag', r'''
+f.start('Left');f.down('Right',1);f.tick();assert(f.mod.readiness().hand=='Left')
+f.down('Right',0);f.tick();assert(f.mod.readiness().grabbing and f.mod.readiness().hand=='Left')
+f.move('Left',2,0,100);f.approx(f.pose.Translation.X,-2)
+f.down('Right',1);f.tick();f.down('Left',0);f.tick();assert(not f.mod.readiness().grabbing)
+f.tick();assert(not f.mod.readiness().grabbing,'held second hand must not automatically take over')
+f.down('Right',0);f.tick();f.down('Right',1);f.tick();assert(f.mod.readiness().hand=='Right')
+f.down('Right',0.6);f.tick();assert(f.mod.readiness().grabbing,'held Grip hysteresis must remain down above release threshold')
+f.down('Right',0.25);f.tick();assert(not f.mod.readiness().grabbing and f.mod.readiness().armed)
+return 'Non-owner release leaves owner intact; held second hand requires release before takeover; 0.6 retains owner and 0.25 releases with hysteresis.'
+'''),
+('Menu and unknown permission states stop movement and require release', r'''
+f.start('Left');f.ctx.menu_open=true;f.tick();assert(not f.mod.readiness().grabbing)
+f.expect_reason('menu open; release both Grips after menu closes')
+f.ctx.menu_open=false;f.tick();assert(not f.mod.readiness().grabbing)
+f.down('Left',0);f.tick();f.down('Left',1);f.tick();assert(f.mod.readiness().grabbing)
+for _,field in ipairs({'menu_open','grip_allowed'})do
+    local old=f.ctx[field];f.ctx[field]=nil;local n=#f.moves;f.tick()
+    assert(not f.mod.readiness().grabbing and #f.moves==n)
+    f.expect_reason(field=='menu_open' and 'unknown menu gate; release both Grips'
+        or 'Grip movement gate is not ready; release both Grips')
+    f.ctx[field]=old;f.tick();assert(not f.mod.readiness().grabbing)
+end
+return 'Opened menu and unknown menu/permission values cannot move, or resume with held Grip.'
+'''),
+('Mode, participant, and scene changes rearm only after release', r'''
+f.start('Left');local adds=f.adds
+for _,mode in ipairs({'pov:participant1:scene1','pov:participant2:scene1','pov:participant2:scene2','free'})do
+    f.ctx.grip_mode=mode;f.tick();assert(not f.mod.readiness().grabbing)
+    f.down('Left',0);f.tick();f.down('Left',1);f.tick();assert(f.mod.readiness().grabbing)
+end
+assert(f.adds==adds and f.removes==0)
+return 'Each mode identity change ends drag without rebuilding the input context.'
+'''),
+('Tracking loss stops the owner and recovering tracking does not resume held input', r'''
+f.start('Left');f.tracked.Left=false;f.tick();assert(not f.mod.readiness().grabbing)
+f.expect_reason('owned controller tracking lost; release both Grips')
+f.tracked.Left=true;f.tick();assert(not f.mod.readiness().grabbing)
+f.down('Left',0);f.tick();f.down('Left',1);f.tick();assert(f.mod.readiness().grabbing)
+return 'Tracked=false cancels ownership and requires a fresh released-to-pressed transition.'
+'''),
+('POV calibration, shared tracking, and global tracking are strict movement gates', r'''
+f.ctx.in_pov=true;f.ctx.calibrated=true;f.ctx.tracking_ready=true
+for _,field in ipairs({'calibrated','tracking_ready','tracking'})do
+    f.down('Left',0);f.tick();f.down('Left',1);f.tick();assert(f.mod.readiness().grabbing)
+    f.ctx[field]=nil;local n=#f.moves;f.tick();assert(not f.mod.readiness().grabbing and #f.moves==n)
+    f.ctx[field]=true;f.tick();assert(not f.mod.readiness().grabbing)
+end
+return 'Unknown calibration/shared-tracking/global-tracking cannot move in POV, and recovery requires release.'
+'''),
+('External parent or Pawn changes invalidate the old drag baseline', r'''
+for _,kind in ipairs({'parent','parent_translation','parent_scale','pawn'})do
+    f.down('Left',0);f.tick();f.down('Left',1);f.tick();assert(f.mod.readiness().grabbing)
+    local n=#f.moves
+    if kind=='parent' then f.parent.Rotation=f.math.yaw(45)
+    elseif kind=='parent_translation' then f.parent.Translation.Z=f.parent.Translation.Z+10
+    elseif kind=='parent_scale' then f.parent.Scale3D.X=f.parent.Scale3D.X+0.1
+    else f.pose.Translation.Y=f.pose.Translation.Y+20 end
+    f.tick();assert(not f.mod.readiness().grabbing and #f.moves==n)
+    f.expect_reason(kind=='pawn' and 'external Pawn transform change; release both Grips'
+        or 'external parent tracking frame change; release both Grips')
+    f.tick();assert(not f.mod.readiness().grabbing)
+end
+return 'Unowned parent rotation/translation/scale and Pawn translation do not become artificial controller deltas.'
+'''),
+('Oversized step and invalid pose refuse movement rather than clipping or writing NaN', r'''
+f.start('Left');f.move('Left',100,0,100);assert(#f.moves==0 and not f.mod.readiness().grabbing)
+f.down('Left',0);f.positions.Left={X=0,Y=0,Z=100};f.tick();f.down('Left',1);f.tick()
+f.positions.Left={X=0/0,Y=0,Z=100};f.tick();assert(#f.moves==0 and not f.mod.readiness().grabbing)
+return '100-cm relative jump exceeds max_step_cm=25; nonfinite Vector is rejected before collision/write callback.'
+'''),
+('Collision rejection updates the sample without accumulating movement debt', r'''
+f.start('Left');f.collision=function(old)return old end
+f.move('Left',10,0,100);f.approx(f.pose.Translation.X,0)
+f.collision=nil;f.move('Left',11,0,100);f.approx(f.pose.Translation.X,-1)
+return 'Blocked 10-cm movement is discarded; subsequent 1-cm controller movement requests only 1 cm.'
+'''),
+('Collision-adjusted actual position becomes the expected Pawn baseline', r'''
+f.start('Left');f.collision=function(old,p)return {X=(old.X+p.X)/2,Y=p.Y,Z=p.Z}end
+f.move('Left',4,0,100);f.approx(f.pose.Translation.X,-2)
+f.collision=nil;f.move('Left',6,0,100);f.approx(f.pose.Translation.X,-4)
+assert(f.mod.readiness().grabbing)
+return 'Actual collision-adjusted Pawn location, rather than the requested location, is accepted on the next frame.'
+'''),
+('Invalid input, gain, and collision result fail closed with a reported error', r'''
+f.down('Left',0/0);local r=f.tick();assert(r.error and #f.moves==0 and not f.mod.readiness().grabbing)
+f.mod.discard();f.down('Left',0);f.new();f.start('Left');f.ctx.grip_gain=0/0
+r=f.move('Left',1,0,100);assert(r.error and #f.moves==0 and not f.mod.readiness().grabbing)
+f.mod.discard();f.ctx.grip_gain=1;f.down('Left',0);f.positions.Left={X=0,Y=0,Z=100};f.new();f.start('Left')
+f.ctx.grip_move=function()return {X=0/0,Y=0,Z=0}end
+r=f.move('Left',1,0,100);assert(r.error and not f.mod.readiness().grabbing)
+return 'NaN raw Grip, NaN gain, and invalid actual collision/write return never continue a drag.'
+'''),
+('LowerClench receives both raw Grip values and clears on release', r'''
+f.tick();f.down('Left',0.4);f.down('Right',0.7);f.tick()
+local c=f.clenches[#f.clenches];f.approx(c.Left,0.4);f.approx(c.Right,0.7)
+f.down('Left',0);f.down('Right',0);f.tick();c=f.clenches[#f.clenches];assert(c.Left==0 and c.Right==0)
+return 'Both-hand animation values update independently of the movement owner; release writes zero.'
+'''),
+('Consumer proof, readiness loss, and incompatible legacy gesture fail closed', r'''
+f.options.gesture.enabled=true;f.tick();assert(f.adds==0 and f.reads==0 and not f.mod.readiness().consumer_ready)
+f.options.gesture.enabled=false;f.mod.discard()
+f.new({enabled=true,profile='touch',consumer_factory=function()
+    return {profile='touch',ready=function()return true end,close=function()end}
+end});f.tick();assert(not f.mod.readiness().consumer_ready and f.reads==0)
+f.mod.discard();f.new();f.tick();local n=#f.moves
+for key in pairs(f.contexts)do f.contexts[key]=nil end
+f.down('Left',1);f.tick();assert(not f.mod.readiness().grabbing and #f.moves==n)
+f.expect_reason('consumer lost readiness; release both Grips before recovery')
+return 'Conflicting enabled gesture, unproven external consumer, and disappeared native context each prevent movement.'
+'''),
+('External consumer seam accepts explicit proof and handles later readiness loss', r'''
+local ready=true;local closed=0
+f.new({enabled=true,profile='touch',consumer_factory=function(pc,profile)
+    assert(pc==f.pc and profile=='touch')
+    return {profile='touch',verified=true,build_verified=true,device_verified=true,
+        ready=function()return ready end,close=function()closed=closed+1 end}
+end})
+f.start('Left');assert(f.adds==0 and f.mod.readiness().grabbing)
+ready=false;local n=#f.moves;local reads,samples,clenches=f.reads,f.samples,#f.clenches
+f.tick();assert(not f.mod.readiness().grabbing and #f.moves==n)
+assert(f.reads==reads and f.samples==samples and #f.clenches==clenches)
+f.expect_reason('consumer lost readiness; release both Grips before recovery')
+assert(closed==0,'uncertain active mapping is retained until explicit discard')
+ready=true;f.tick();assert(not f.mod.readiness().grabbing)
+f.down('Left',0);f.tick();f.down('Left',1);f.tick();assert(f.mod.readiness().grabbing)
+f.mod.discard();assert(closed==1);f.mod.discard();assert(closed==1)
+return 'Proof flags exercise the accepted factory branch; lost readiness stops polling/movement, retains the consumer, requires release on recovery, and discard closes once. This is not hardware proof.'
+'''),
+('Local identity change releases the old context and disarms held input', r'''
+f.start('Left');local removes=f.removes;local moves=#f.moves
+f.ctx.grip_identity='world2:pc:pawn'
+f.tick();assert(f.removes==removes+1 and f.adds==2 and not f.mod.readiness().grabbing and #f.moves==moves)
+f.down('Left',0);f.tick();f.down('Left',1);f.tick();assert(f.mod.readiness().grabbing)
+return 'New lifecycle identity removes only the old candidate, constructs a new one, and waits for Grip release.'
+'''),
+('Reset preserves the consumer while discard releases only owned input context', r'''
+f.contexts[9999]=true;f.start('Left');local adds,removes=f.adds,f.removes
+f.mod.reset(f.ctx);assert(not f.mod.readiness().grabbing and f.adds==adds and f.removes==removes)
+f.tick();assert(not f.mod.readiness().grabbing)
+f.mod.discard();assert(f.removes==removes+1 and f.contexts[9999])
+f.mod.discard();assert(f.removes==removes+1)
+return 'Same-session reset retains mappings and disarms held input; discard is idempotent and does not clear unrelated mappings.'
+'''),
+]
+
+def main():
+    sources = {name: (SCRIPTS/name).read_bytes() for name in ('grip_controls.lua', 'math3d.lua')}
+    checks = []
+    for name, code in CASES:
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        lua.globals().GRIP_SOURCE = sources['grip_controls.lua'].decode('utf-8')
+        lua.globals().MATH_SOURCE = sources['math3d.lua'].decode('utf-8')
+        f = lua.execute(FIXTURE)
+        lua.globals().f = f
+        try:
+            details = lua.execute(code)
+            checks.append({'name':name,'passed':True,'details':str(details or 'assertions passed')})
+        except Exception as error:
+            checks.append({'name':name,'passed':False,'error':str(error)})
+    unchanged = all((SCRIPTS/name).read_bytes()==data for name,data in sources.items())
+    passed = bool(checks) and all(item['passed'] for item in checks) and unchanged
+    report = {'passed':passed,'offline_only':True,'actual_lua_executed':True,'count':len(checks),
+        'groups':checks,'source_sha256':{n:hashlib.sha256(b).hexdigest() for n,b in sources.items()},
+        'source_unchanged_during_verification':unchanged,'headset_verified':False,
+        'actual_input_consumption_verified':False}
+    REPORT.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    for item in checks:
+        if not item['passed']:print(item['name']+': '+item['error'])
+    assert passed,'Grip verification failed; see grip-controls-verification.json'
+    print(f'{len(checks)} independent actual-Lua Grip verification groups passed; headset behavior unverified')
+
+if __name__ == '__main__':
+    main()

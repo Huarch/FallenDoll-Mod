@@ -65,6 +65,9 @@ check('Closing menu while grip remains held cannot resume an old drag',function(
 end)
 check('Right joystick uses original PawnRotate for both turn directions',function()
  v('Right','Thumbstick_X',1);assert(input.tick(ctx).moved and last()=='turnright')
+ local n=#events;input.tick(ctx);assert(#events==n)
+ v('Right','Thumbstick_X',-1);assert(not input.tick(ctx).moved and #events==n)
+ v('Right','Thumbstick_X',0);input.tick(ctx)
  v('Right','Thumbstick_X',-1);assert(input.tick(ctx).moved and last()=='turnleft')
  v('Right','Thumbstick_X',0);input.tick(ctx)
 end)
@@ -135,6 +138,28 @@ check('Shortcut reset restores owned visibility before forgetting menu session',
  original.tick(ctx);assert(not pawn.bHidden);original.reset(ctx);assert(pawn.bHidden)
  ctx.menu_open=false;original.tick(ctx);assert(pawn.bHidden)
  pawn.bHidden=false;original.reset(ctx);assert(not pawn.bHidden)
+end)
+check('New Grip module delegates movement and exposes POV hands without native Grab calls',function()
+ local dedicated=M.open({grip_controls={enabled=true},pov_controls={turn=true}},function()end)
+ values={};ctx.grip_active=false;ctx.menu_open=false;ctx.default_input_active=false
+ dedicated.tick(ctx);local n=#events
+ v('Left','Grip_Axis',1);dedicated.tick(ctx);assert(#events==n and pawn.GrabIndex==0)
+ ctx.grip_active=true;pawn.bHidden=true;dedicated.tick(ctx);assert(not pawn.bHidden and #events==n)
+ ctx.grip_active=false;dedicated.tick(ctx);assert(pawn.bHidden)
+ dedicated.reset(ctx);values={}
+end)
+check('POV snap turn is explicit 30 degrees once until stick returns to neutral',function()
+ local dedicated=M.open({grip_controls={enabled=true},pov_controls={turn=true,snap_turn_degrees=30}},function()end)
+ local turns={};ctx.pov_turn=function(degrees)turns[#turns+1]=degrees;return true end
+ values={};dedicated.tick(ctx);v('Right','Thumbstick_X',1)
+ assert(dedicated.tick(ctx).moved and turns[1]==30)
+ dedicated.tick(ctx);v('Right','Thumbstick_X',-1);dedicated.tick(ctx);assert(#turns==1)
+ v('Right','Thumbstick_X',0);dedicated.tick(ctx);v('Right','Thumbstick_X',-1)
+ assert(dedicated.tick(ctx).moved and turns[2]==-30)
+ ctx.menu_open=true;dedicated.tick(ctx);ctx.menu_open=false;dedicated.tick(ctx);assert(#turns==2)
+ values={};dedicated.tick(ctx);ctx.grip_active=true;v('Right','Thumbstick_X',1);dedicated.tick(ctx);assert(#turns==2)
+ ctx.grip_active=false;dedicated.tick(ctx);assert(#turns==2)
+ dedicated.reset(ctx);ctx.pov_turn=nil;values={}
 end)
 return checks
 ''')

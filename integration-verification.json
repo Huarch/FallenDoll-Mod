@@ -1,5 +1,5 @@
 {
-  "scope": "actual main.lua executed via Lupa; instrumented module order and dance transaction callbacks plus actual adapter/POV controls with strict UObject/native input fixtures",
+  "scope": "actual main.lua executed via Lupa; instrumented module order and dance transaction callbacks plus actual adapter, POV controls and pure-translation Grip controller with strict UObject/native input fixtures",
   "passed": true,
   "cases": [
     {
@@ -17,6 +17,7 @@
           "adapter.input_context",
           "dance.tick",
           "controls.tick",
+          "grip.tick",
           "input.tick"
         ],
         "calibration_exported_before_tracking": true
@@ -125,19 +126,62 @@
         "actual_controls_refuse_unapproved_dance_menu_context": true,
         "actual_main_map_hook_discards_dance_before_invalid_old_world_references_without_native_restore": true
       }
+    },
+    {
+      "name": "actual_main_Grip_translation_fresh_observation_and_shortcuts",
+      "passed": true,
+      "details": {
+        "pure_translation_reobserved_before_gesture": true,
+        "all_POV_shortcuts_end_owned_Grip_before_fresh_camera_command": true
+      }
+    },
+    {
+      "name": "actual_main_actual_Grip_menu_lifecycle_and_map_discard",
+      "passed": true,
+      "details": {
+        "actual_main_menu_wrapper_releases_mod_Grip_before_native_toggle": true,
+        "menu_cycle_retains_consumer_requires_Grip_release_no_stale_delta": true,
+        "map_hook_closes_only_own_consumer_without_old_Pawn_calls": true
+      }
+    },
+    {
+      "name": "actual_main_actual_Grip_free_POV_mode_and_failure_gates",
+      "passed": true,
+      "details": {
+        "actual_Grip_free_and_calibrated_POV_translate_below_floor_without_rotation": true,
+        "mode_or_target_change_disarms_without_applying_old_delta": true,
+        "consumer_failure_and_dance_disable_movement": true
+      }
+    },
+    {
+      "name": "actual_controls_modern_Grip_suppression_and_snap_turn_latch",
+      "passed": true,
+      "details": {
+        "new_Grip_config_suppresses_old_native_grab_callbacks": true,
+        "POV_pivot_turn_once_per_neutral_armed_deflection_no_hold_or_reverse_repeat": true
+      }
+    },
+    {
+      "name": "actual_adapter_free_Grip_contract_without_HManager",
+      "passed": true,
+      "details": {
+        "actual_adapter_local_free_VR_does_not_require_HManager_for_Grip": true,
+        "menu_disabled_not_ready_and_Pawn_replacement_reject_free_movement": true
+      }
     }
   ],
   "source_sha256": {
-    "adapter.lua": "de46d18eeb6b1b9c23f08824df753548fe2df2d2585d79f36e804801edc1aef6",
-    "config.lua": "0cafd2c88506f56819c946333b0103414926a52b1d0a271295681acc59883196",
+    "adapter.lua": "39c3d43a1a607801d6a39e07e65f76d3ec377fb5c1576ae21d865e95a9b163ee",
+    "config.lua": "4320379b1a0cc7d3cb951840687bfc40a367b4e6c13727a296195eb0ae3df5e8",
     "controller.lua": "6cf0ea26f82e600d4d163c0fdbef7fc58d1e5fa85983a0eeb78b376602ceb3b4",
     "dance_menu.lua": "ede56fc3484c2a2f81d2d7aac607ad4f027b3d373fbb7e9532dbb6412ddd57d2",
+    "grip_controls.lua": "499b2843b3b51c5534efc578f5f55a34ce421f41afd0f82656a79576e6df039e",
     "input.lua": "ed9e52c02c6986f247792b3729662e4a6111ce7f1d1d1615d215b83552e12586",
-    "main.lua": "ec5455aa2c23b8f50117447c1b326c6dbbe67f645b237f51fa26da9c404e64d5",
+    "main.lua": "813407daa259118baa8cb2756f1745adc4c0f125eb8a1b98d772a8b787a4a20e",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c",
-    "pov_controls.lua": "6175858dce0ad16f6109b2f980d8eff3e36cdb8a252ad7d9df060ed4ace3eef9",
+    "pov_controls.lua": "0e8bc3b609eaff8f2e3ccf77a1b83797f7634543d45dba17b5fe01a6b0ddbdc7",
     "tracking.lua": "dfdbaa723779d74ee49274c69a68c57de6cc39e772def8e2c379bc790e43276c"
   },
   "source_unchanged_during_verification": true,
-  "limits": "Offline mocks establish main module order, menu fallback routing and actual control state gates. Dance transaction is instrumented here; its native behavior requires separate dance verification. These checks do not establish live UE4SS, real Enhanced Input mapping, stereo visibility or headset comfort."
+  "limits": "Offline mocks execute the actual main, adapter, POV controls and pure-translation Grip controller with an instrumented consumer and collision adapter. Dance transaction is instrumented; its native behavior needs separate dance verification. These checks do not establish live UE4SS, real Enhanced Input consumption, collision geometry, stereo visibility or headset comfort."
 }

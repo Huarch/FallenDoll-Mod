@@ -1,6 +1,6 @@
 # 开发与验证
 
-此仓库保存 Playtest 原生 VR 的独立 Mod v0.2.0 测试候选。下载包在本仓库的 v0.2.0-candidate 预发布页面；安装、配置及头显测试步骤见 README.md。
+此仓库保存 Playtest 原生 VR 的独立 Mod v0.3.0 测试候选。下载包在本仓库的 v0.3.0-candidate 预发布页面；安装、配置及头显测试步骤见 README.md。
 
 ## 环境
 
@@ -17,6 +17,8 @@ python verify_camera.py
 python verify_input.py
 python verify_tracking.py
 python verify_pov_controls.py
+python verify_grip_controls.py
+python verify_grip_adapter.py
 python verify_dance_menu.py
 python verify_dance_adapter.py
 python verify_integration.py
@@ -25,7 +27,7 @@ python verify_launchers.py
 python package.py
 ```
 
-前七个验证工具在模拟接口中执行实际 Lua；相机数学使用独立 NumPy 对照。后两个只操作 _build 下的虚拟游戏目录或无安装行为的参数探针，不会启动、关闭或修改实际游戏。验证报告写到根目录，最后一步校验报告与源码哈希，生成 ZIP 及 package-verification.json。
+前九个验证工具在模拟接口中执行实际 Lua；相机数学使用独立 NumPy 对照。后两个只操作 _build 下的虚拟游戏目录或无安装行为的参数探针，不会启动、关闭或修改实际游戏。验证报告写到根目录，最后一步校验报告与源码哈希，生成 ZIP 及 package-verification.json。
 
 仓库保留已验证文件的原始字节，避免换行转换导致哈希失配。重新打包的 ZIP 时间戳可能改变，需使用新生成的摘要；已发布原包的摘要在 RELEASE_NOTES.md。
 

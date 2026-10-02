@@ -16,6 +16,7 @@ local adapter=dofile(directory..'adapter.lua').open(math3d,config,log)
 local input=dofile(directory..'input.lua').open(config,log)
 local tracking=dofile(directory..'tracking.lua').open(config,log)
 local controls=dofile(directory..'pov_controls.lua').open(config,log)
+local grip=dofile(directory..'grip_controls.lua').open(math3d,config,log)
 local dance=dofile(directory..'dance_menu.lua').open(config,log)
 local function guarded(action)
     local ok,problem=xpcall(action,debug.traceback)
@@ -23,7 +24,7 @@ local function guarded(action)
 end
 local function reset()
     -- Old-world component pointers are discarded, never restored into a new map.
-    dance.discard();controls.reset(nil);tracking.discard();input.reset();controller.reset();adapter.reset()
+    grip.discard();dance.discard();controls.reset(nil);tracking.discard();input.reset();controller.reset();adapter.reset()
 end
 if type(RegisterLoadMapPostHook)=='function' then RegisterLoadMapPostHook(reset) end
 if type(RegisterBeginPlayPostHook)=='function' then
@@ -41,7 +42,9 @@ local function prepared(ctx)
     ctx.calibrated=controller.is_calibrated(ctx)
     ctx.tracking_ready=tracking.ready(ctx)
     ctx=adapter.input_context(ctx)
-    ctx.menu_toggle=function(right)return dance.toggle(ctx,right) end
+    ctx.grip_active=grip.readiness().grabbing==true
+    ctx.before_menu=function()grip.reset(ctx) end
+    ctx.menu_toggle=function(right)grip.reset(ctx);return dance.toggle(ctx,right) end
     return ctx
 end
 LoopInGameThreadAfterFrames(1,function()
@@ -53,9 +56,13 @@ LoopInGameThreadAfterFrames(1,function()
         ctx=prepared(ctx)
         dance.tick(ctx)
         local result=controls.tick(ctx)
+        if result.menu_requested then grip.reset(ctx) end
         if result.moved or result.menu_requested then ctx=prepared(adapter.observe()) end
+        local movement=grip.tick(ctx)
+        if movement.moved then ctx=prepared(adapter.observe()) end
         input.tick(ctx,function()
             if ctx then
+                grip.reset(ctx)
                 controls.reset(ctx)
                 ctx=prepared(adapter.observe())
                 if not ctx then return end
@@ -77,6 +84,7 @@ local function bind(key_name,action)
                 adapter.refresh()
                 local ctx=adapter.observe()
                 ctx=prepared(ctx)
+                grip.reset(ctx)
                 controls.reset(ctx)
                 ctx=prepared(adapter.observe())
                 if action=='menu' and ctx and ctx.in_dance==true then dance.toggle(ctx,true);return end
@@ -89,4 +97,4 @@ if config.shortcuts then
     bind(config.toggle_key,'toggle');bind(config.cycle_key,'cycle');bind(config.recenter_key,'recenter')
     bind(config.menu_key,'menu')
 end
-log('v0.2.0 candidate loaded. Native Playtest VR; POV repair/Grip/menu and local dance wardrobe transaction. Ctrl+F7 toggle, Ctrl+F8 cycle, Ctrl+F9 recenter, Ctrl+F4 menu. Headset result unverified.')
+log('v0.3.0 candidate loaded. Native Playtest VR; Grip translation, POV joystick snap turn/menu, and local dance wardrobe. Ctrl+F7 toggle, Ctrl+F8 cycle, Ctrl+F9 recenter, Ctrl+F4 menu. Headset/input consumption unverified.')

@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "source_sha256": "6175858dce0ad16f6109b2f980d8eff3e36cdb8a252ad7d9df060ed4ace3eef9",
+  "source_sha256": "0e8bc3b609eaff8f2e3ccf77a1b83797f7634543d45dba17b5fe01a6b0ddbdc7",
   "source_unchanged_during_verification": true,
   "offline_only": true,
   "checks": [
@@ -26,8 +26,10 @@
     "External hide supersedes visibility for the rest of the same POV binding",
     "Native exit visibility is never rehidden by POV cleanup",
     "Default controls do not replay continuous joystick turning",
-    "Shortcut reset restores owned visibility before forgetting menu session"
+    "Shortcut reset restores owned visibility before forgetting menu session",
+    "New Grip module delegates movement and exposes POV hands without native Grab calls",
+    "POV snap turn is explicit 30 degrees once until stick returns to neutral"
   ],
-  "count": 23,
+  "count": 25,
   "headset_verified": false
 }

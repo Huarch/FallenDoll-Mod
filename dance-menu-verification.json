@@ -1,6 +1,6 @@
 {
   "scope": "offline actual dance_menu.lua via Lupa, instrumented native UObject/transaction contracts; not real-game/XR validation",
-  "source": "D:\\zhifu\\Desktop\\code\\MotionBridge-GameMod\\outputs\\playtest-firstperson-20261003\\fd_firstperson_stabilizer\\Scripts\\dance_menu.lua",
+  "source": "D:\\zhifu\\Desktop\\code\\MotionBridge-GameMod\\private-repos\\FallenDoll-VRComfort\\fd_firstperson_stabilizer\\Scripts\\dance_menu.lua",
   "source_sha256": "ede56fc3484c2a2f81d2d7aac607ad4f027b3d373fbb7e9532dbb6412ddd57d2",
   "tests_passed": 15,
   "tests_total": 15,

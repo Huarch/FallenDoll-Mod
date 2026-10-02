@@ -1,3 +1,17 @@
+# v0.3.0-candidate · Playtest VR 操作调整
+
+- 默认自由 VR／POV 中 Grip 只平移和调高度，不按射线落点切换旋转；使用追踪局部位置防止自身移动产生反馈。
+- 第一只手拥有拖动，第二只手松开不打断；菜单、模式、追踪或外部位置变化后，松开双 Grip 才重新启动。
+- 第一人称右摇杆回中后单次转 30 度，围绕头显眼位；自由 VR 保留原摇杆转向和传送。
+- 保留原碰撞检查、MoveSpeed 和握拳显示，以及第一人称校准、菜单与本人钢管舞换装功能。
+- 原 Grip＋Trigger 安装按钮仍作为独立旧式实验，选择时会关闭新 Grip 消费器；本次请先测试 Install VR.cmd。
+
+**测试候选：实际游戏、Quest 头显及真实输入消费尚未验证。** 11 项离线／隔离验证工具全部通过，打包校验通过。未安装到实际游戏。
+
+下载 FDVRComfort-Playtest-v0.3.0-candidate.zip，解压后先手动关闭游戏，再运行 Install VR.cmd。已有 v0.2.0 同名 Mod 需先卸载；卸载会备份配置，不覆盖用户目录。支持的构建与测试步骤见 README.md。
+
+ZIP SHA256：`a0dfdabb4f65bdaf1f09b4de3276a6f95c38cde604a38603cddae3c2dbed03b5`
+
 # v0.2.0-candidate · Playtest VR 独立 Mod
 
 - 修正反复进入第一人称时的原点位移与朝向叠加，恢复原生 Grip 移动、摇杆菜单及手眼追踪空间。

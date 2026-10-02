@@ -20,7 +20,7 @@ if ((Get-Item -LiteralPath $mods).Attributes -band [IO.FileAttributes]::ReparseP
 if ((Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $manifest.exe_sha256 -or
     (Get-FileHash -LiteralPath $pak).Hash.ToLowerInvariant() -ne $manifest.pak02_sha256 -or
     (Get-FileHash -LiteralPath $vrPak).Hash.ToLowerInvariant() -ne $manifest.pak29_sha256) { throw 'Unsupported Playtest build; nothing installed.' }
-$payload = @('Scripts\main.lua','Scripts\adapter.lua','Scripts\controller.lua','Scripts\math3d.lua','Scripts\config.lua','Scripts\input.lua','Scripts\tracking.lua','Scripts\pov_controls.lua','Scripts\dance_menu.lua')
+$payload = @('Scripts\main.lua','Scripts\adapter.lua','Scripts\controller.lua','Scripts\math3d.lua','Scripts\config.lua','Scripts\input.lua','Scripts\tracking.lua','Scripts\pov_controls.lua','Scripts\dance_menu.lua','Scripts\grip_controls.lua')
 if (@($manifest.payload.PSObject.Properties).Count -ne $payload.Count) { throw 'Invalid package payload count.' }
 foreach ($relative in $payload) {
     $entry = $manifest.payload.PSObject.Properties[$relative]
@@ -31,7 +31,7 @@ if (Test-Path -LiteralPath $target) { throw 'This Mod is already present. Uninst
 $running = @(Get-CimInstance Win32_Process -Filter "Name = 'Paralogue-Win64-Shipping.exe'" | Where-Object { $_.ExecutablePath -eq $exe })
 Write-Verbose 'Build, payload and running-process checks completed.'
 if ($running.Count -gt 0 -and !$DryRun) { throw 'Close Playtest manually before installing. This installer never stops the game.' }
-if ($DryRun) { Write-Output 'Verified Playtest build and nine payload files. No changes made.'; return }
+if ($DryRun) { Write-Output 'Verified Playtest build and ten payload files. No changes made.'; return }
 $backup = Join-Path $root ('FDFirstPerson-backups\install-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fffffff'))
 New-Item -ItemType Directory -Path $backup -Force | Out-Null
 Write-Verbose 'Created installation backup directory.'
@@ -51,7 +51,13 @@ try {
     }
     $configPath = Join-Path $target 'Scripts\config.lua'
     $configText = [IO.File]::ReadAllText($configPath)
-    if ($EnableTouchGesture) { $configText = [regex]::Replace($configText, '(gesture\s*=\s*\{\s*enabled\s*=\s*)false', '${1}true') }
+    if ($EnableTouchGesture) {
+        # Legacy chord experiment consumes the same Grip keys. Never stack it
+        # with the new translation consumer; this preset retains legacy drag.
+        $configText = [regex]::Replace($configText, '(gesture\s*=\s*\{\s*enabled\s*=\s*)false', '${1}true')
+        $configText = [regex]::Replace($configText, '(grip_controls\s*=\s*\{\s*enabled\s*=\s*)true', '${1}false')
+        Write-Output 'Legacy gesture experiment selected: new Grip translation consumer is disabled.'
+    }
     if ($EnablePositionFollow) { $configText = $configText.Replace('follow_target_position=false', 'follow_target_position=true') }
     [IO.File]::WriteAllText($configPath, $configText, [Text.UTF8Encoding]::new($false))
     $installedHashes = [ordered]@{}

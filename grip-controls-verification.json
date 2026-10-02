@@ -1,0 +1,130 @@
+{
+  "passed": true,
+  "offline_only": true,
+  "actual_lua_executed": true,
+  "count": 23,
+  "groups": [
+    {
+      "name": "Native construction reserves only the two Grip axes and leaves other keys untouched",
+      "passed": true,
+      "details": "One transient context and two unconditional Axis1D consuming Grip actions only; corrupted consumption stops polling before sample/clench/write."
+    },
+    {
+      "name": "Construction and mapping failures remain inactive before raw polling",
+      "passed": true,
+      "details": "Missing class, nil constructor, MapKey exception, and rejected consuming bool each fail closed."
+    },
+    {
+      "name": "Engine-side partial add is rolled back without touching another context",
+      "passed": true,
+      "details": "A throw after engine-side Add removes only the candidate; preexisting context survives."
+    },
+    {
+      "name": "Persistent context survives free-to-POV changes and repeated idle ticks",
+      "passed": true,
+      "details": "No repeated AddMappingContext and no mapping churn across the same local identity."
+    },
+    {
+      "name": "Initially held grips cannot start until both controls fully release",
+      "passed": true,
+      "details": "Both-hand release gate excludes held input on activation."
+    },
+    {
+      "name": "Relative XYZ movement translates with gain and never rotates the Pawn",
+      "passed": true,
+      "details": "Independent X/Y/Z deltas, including height, apply negative gain without a rotation write."
+    },
+    {
+      "name": "Moving the Pawn and tracking parent produces no world-delta feedback",
+      "passed": true,
+      "details": "Ten stationary relative samples after parent/Pawn movement do not cause additional displacement."
+    },
+    {
+      "name": "Parent rotation transforms local movement into the correct world direction",
+      "passed": true,
+      "details": "Local X under 90-degree parent yaw becomes world Y while Pawn heading is preserved."
+    },
+    {
+      "name": "Second hand cannot end or steal the first hand drag",
+      "passed": true,
+      "details": "Non-owner release leaves owner intact; held second hand requires release before takeover; 0.6 retains owner and 0.25 releases with hysteresis."
+    },
+    {
+      "name": "Menu and unknown permission states stop movement and require release",
+      "passed": true,
+      "details": "Opened menu and unknown menu/permission values cannot move, or resume with held Grip."
+    },
+    {
+      "name": "Mode, participant, and scene changes rearm only after release",
+      "passed": true,
+      "details": "Each mode identity change ends drag without rebuilding the input context."
+    },
+    {
+      "name": "Tracking loss stops the owner and recovering tracking does not resume held input",
+      "passed": true,
+      "details": "Tracked=false cancels ownership and requires a fresh released-to-pressed transition."
+    },
+    {
+      "name": "POV calibration, shared tracking, and global tracking are strict movement gates",
+      "passed": true,
+      "details": "Unknown calibration/shared-tracking/global-tracking cannot move in POV, and recovery requires release."
+    },
+    {
+      "name": "External parent or Pawn changes invalidate the old drag baseline",
+      "passed": true,
+      "details": "Unowned parent rotation/translation/scale and Pawn translation do not become artificial controller deltas."
+    },
+    {
+      "name": "Oversized step and invalid pose refuse movement rather than clipping or writing NaN",
+      "passed": true,
+      "details": "100-cm relative jump exceeds max_step_cm=25; nonfinite Vector is rejected before collision/write callback."
+    },
+    {
+      "name": "Collision rejection updates the sample without accumulating movement debt",
+      "passed": true,
+      "details": "Blocked 10-cm movement is discarded; subsequent 1-cm controller movement requests only 1 cm."
+    },
+    {
+      "name": "Collision-adjusted actual position becomes the expected Pawn baseline",
+      "passed": true,
+      "details": "Actual collision-adjusted Pawn location, rather than the requested location, is accepted on the next frame."
+    },
+    {
+      "name": "Invalid input, gain, and collision result fail closed with a reported error",
+      "passed": true,
+      "details": "NaN raw Grip, NaN gain, and invalid actual collision/write return never continue a drag."
+    },
+    {
+      "name": "LowerClench receives both raw Grip values and clears on release",
+      "passed": true,
+      "details": "Both-hand animation values update independently of the movement owner; release writes zero."
+    },
+    {
+      "name": "Consumer proof, readiness loss, and incompatible legacy gesture fail closed",
+      "passed": true,
+      "details": "Conflicting enabled gesture, unproven external consumer, and disappeared native context each prevent movement."
+    },
+    {
+      "name": "External consumer seam accepts explicit proof and handles later readiness loss",
+      "passed": true,
+      "details": "Proof flags exercise the accepted factory branch; lost readiness stops polling/movement, retains the consumer, requires release on recovery, and discard closes once. This is not hardware proof."
+    },
+    {
+      "name": "Local identity change releases the old context and disarms held input",
+      "passed": true,
+      "details": "New lifecycle identity removes only the old candidate, constructs a new one, and waits for Grip release."
+    },
+    {
+      "name": "Reset preserves the consumer while discard releases only owned input context",
+      "passed": true,
+      "details": "Same-session reset retains mappings and disarms held input; discard is idempotent and does not clear unrelated mappings."
+    }
+  ],
+  "source_sha256": {
+    "grip_controls.lua": "499b2843b3b51c5534efc578f5f55a34ce421f41afd0f82656a79576e6df039e",
+    "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
+  },
+  "source_unchanged_during_verification": true,
+  "headset_verified": false,
+  "actual_input_consumption_verified": false
+}

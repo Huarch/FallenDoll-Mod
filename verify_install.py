@@ -57,6 +57,7 @@ checks.append('unsupported VR package fails without mutation')
 run('Install-Mod.ps1','-EnableTouchGesture','-EnablePositionFollow')
 state=json.loads((TARGET/'install-state.json').read_text());assert state['touch_gesture_experiment'] and state['position_follow_experiment']
 cfg=(TARGET/'Scripts/config.lua').read_text();assert 'follow_target_position=true' in cfg and 'enabled=true' in cfg.split('gesture={')[1]
+assert cfg.split('grip_controls={')[1].split('},',1)[0].strip().startswith('enabled=false')
 assert (TARGET/'enabled.txt').exists()
 for relative,digest in state['payload'].items():assert hashlib.sha256((TARGET/relative.replace('\\','/')).read_bytes()).hexdigest()==digest
 text=modsfile.read_text();assert text.count('fd_firstperson_stabilizer : 1')==1 and 'fd_tcode_probe : 1' in text and 'fd_clothing_guard : 1' in text
@@ -74,7 +75,8 @@ checks.append('uninstall preserves later unrelated Mod changes and all owned use
 run('Uninstall-Mod.ps1');assert not TARGET.exists()
 checks.append('already-absent uninstall is harmless')
 run();cfg=(TARGET/'Scripts/config.lua').read_text();assert 'follow_target_position=false' in cfg and 'enabled=false' in cfg.split('gesture={')[1]
-checks.append('default installation keeps both experimental features off')
+assert cfg.split('grip_controls={')[1].split('},',1)[0].strip().startswith('enabled=true')
+checks.append('default enables Grip translation; legacy gesture preset disables competing consumer')
 run('Uninstall-Mod.ps1')
 source_installers={name:hashlib.sha256((PACKAGE/name).read_bytes()).hexdigest() for name in ['Install-Mod.ps1','Uninstall-Mod.ps1']}
 assert all(hashlib.sha256((ROOT/name).read_bytes()).hexdigest()==digest for name,digest in source_installers.items())

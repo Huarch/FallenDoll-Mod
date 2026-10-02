@@ -34,7 +34,7 @@ Playtest 增加角色导航、动作混合、抓取平移／旋转和多个输�
 
 POV 还隐藏整个 VR Pawn，手与射线也可能不可见。Camera 属于 Scene，但四个手／瞄准 MotionController 是 Scene 的兄弟节点。只改 Scene 不会同步校正手柄。候选在校准成功后将四个原生节点整体重挂到 Scene，保持相对变换与实时 XR 更新；退出只恢复仍属于本 Mod 的父节点关系，不恢复旧手柄坐标。
 
-本包将空闲摇杆按键用于原生 ToggleMenu，Grip 单独调用 GrabStart／Grabing／GrabEnd。确认原默认映射未激活才回放抓取，避免重复更新；菜单可见、碰撞未关闭或 UI 拖拽／悬停时暂停相机移动。菜单或自有抓取期间临时显示 VR Pawn，只在同一 POV、可见状态未被外部改写时恢复隐藏。默认没有恢复整张默认输入表。
+v0.2.0 将空闲摇杆按键用于原生 ToggleMenu，Grip 单独调用 GrabStart／Grabing／GrabEnd。v0.3.0 默认使用 [独立纯平移接管](docs/vr-operations/GRIP-TRANSLATION-DESIGN.md)，不回放原抓取；POV 右摇杆回中后单次转 30 度。菜单可见、碰撞未关闭或 UI 拖拽／悬停时暂停相机移动。菜单或自有抓取期间临时显示 VR Pawn，只在同一 POV、可见状态未被外部改写时恢复隐藏。默认没有恢复整张默认输入表。
 
 ## 偏移数学
 

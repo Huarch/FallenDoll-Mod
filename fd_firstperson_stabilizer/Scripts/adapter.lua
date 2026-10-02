@@ -36,6 +36,7 @@ function M.open(math3d,config,log)
         return (config.gesture and config.gesture.enabled==true)
             or (config.pov_controls and config.pov_controls.enabled==true)
             or (config.dance_menu and config.dance_menu.enabled==true)
+            or (config.grip_controls and config.grip_controls.enabled==true)
     end
     local function refresh_menu(pawn)
         if not needs_menu() then return end
@@ -59,14 +60,14 @@ function M.open(math3d,config,log)
             end
         end
     end
-    local function refresh_menu_binding()
+    local function refresh_menu_binding(free_known)
         local count,candidate=0,nil
         for _,pawn in pairs(FindAllOf('A_VR_MainPawn') or {}) do
             if exact(pawn,paths.pawn) and pawn:IsLocallyControlled() then
                 local pc=pawn:GetController()
                 if exact(pc,paths.room) and same(pc:GetPawn(),pawn) and same(pc.VRPawn,pawn)
                     and same(pc:GetWorld(),pawn:GetWorld()) then
-                    count=count+1;candidate={pawn=pawn,pc=pc}
+                    count=count+1;candidate={pawn=pawn,pc=pc,free_known=free_known==true}
                 end
             end
         end
@@ -96,7 +97,7 @@ function M.open(math3d,config,log)
         end
         if count==1 then binding=candidate;menu_binding={pawn=candidate.pawn,pc=candidate.pc};refresh_room(candidate.pawn);refresh_menu(candidate.pawn);report('BOUND: one local native VR manager/pawn; no Desktop cameras selected')
         else
-            if config.dance_menu and config.dance_menu.enabled==true then refresh_menu_binding() end
+            if needs_menu() then refresh_menu_binding(#managers==0) end
             report('WAIT: local native VR camera context count='..tostring(count))
         end
     end
@@ -129,7 +130,7 @@ function M.open(math3d,config,log)
         local pov=manager.bInPOV
         assert(type(pov)=='boolean','bInPOV is not reflected as bool')
         local key=table.concat({tostring(pawn:GetWorld():GetAddress()),tostring(pc:GetAddress()),tostring(pawn:GetAddress()),tostring(manager:GetAddress()),tostring(scene:GetAddress()),tostring(camera:GetAddress()),tostring(parent:GetAddress())},':')
-        local ctx={key=key,pawn=pawn,manager=manager,pc=pc,camera=camera,scene=scene,in_pov=pov,tracking=tracking()}
+        local ctx={key=key,pawn=pawn,manager=manager,pc=pc,camera=camera,scene=scene,in_pov=pov,tracking=tracking(),grip_mode_known=true}
         if valid(room) and same(room:GetWorld(),pawn:GetWorld()) then
             local dance_manager=room.DanceManager
             ctx.in_dance=valid(dance_manager) and valid(dance_manager.MyDanceSystem)
@@ -248,7 +249,96 @@ function M.open(math3d,config,log)
         if not exact(pawn,paths.pawn) or not exact(pc,paths.room) or not same(pc:GetPawn(),pawn)
             or not same(pc.VRPawn,pawn) or not pawn:IsLocallyControlled() or not same(pc:GetWorld(),pawn:GetWorld()) then return nil end
         return {key=table.concat({'menu',tostring(pawn:GetWorld():GetAddress()),tostring(pc:GetAddress()),tostring(pawn:GetAddress())},':'),
-            pawn=pawn,pc=pc,in_pov=false,menu_only=true,tracking=tracking()}
+            pawn=pawn,pc=pc,in_pov=false,menu_only=true,tracking=tracking(),grip_mode_known=menu_binding.free_known==true}
+    end
+    local function grip_context(ctx)
+        ctx.grip_allowed=false
+        if not config.grip_controls or config.grip_controls.enabled~=true then return end
+        local pawn,pc=ctx.pawn,ctx.pc
+        ctx.grip_identity=table.concat({tostring(pawn:GetWorld():GetAddress()),tostring(pc:GetAddress()),tostring(pawn:GetAddress())},':')
+        -- Menu-only fallback can bind input but cannot authorize camera movement
+        -- until the complete native Camera/Scene/hand hierarchy is checked here.
+        local okay,problem=pcall(function()
+            assert(exact(pawn,paths.pawn) and exact(pc,paths.room) and pawn:IsLocallyControlled()
+                and same(pc:GetPawn(),pawn) and same(pc.VRPawn,pawn) and same(pc:GetWorld(),pawn:GetWorld()),'local VR owner changed')
+            local camera,scene=pawn.Camera,pawn.Scene
+            assert(pawn.bVRReady==true and valid(camera) and valid(scene),'native VR is not ready')
+            local parent=scene:GetAttachParent()
+            assert(valid(parent) and same(camera:GetAttachParent(),scene) and same(camera:GetOwner(),pawn)
+                and same(scene:GetOwner(),pawn) and same(parent:GetOwner(),pawn),'camera hierarchy unsupported')
+            assert(zero_absolute(scene) and zero_absolute(camera) and camera.bLockToHmd==true
+                and camera.bUsePawnControlRotation==false,'tracking flags unsupported')
+            local hands={Left=pawn.L_MC_Hand,Right=pawn.R_MC_Hand}
+            local hand_parents={}
+            for name,hand in pairs(hands) do
+                assert(valid(hand) and same(hand:GetOwner(),pawn) and zero_absolute(hand),'hand hierarchy unsupported')
+                hand_parents[name]=hand:GetAttachParent()
+                assert(valid(hand_parents[name]) and same(hand_parents[name]:GetOwner(),pawn),'hand tracking parent unsupported')
+                -- Known native controller parents only; an unrelated component is
+                -- not evidence that RelativeLocation is tracking-space input.
+                assert(same(hand_parents[name],scene) or same(hand_parents[name],parent),'unknown hand tracking frame')
+            end
+            ctx.grip_mode=table.concat({ctx.in_pov and 'pov' or 'free',ctx.target_key or '-',
+                tostring(scene:GetAddress()),tostring(hands.Left:GetAddress()),tostring(hands.Right:GetAddress()),
+                tostring(hand_parents.Left:GetAddress()),tostring(hand_parents.Right:GetAddress())},':')
+            local function current()
+                assert(valid(pawn) and valid(pc) and same(pc:GetPawn(),pawn) and same(pc.VRPawn,pawn)
+                    and same(camera:GetAttachParent(),scene) and same(scene:GetAttachParent(),parent),'VR binding changed before movement')
+                assert(ctx.tracking==true and tracking() and pawn.bVRReady==true
+                    and pawn.bOperateDisabled==false and pawn.bHBlending==false and pawn.GrabIndex==0,'VR movement is busy')
+                assert(same(pc:GetViewTarget(),pawn),'current view is not the VR Pawn')
+            end
+            ctx.grip_sample=function(name)
+                current()
+                local hand=assert(hands[name],'invalid hand')
+                assert(valid(hand) and same(hand:GetAttachParent(),hand_parents[name]),'hand parent changed')
+                return {position=math3d.vec(hand.RelativeLocation),parent=math3d.transform(hand_parents[name]:K2_GetComponentToWorld()),
+                    pawn=math3d.transform(pawn:K2_GetActorTransform()),eye=math3d.vec(camera:K2_GetComponentLocation()),tracked=hand:IsTracked()==true}
+            end
+            ctx.grip_move=function(old,proposed)
+                current();old=math3d.vec(old);proposed=math3d.vec(proposed)
+                local actual=math3d.vec(pawn:K2_GetActorLocation())
+                for _,axis in ipairs({'X','Y','Z'}) do assert(math.abs(actual[axis]-old[axis])<0.01,'Pawn moved before drag write') end
+                -- Keep the original 8 cm sphere collision route, including its
+                -- +100 cm query offset. FVector out parameters populate X/Y/Z.
+                local out={}
+                pawn:IsValidMoveLocation({X=old.X,Y=old.Y,Z=old.Z+100},
+                    {X=proposed.X,Y=proposed.Y,Z=proposed.Z+100},out)
+                local safe=math3d.vec(out);safe.Z=safe.Z-100
+                local distance=math.sqrt((safe.X-old.X)^2+(safe.Y-old.Y)^2+(safe.Z-old.Z)^2)
+                assert(distance<=(config.grip_controls.max_step_cm or 25)+0.01,'collision result exceeds drag step bound')
+                current()
+                assert(pawn:K2_SetActorLocation(safe,false,{},true)==true,'Pawn translation was refused')
+                return math3d.vec(pawn:K2_GetActorLocation())
+            end
+            ctx.grip_clench=function(left,right)
+                assert(valid(pawn) and same(pc:GetPawn(),pawn),'hand display owner changed')
+                assert(math3d.finite(left) and math3d.finite(right) and left>=0 and left<=1 and right>=0 and right<=1,'invalid Grip hand display')
+                assert(type(pawn.L_LowerClench)=='number' and type(pawn.R_LowerClench)=='number','Grip hand display fields unavailable')
+                pawn.L_LowerClench=left;pawn.R_LowerClench=right
+            end
+            local speed=pawn.MoveSpeed
+            assert(math3d.finite(speed) and speed>=0 and speed<=1,'native move speed unavailable')
+            ctx.grip_gain=4*(0.5+speed) -- magnitude; module applies opposite-hand translation
+            ctx.grip_allowed=ctx.grip_mode_known==true and ctx.menu_open==false and ctx.tracking==true and not ctx.in_dance
+                and pawn.bOperateDisabled==false and pawn.bHBlending==false and pawn.GrabIndex==0
+                and same(pc:GetViewTarget(),pawn)
+                and (ctx.in_pov~=true or (ctx.in_h_mode==true and ctx.calibrated==true and ctx.tracking_ready==true))
+            ctx.pov_turn=function(degrees)
+                current()
+                assert(ctx.in_pov==true and ctx.menu_open==false and ctx.calibrated==true and ctx.tracking_ready==true,'POV turn is not ready')
+                assert(math3d.finite(degrees) and math.abs(degrees)<=90,'invalid snap turn')
+                local old=math3d.transform(pawn:K2_GetActorTransform())
+                local eye=math3d.vec(camera:K2_GetComponentLocation())
+                local yaw=math3d.yaw(degrees)
+                local offset=math3d.rotate(yaw,{X=old.Translation.X-eye.X,Y=old.Translation.Y-eye.Y,Z=old.Translation.Z-eye.Z})
+                local pose={Translation={X=eye.X+offset.X,Y=eye.Y+offset.Y,Z=eye.Z+offset.Z},
+                    Rotation=math3d.mul(yaw,old.Rotation),Scale3D=old.Scale3D}
+                assert(pawn:K2_SetActorTransform(pose,false,{},true)==true,'Pawn snap turn was refused')
+                return true
+            end
+        end)
+        if not okay then ctx.grip_allowed=false;ctx.grip_error=tostring(problem) end
     end
     return {refresh=refresh,observe=observe,observe_menu=observe_menu,command=command,reset=clear,
         input_context=function(ctx)
@@ -286,6 +376,7 @@ function M.open(math3d,config,log)
             end
             -- The menu close animation initially clears bVisible while collision
             -- is still active. Missing drag/collision/hover data keeps gestures off.
+            grip_context(ctx)
             return ctx
         end}
 end

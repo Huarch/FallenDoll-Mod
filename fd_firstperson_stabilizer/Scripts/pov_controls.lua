@@ -104,7 +104,7 @@ function M.open(config,log)
             end_owned(ctx);visibility(ctx,ctx.menu_open==true);report('waiting for valid tracking and known menu state');return result
         end
         if not aligned(ctx) then end_owned(ctx) end
-        visibility(ctx,ctx.menu_open or state.owned~=nil)
+        visibility(ctx,ctx.menu_open or state.owned~=nil or ctx.grip_active==true)
         prepare_keys()
         local press=options.grip_press_threshold or 0.8
         local release=options.grip_release_threshold or 0.25
@@ -128,6 +128,7 @@ function M.open(config,log)
                 local h=state.hands[hand]
                 if changes[hand].menu and h.menu_armed then
                     h.menu_armed=false;end_owned(ctx)
+                    if type(ctx.before_menu)=='function' then ctx.before_menu() end
                     if dance then result.menu_requested=ctx.menu_toggle(hand=='Right')==true
                     else ctx.pawn:ToggleMenu(hand=='Right');result.menu_requested=true end
                     report('native menu requested by '..hand..' thumbstick click')
@@ -136,11 +137,13 @@ function M.open(config,log)
             end
         end
         if not aligned(ctx) then
+            state.turn_armed=false
             end_owned(ctx);visibility(ctx,false)
             for _,h in pairs(state.hands)do if h.grip then h.grip_armed=false end end
             report('view movement paused: calibration/shared tracking is not ready');return result
         end
         if ctx.menu_open or ctx.pawn.bOperateDisabled~=false then
+            state.turn_armed=false
             end_owned(ctx)
             visibility(ctx,ctx.menu_open)
             -- Held grips must release after the menu closes before dragging again.
@@ -149,7 +152,8 @@ function M.open(config,log)
         end
         -- A third-party restoration of Default would already dispatch Grabing.
         -- Unknown mapping state also disables raw Grip replay to prevent doubles.
-        if options.grip~=false and ctx.default_input_active==false then
+        local custom_grip=config.grip_controls and config.grip_controls.enabled==true
+        if not custom_grip and options.grip~=false and ctx.default_input_active==false then
             if state.owned then
                 local hand=state.owned==1 and 'Left' or 'Right'
                 if not state.hands[hand].grip or not tracked(ctx.pawn,hand) then end_owned(ctx);visibility(ctx,false)
@@ -175,15 +179,25 @@ function M.open(config,log)
         elseif state.owned then
             end_owned(ctx);visibility(ctx,false)
         end
-        if options.turn==true and ctx.default_input_active==false and not state.owned and ctx.pawn.GrabIndex==0 and tracked(ctx.pawn,'Right') then
+        if options.turn==true and ctx.default_input_active==false and not state.owned and ctx.grip_active~=true
+            and not state.hands.Left.grip and not state.hands.Right.grip
+            and ctx.pawn.GrabIndex==0 and tracked(ctx.pawn,'Right') then
             local x=analog(ctx,keys.turn)
             local threshold=options.turn_deadzone or 0.6
             assert(finite(threshold) and threshold>0 and threshold<1,'invalid turn deadzone')
             if math.abs(x)<0.25 then state.turn_armed=true end
             if math.abs(x)>=threshold and state.turn_armed then
-                ctx.pawn:PawnRotate(x<0)
+                state.turn_armed=false -- held or directly reversed sticks cannot repeat
+                if custom_grip then
+                    assert(type(ctx.pov_turn)=='function','POV snap-turn adapter unavailable')
+                    local degrees=options.snap_turn_degrees or 30
+                    assert(finite(degrees) and degrees>0 and degrees<=90,'invalid snap-turn angle')
+                    assert(ctx.pov_turn(x<0 and -degrees or degrees)==true,'POV snap turn failed')
+                else ctx.pawn:PawnRotate(x<0) end
                 result.moved=true;report('native POV thumbstick turn')
             end
+        else
+            state.turn_armed=false
         end
         return result
     end
