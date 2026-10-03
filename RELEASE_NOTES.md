@@ -8,9 +8,9 @@
 
 **测试候选：12 项离线／隔离验证工具及包校验全部通过，未进行实际游戏、Quest头显或真实输入消费验证；未安装到实际游戏。**
 
-下载 FDVRComfort-Playtest-v0.4.0-candidate.zip，完整解压后，手动关闭游戏，先卸载已装旧版同名Mod，再运行 Install VR.cmd。左手选择 Install VR Left Hand.cmd。详细按键与头显测试步骤见 README.md。
+下载 FallenDoll-BetterVR-Playtest-v0.4.0-candidate.zip，完整解压后，手动关闭游戏，先卸载已装旧版同名Mod，再运行 Install VR.cmd。左手选择 Install VR Left Hand.cmd。详细按键与头显测试步骤见 README.md。
 
-ZIP SHA256：`c5c31580f9002aa4e445a3b175f40dcb4cbc9750a11a69777a18465301efb6f0`
+ZIP SHA256：`bb28471cdb47564ea7dbd8d1c0f7fba3d324bd948625ae5c8a63b24ba66572cb`
 
 # v0.3.0-candidate · Playtest VR 操作调整
 

@@ -69,4 +69,4 @@ Mod 路径见 `singlehand.lua`、`pov_controls.lua`、`grip_controls.lua`、`dan
 
 仍需头显确认：A 与原切机位不同时触发；Grip＋Trigger 不泄漏原 Trigger；两种按压顺序；菜单 Trigger 点选/拖动；B 在 POV/H/预览/钢管舞的状态退出；舞蹈换衣关闭后输入恢复；另一手关闭时完整流程；Grip 高度移动和重复 POV 进入无漂移。离线映射构造、模拟和哈希校验不能代替这些实机结果。
 
-已发布 ZIP 保持原样：`FDVRComfort-Playtest-v0.4.0-candidate.zip`，SHA256 `c5c31580f9002aa4e445a3b175f40dcb4cbc9750a11a69777a18465301efb6f0`。本文是随后补充的审查附件，不改变候选包内容。
+发布包已统一命名为 `FallenDoll-BetterVR-Playtest-v0.4.0-candidate.zip`，解压目录同样使用 `FallenDoll-BetterVR`。SHA256 `bb28471cdb47564ea7dbd8d1c0f7fba3d324bd948625ae5c8a63b24ba66572cb`。此次改名只调整归档目录与 README 标题，11 个运行脚本及安装器内容保持一致；本文是独立审查附件。

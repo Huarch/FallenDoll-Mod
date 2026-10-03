@@ -60,21 +60,22 @@ deliver=['README.md','ANALYSIS.md','Install-Mod.ps1','Uninstall-Mod.ps1','packag
          'offline-verification.json','input-verification.json','offline-tracking-verification.json',
          'pov-controls-verification.json','integration-verification.json','dance-menu-verification.json','dance-adapter-verification.json',
          'installation-verification.json','launcher-verification.json','grip-controls-verification.json','grip-adapter-verification.json','singlehand-verification.json',*launchers]
-archive=ROOT/'FDVRComfort-Playtest-v0.4.0-candidate.zip'
+package_name='FallenDoll-BetterVR-Playtest-v0.4.0'
+archive=ROOT/(package_name+'-candidate.zip')
 with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
     for relative in deliver:
         assert (ROOT/relative).is_file(), 'Missing package document: '+relative
-        z.write(ROOT/relative,'FDVRComfort-Playtest-v0.4.0/'+relative)
-    for name in FILES:z.write(MOD/'Scripts'/name,'FDVRComfort-Playtest-v0.4.0/fd_firstperson_stabilizer/Scripts/'+name)
+        z.write(ROOT/relative,package_name+'/'+relative)
+    for name in FILES:z.write(MOD/'Scripts'/name,package_name+'/fd_firstperson_stabilizer/Scripts/'+name)
 with zipfile.ZipFile(archive) as z:
     assert z.testzip() is None
     assert len(z.namelist())==len(set(z.namelist()))
     assert not any(x.lower().endswith(('.uasset','.uexp','.pak','.dll','.cache','.key')) for x in z.namelist())
     for name in FILES:
-        data=z.read('FDVRComfort-Playtest-v0.4.0/fd_firstperson_stabilizer/Scripts/'+name)
+        data=z.read(package_name+'/fd_firstperson_stabilizer/Scripts/'+name)
         assert hashlib.sha256(data).hexdigest()==manifest['payload']['Scripts\\'+name]
     for name in launchers:
-        data=z.read('FDVRComfort-Playtest-v0.4.0/'+name)
+        data=z.read(package_name+'/'+name)
         assert data.isascii() and b'\n' not in data.replace(b'\r\n',b'')
 result={'passed':True,'archive':archive.name,'sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),
         'files':len(z.namelist()),'bytes':archive.stat().st_size,'source_scripts':len(FILES),

@@ -1,4 +1,4 @@
-# FD VR Comfort — Playtest v0.4.0 测试候选
+# Fallen Doll BetterVR — Playtest v0.4.0 测试候选
 
 当前构建的 Playtest 原生单人 VR 独立 Mod，默认 Quest/Oculus Touch 右手操作。按用户确认的 Demo 操作对齐，VR 全程不需要键盘。旧 v0.2.0／v0.3.0 发布包保留。
 

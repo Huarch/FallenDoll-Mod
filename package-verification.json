@@ -1,9 +1,9 @@
 {
   "passed": true,
-  "archive": "FDVRComfort-Playtest-v0.4.0-candidate.zip",
-  "sha256": "c5c31580f9002aa4e445a3b175f40dcb4cbc9750a11a69777a18465301efb6f0",
+  "archive": "FallenDoll-BetterVR-Playtest-v0.4.0-candidate.zip",
+  "sha256": "bb28471cdb47564ea7dbd8d1c0f7fba3d324bd948625ae5c8a63b24ba66572cb",
   "files": 41,
-  "bytes": 134964,
+  "bytes": 135620,
   "source_scripts": 11,
   "payload_hashes_verified": true,
   "archive_readback_verified": true,
