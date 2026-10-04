@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "groups": 10,
+  "groups": 13,
   "tests": [
     {
       "name": "neutral entry and Demo signed axes",
@@ -35,7 +35,19 @@
       "passed": true
     },
     {
-      "name": "native calls at most 30Hz with accumulated frame time",
+      "name": "blend every fresh frame with equal 60 90 120Hz rate",
+      "passed": true
+    },
+    {
+      "name": "speed starts on first frame and repeated native writes stay at 30Hz",
+      "passed": true
+    },
+    {
+      "name": "latest frame response reversal neutral and pauses never replay pending speed",
+      "passed": true
+    },
+    {
+      "name": "speed callback budget independent of per-frame blend writes",
       "passed": true
     },
     {

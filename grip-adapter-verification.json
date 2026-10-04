@@ -112,10 +112,21 @@
         "native_owner_blocks_custom_sample_translation_turn_and_camera_actions_but_keeps_menu_permission": true,
         "native_release_restores_custom_camera_permission_unknown_index_fails_closed": true
       }
+    },
+    {
+      "name": "idle_staged_Hmanager_free_camera_and_POV_boundary",
+      "passed": true,
+      "details": {
+        "unique_local_owned_idle_Pawn_allows_XYZ_despite_staged_unowned_false_POV_manager": true,
+        "no_foreign_manager_fabricated_Hbinding_operation_flag_and_native_left_logic_unchanged": true,
+        "cached_same_world_manager_true_unknown_stale_or_world_change_blocks_next_frame_without_scan": true,
+        "foreign_world_POV_does_not_poison_local_free_and_foreign_PC_Pawn_ownership_is_rejected": true,
+        "real_local_first_POV_remains_blocked_until_calibration_and_shared_tracking": true
+      }
     }
   ],
   "source_sha256": {
-    "adapter.lua": "d71f83853729fdf30882cf5302bc798b8b34d60cdab89f40a03d3e5cd5f97522",
+    "adapter.lua": "6be5f995f0b25f84608fed693d1b66dbfe4cfe4e2c1717d184925eda52e27278",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,

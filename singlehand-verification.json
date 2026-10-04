@@ -147,10 +147,20 @@
         "native_release_and_fresh_primary_release_resume_recenter_and_cycle": true,
         "explicit_camera_permission_is_strict_boolean_legacy_absence_keeps_prior_contract": true
       }
+    },
+    {
+      "name": "menu_Trigger_scope_and_shared_frame_budget",
+      "passed": true,
+      "details": {
+        "stable_scope_not_rewritten_over_sixty_frames": true,
+        "shared_Grip_does_not_repeat_native_action_audit_in_same_frame": true,
+        "primary_menu_Trigger_only_consumed_with_positive_scope_echo": true,
+        "menu_routing_loss_disables_consumption_and_legacy_consumers_cannot_dispatch": true
+      }
     }
   ],
   "source_sha256": {
-    "singlehand.lua": "51d858ee9ff3806686bb605c0e811151bab7ae9a3a864385bed8bc9e9551eca6"
+    "singlehand.lua": "7ce4c0346f0b9d26a8660604d080460f5980f4c262c6239bd49073e7192f208b"
   },
   "source_unchanged_during_verification": true,
   "limits": "Reflection and factory mocks check contract/state logic only. They do not prove real Enhanced Input consumption, original native Trigger dispatch, game or headset behavior."

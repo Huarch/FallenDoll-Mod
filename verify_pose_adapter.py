@@ -8,6 +8,8 @@ ROOT=Path(__file__).resolve().parent
 SOURCE_PATH=ROOT/'fd_firstperson_stabilizer/Scripts/pose_adapter.lua'
 SOURCE_BYTES=SOURCE_PATH.read_bytes()
 SOURCE=SOURCE_BYTES.decode('utf-8')
+CONTROLS_PATH=ROOT/'fd_firstperson_stabilizer/Scripts/pose_controls.lua'
+CONTROLS_BYTES=CONTROLS_PATH.read_bytes()
 FIXTURE=r'''
 local f={calls={},inputs={},objects={},functions={},now=10}
 local serial=0
@@ -143,6 +145,25 @@ CASES={
   assert(r.blend_diagnostic.clamped and not r.blend_changed and #f.calls==1
    and f.performer.IsAutoBlendChange and f.performer.AutoBlendTraget==.5)
  ''',
+ 'actual controls adapter cadence keeps speed preflight and unused hand untouched':r'''
+  -- Replace the unused component with an object whose every access fails.
+  f.pawn.L_MC_Hand=setmetatable({},{__index=function()error('unused left hand accessed')end})
+  assert(f.context().pose_allowed);f.controls.tick(f.ctx)
+  f.inputs.OculusTouch_Right_Thumbstick_X=1;f.inputs.OculusTouch_Right_Thumbstick_Y=-1
+  for i=1,120 do f.now=10+i/120;assert(f.context().pose_allowed)
+    local r=f.controls.tick(f.ctx);assert(r.changed and not r.error)end
+  local blends,speeds=0,0
+  for _,c in ipairs(f.calls)do if c=='blend'then blends=blends+1 else speeds=speeds+1 end end
+  assert(blends==120 and speeds==30 and math.abs(f.performer.AnimBlend-.8)<1e-8)
+  assert(f.performer.AnimSpeed>=1.685-1e-8 and f.performer.AnimSpeed<=1.7+1e-8)
+  assert(f.scans<=38,'global scans must follow cache refresh and speed writes, not blend frames')
+  -- A fresh second performer must still abort the next speed write.
+  f.objects.A_HPerformer[2]=f.obj('A_HPerformer',f.world)
+  local before=speeds;f.now=11.04;f.context();local r=f.controls.tick(f.ctx)
+  assert(r.error and not f.controls.readiness().armed)
+  speeds=0;for _,c in ipairs(f.calls)do if c=='speed'then speeds=speeds+1 end end
+  assert(speeds==before)
+ ''',
 }
 def main():
  results=[]
@@ -151,9 +172,10 @@ def main():
    lua=LuaRuntime(unpack_returned_tuples=True);f=lua.execute(FIXTURE)
    f.config=lua.table_from({'singlehand':lua.table_from({'hand':'Right'})})
    f.adapter=lua.execute(SOURCE).open(f.config,lambda _:None)
+   f.controls=lua.execute(CONTROLS_BYTES.decode('utf-8')).open(f.config,lambda _:None)
    lua.execute('local f=...;'+body,f);results.append({'name':name,'passed':True})
   except Exception:results.append({'name':name,'passed':False,'error':traceback.format_exc()})
- unchanged=SOURCE_PATH.read_bytes()==SOURCE_BYTES
+ unchanged=SOURCE_PATH.read_bytes()==SOURCE_BYTES and CONTROLS_PATH.read_bytes()==CONTROLS_BYTES
  report={'passed':unchanged and all(x['passed'] for x in results),'groups':len(results),'tests':results,
   'source_unchanged_during_verification':unchanged,
   'limitations':'Actual Lua with reflection/ownership mocks; native engine fields and device behavior require runtime verification.'}

@@ -1,7 +1,7 @@
 {
   "passed": true,
   "offline_only": true,
-  "count": 8,
+  "count": 21,
   "cases": [
     {
       "name": "Right first menu binds local WIC and Aim with no left controller reads",
@@ -34,12 +34,64 @@
     {
       "name": "Target replacement and untracked context reject opening without scanning",
       "passed": true
+    },
+    {
+      "name": "Startup hidden collision/hover gates movement while allowing the first menu toggle",
+      "passed": true
+    },
+    {
+      "name": "Initial hidden idle collision is cleared once without changing native animation",
+      "passed": true
+    },
+    {
+      "name": "Playing menu animations are never finalized or collision-disabled",
+      "passed": true
+    },
+    {
+      "name": "Stopped nonzero-position menu remains protected instead of being treated as startup",
+      "passed": true
+    },
+    {
+      "name": "Unsupported timeline API leaves locomotion protected without recurring native exceptions",
+      "passed": true
+    },
+    {
+      "name": "Held Trigger on menu entry requires release before one paired click and drag",
+      "passed": true
+    },
+    {
+      "name": "Unconfirmed consumption and inactive/native secondary menu perform no raw polling",
+      "passed": true
+    },
+    {
+      "name": "Close native menu completes owned press before toggling, with no duplicate release",
+      "passed": true
+    },
+    {
+      "name": "Tracking loss or consumer loss releases once and requires release on recovery",
+      "passed": true
+    },
+    {
+      "name": "Map discard and foreign/replacement widget do not receive old pointer callbacks",
+      "passed": true
+    },
+    {
+      "name": "Missing reflected callbacks fail once per menu lifecycle with no helper fallback",
+      "passed": true
+    },
+    {
+      "name": "Native press failure after side effect is paired with release and disarmed",
+      "passed": true
+    },
+    {
+      "name": "Full actual Grip/collision adapter moves vertically after startup hidden-menu cleanup",
+      "passed": true
     }
   ],
   "source_sha256": {
-    "adapter.lua": "d71f83853729fdf30882cf5302bc798b8b34d60cdab89f40a03d3e5cd5f97522",
+    "adapter.lua": "6be5f995f0b25f84608fed693d1b66dbfe4cfe4e2c1717d184925eda52e27278",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,
-  "limits": "Actual adapter Lua and native callback contracts are mocked. No claim of Quest ray tracing, native Enhanced Input Trigger dispatch or physical menu click success."
+  "limits": "Actual adapter Lua and reflected native Started/Triggered/Completed callback contracts are mocked. Shared context consumption is supplied as a strict prerequisite. No claim of Quest ray tracing, real physical key consumption or game/headset menu click success."
 }

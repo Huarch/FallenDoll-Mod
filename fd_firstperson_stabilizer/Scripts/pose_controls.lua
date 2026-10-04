@@ -10,6 +10,7 @@ function M.open(config,log)
     assert(finite(rate) and rate>0 and rate<=1,'invalid pose adjustment rate')
     assert(finite(maxdt) and finite(gap) and maxdt>0 and maxdt<=gap and gap<=1,'invalid pose clock limits')
     local identity,mode,last,armed,active,reason=nil,nil,nil,false,false,'waiting for H pose context'
+    local speed_last,speed_pending,speed_direction=nil,0,0
     local gesture
     local function number(v)return finite(v) and string.format('%.4f',v) or 'unknown'end
     local function diagnostic(why)
@@ -27,7 +28,8 @@ function M.open(config,log)
     end
     local function finish(why)diagnostic(why);gesture=nil end
     local function report(r)if reason~=r then reason=r;log('POSE CONTROLS: '..r)end end
-    local function clear(r)finish(r);armed=false;active=false;last=nil;report(r)end
+    local function clear_speed()speed_last=nil;speed_pending=0;speed_direction=0 end
+    local function clear(r)finish(r);armed=false;active=false;last=nil;clear_speed();report(r)end
     local function tick(ctx)
         local result={changed=false,active=false}
         local okay,problem=pcall(function()
@@ -47,17 +49,30 @@ function M.open(config,log)
             if last and (now<last or now-last>gap)then clear('pose clock reversed/gapped; return stick to neutral');return end
             if math.abs(s.x)<dead and math.abs(s.y)<dead then
                 finish('stick released')
-                armed=true;active=false;last=now;report('ready after selected stick neutral');return
+                armed=true;active=false;last=now;clear_speed();report('ready after selected stick neutral');return
             end
             if not armed then last=now;report('waiting for selected stick neutral');return end
             local elapsed=math.max(0,now-(last or now))
-            -- Accumulate real time and issue native callbacks at at most 30 Hz.
-            if elapsed+1e-9<1/30 then return end
+            -- Demo applies blend from axis events without a repeat timer. Apply
+            -- each fresh sample, retaining a frame-rate-independent scalar
+            -- scalar rate rather than reproducing Demo's FPS-dependent .01.
             local dt=math.min(maxdt,elapsed);last=now
             if dt==0 then return end
             local dx=math.abs(s.x)>=dead and (s.x>0 and 1 or -1)*rate*dt or 0
-            local dy=math.abs(s.y)>=dead and (s.y>0 and -1 or 1)*rate*dt or 0
+            local direction=math.abs(s.y)>=dead and (s.y>0 and -1 or 1) or 0
+            local dy=0
+            if direction==0 then clear_speed()else
+                -- The native speed slider also saves player data. Keep its
+                -- repeat calls at 30 Hz, but respond on the first active frame.
+                -- Never apply an earlier direction after reversal/release.
+                if direction~=speed_direction then speed_pending=0;speed_direction=direction end
+                speed_pending=speed_pending+direction*rate*dt
+                if not speed_last or now-speed_last+1e-9>=1/30 then
+                    dy=speed_pending;speed_pending=0;speed_last=now
+                end
+            end
             active=true;result.active=true
+            if dx==0 and dy==0 then return end
             local changed=ctx.pose_apply(dx,dy)
             assert(type(changed)=='table' and type(changed.blend_changed)=='boolean'
                 and type(changed.speed_changed)=='boolean','invalid native pose callback result')

@@ -436,6 +436,51 @@ def opposite_native_drag_owner_is_preserved():
             'native_release_restores_custom_camera_permission_unknown_index_fails_closed': True}
 
 
+def staged_idle_manager_free_camera_and_POV_boundary():
+    def idle():
+        f, lua, math3d, _ = fixture()
+        f.no_manager = False;f.manager.bInPOV = False;f.manager.owner = f.pc.pawn
+        f.config.singlehand = lua.table_from({'enabled': True, 'hand': 'Right'})
+        f.pawn.bOperateDisabled = True
+        adapter = f.adapter;adapter.refresh()
+        assert adapter.observe() is None # no fabricated local manager binding
+        ctx = adapter.input_context(adapter.observe_menu(None))
+        return f, lua, math3d, adapter, ctx
+    f, lua, _, adapter, ctx = idle()
+    assert ctx.menu_only and ctx.grip_mode_known and ctx.grip_allowed and ctx.singlehand_camera_allowed
+    old = vec(lua, 100, 200, 300);actual = ctx.grip_move(old, vec(lua, 102, 203, 304))
+    close(actual, {'X': 102, 'Y': 203, 'Z': 304})
+    assert f.pawn.bOperateDisabled and f.transform_calls == 0 and f.manager.owner.address == f.pc.pawn.address
+    f.manager.bInPOV = True
+    blocked = adapter.input_context(adapter.observe_menu(None))
+    assert not blocked.grip_mode_known and not blocked.grip_allowed and not blocked.singlehand_camera_allowed
+    rejected(lambda: blocked.grip_sample('Right'))
+    for kind in ('unknown', 'stale', 'new_world', 'foreign_world', 'wrong_pawn_owner', 'wrong_PC_VRPawn'):
+        f, _, _, adapter, ctx = idle()
+        if kind == 'unknown':f.manager.bInPOV = None
+        elif kind == 'stale':f.manager.valid = False
+        elif kind == 'new_world':f.manager.world = f.pc.pawn
+        elif kind == 'foreign_world':
+            f.manager.world = f.pc.pawn;f.manager.bInPOV = True;adapter.refresh()
+        elif kind == 'wrong_pawn_owner':f.pawn.owner = f.pc.pawn
+        else:f.pc.VRPawn = f.pc.pawn
+        fresh = adapter.observe_menu(None)
+        if kind in ('wrong_pawn_owner', 'wrong_PC_VRPawn'):assert fresh is None
+        else:
+            fresh = adapter.input_context(fresh)
+            assert fresh.grip_allowed == (kind == 'foreign_world'), kind
+    f, _, _, adapter, _ = idle();f.manager.owner = f.pc;f.manager.bInPOV = True;f.pc.customManager.InHMode = True
+    adapter.refresh();native = adapter.observe()
+    assert native.in_pov == True
+    uncalibrated = adapter.input_context(native)
+    assert not uncalibrated.grip_allowed and 'calibration' in uncalibrated.view_movement_reason
+    return {'unique_local_owned_idle_Pawn_allows_XYZ_despite_staged_unowned_false_POV_manager': True,
+            'no_foreign_manager_fabricated_Hbinding_operation_flag_and_native_left_logic_unchanged': True,
+            'cached_same_world_manager_true_unknown_stale_or_world_change_blocks_next_frame_without_scan': True,
+            'foreign_world_POV_does_not_poison_local_free_and_foreign_PC_Pawn_ownership_is_rejected': True,
+            'real_local_first_POV_remains_blocked_until_calibration_and_shared_tracking': True}
+
+
 cases = []
 for name, fn in [('reflected_SphereTrace_collision_move', vector_out_collision),
                  ('invalid_movement_no_write', invalid_moves_no_write),
@@ -449,7 +494,8 @@ for name, fn in [('reflected_SphereTrace_collision_move', vector_out_collision),
                  ('unified_view_permission_live_block_reasons', movement_permission_and_live_guards_have_specific_reasons),
                  ('operation_flag_true_verified_POV_snap_turn', operation_flag_true_verified_POV_snap_turn),
                  ('reflected_Actor_transform_no_script_alias', reflected_actor_transform_and_failures),
-                 ('opposite_native_drag_owner_preserved', opposite_native_drag_owner_is_preserved)]:
+                 ('opposite_native_drag_owner_preserved', opposite_native_drag_owner_is_preserved),
+                 ('idle_staged_Hmanager_free_camera_and_POV_boundary', staged_idle_manager_free_camera_and_POV_boundary)]:
     try: cases.append({'name': name, 'passed': True, 'details': fn()})
     except Exception as exc:
         cases.append({'name': name, 'passed': False, 'error': str(exc), 'traceback': traceback.format_exc()})

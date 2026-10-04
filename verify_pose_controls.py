@@ -60,10 +60,43 @@ CASES = {
     'explicit disable never samples': r'''
         f.ctx.pose_sample=function()error('must not sample')end;assert(not f.step(0).error and #f.calls==0)
     ''',
-    'native calls at most 30Hz with accumulated frame time': r'''
+    'blend every fresh frame with equal 60 90 120Hz rate': r'''
+        for _,fps in ipairs({60,90,120})do
+            f.mod.discard();f.calls={};f.step(0,0,0)
+            for i=1,fps do assert(f.step(i/fps,1,0).changed)end
+            assert(#f.calls==fps)
+            local sum=0;for _,c in ipairs(f.calls)do sum=sum+c.x end;assert(math.abs(sum-.3)<1e-8)
+        end
+    ''',
+    'speed starts on first frame and repeated native writes stay at 30Hz': r'''
         f.step(0,0,0);for i=1,120 do f.step(i/120,1,0)end
+        f.mod.discard();f.calls={};f.step(0,0,0)
+        assert(f.step(1/120,0,-1).changed and math.abs(f.calls[1].y-.3/120)<1e-9)
+        for i=2,120 do f.step(i/120,0,-1)end
         assert(#f.calls==30)
-        local sum=0;for _,c in ipairs(f.calls)do sum=sum+c.x end;assert(math.abs(sum-.3)<1e-8)
+        local sum=0;for _,c in ipairs(f.calls)do sum=sum+c.y end
+        assert(sum<=.3+1e-9 and sum>=.3-.01-1e-9)
+    ''',
+    'latest frame response reversal neutral and pauses never replay pending speed': r'''
+        f.step(0,0,0);f.step(.01,1,-1)
+        assert(#f.calls==1 and f.calls[1].x>0 and f.calls[1].y>0)
+        f.step(.02,-1,-1);assert(#f.calls==2 and f.calls[2].x<0 and f.calls[2].y==0)
+        f.step(.03,0,1);assert(#f.calls==2)
+        f.step(.045,0,1);assert(#f.calls==3 and f.calls[3].y<0
+            and math.abs(f.calls[3].y+.3*.025)<1e-9)
+        f.step(.05,0,-1);f.step(.055,0,0);local n=#f.calls
+        f.step(.06,0,-1);assert(#f.calls==n+1 and math.abs(f.calls[n+1].y-.0015)<1e-9)
+        f.step(.065,0,-1);f.s.trigger=.5;f.step(.07,0,-1);f.s.trigger=0
+        f.step(.09,0,-1);assert(#f.calls==n+1)
+        f.step(.1,0,0);f.step(.11,0,-1);assert(#f.calls==n+2 and math.abs(f.calls[n+2].y-.003)<1e-9)
+    ''',
+    'speed callback budget independent of per-frame blend writes': r'''
+        f.step(0,0,0);for i=1,120 do f.step(i/120,1,-1)end
+        local speeds=0;local sx,sy=0,0
+        assert(#f.calls==120)
+        for _,c in ipairs(f.calls)do sx=sx+c.x;sy=sy+c.y;if c.y~=0 then speeds=speeds+1 end end
+        assert(speeds==30 and math.abs(sx-.3)<1e-9 and sy>=.29 and sy<=.3)
+        f.step(1.01,0,0);local n=#f.calls;f.step(1.02,0,0);assert(#f.calls==n)
     ''',
     'bounded gesture diagnostics separate scalar proof from visible montage': r'''
         local blend=.5

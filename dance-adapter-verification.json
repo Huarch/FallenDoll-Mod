@@ -21,7 +21,7 @@
   ],
   "count": 16,
   "source_sha256": {
-    "adapter.lua": "d71f83853729fdf30882cf5302bc798b8b34d60cdab89f40a03d3e5cd5f97522",
+    "adapter.lua": "6be5f995f0b25f84608fed693d1b66dbfe4cfe4e2c1717d184925eda52e27278",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,

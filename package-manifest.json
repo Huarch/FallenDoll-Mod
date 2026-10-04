@@ -1,5 +1,5 @@
 {
-  "version": "0.6.1-vr-candidate",
+  "version": "0.6.2-vr-candidate",
   "edition": "Playtest-native-VR",
   "exe_sha256": "290760a7b8c57d4a841fb3484f3159aec8f3164cb9a797e185c60f851b51f57d",
   "pak02_sha256": "1bd834d1bd5992e8c65436b21687527a53c3ad2e58aa7651e877a876738978ea",
@@ -25,8 +25,8 @@
   "current_build_idle_reaction_entry_available": false,
   "touch_native_dispatch_verified": false,
   "payload": {
-    "Scripts\\main.lua": "53fe8fcc63a368f827a075ba11960808b10c11de25f8fae56cc000f86e3e9be3",
-    "Scripts\\adapter.lua": "d71f83853729fdf30882cf5302bc798b8b34d60cdab89f40a03d3e5cd5f97522",
+    "Scripts\\main.lua": "7d3671004dcec80ebe1c9f75492f6e3fa9c9841c5926bf7ca2d754d59163db90",
+    "Scripts\\adapter.lua": "6be5f995f0b25f84608fed693d1b66dbfe4cfe4e2c1717d184925eda52e27278",
     "Scripts\\controller.lua": "6cf0ea26f82e600d4d163c0fdbef7fc58d1e5fa85983a0eeb78b376602ceb3b4",
     "Scripts\\math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c",
     "Scripts\\config.lua": "81de1a2148ce1826f91e0bb06ebd6b46de1bc515fa78e6769dc49467b920d152",
@@ -35,11 +35,11 @@
     "Scripts\\pov_controls.lua": "41363fd92d291aff1838fd61e4e5ea56dac0c60fd37991c1ce2b07d2c04fe5d7",
     "Scripts\\dance_menu.lua": "d09f644bb17f2d7f38cbf51a5145139e604b94b7eaa51b0bdb78c6aad852558b",
     "Scripts\\grip_controls.lua": "cddf755e3c7abf50491d50ef76dcfde8a2c8a1f2e335b94de8cfe40c99436410",
-    "Scripts\\singlehand.lua": "51d858ee9ff3806686bb605c0e811151bab7ae9a3a864385bed8bc9e9551eca6",
+    "Scripts\\singlehand.lua": "7ce4c0346f0b9d26a8660604d080460f5980f4c262c6239bd49073e7192f208b",
     "Scripts\\touch_feedback.lua": "151d997ef516de4e075be94a7452fc4ddcfb7255216da52e54dc395dd4b74216",
     "Scripts\\touch_adapter.lua": "3eced20ce2b2cd9bd883cafc601b6685f7c87c930faf0e06b5ff73c85bf5f487",
     "Scripts\\view_rotation.lua": "b2a0c74dce6bda7f1f8a13f521fe5f74e3dcc34a57fd70fd196f7a798c1e39d0",
-    "Scripts\\pose_controls.lua": "96f2a59c9dc633730cd0573ecb43790accffba81e5e738b0143c5d044fe1407a",
+    "Scripts\\pose_controls.lua": "ca5af51607318e12770768a0b211019e09604893aabca2d4dd0bdb4392748961",
     "Scripts\\pose_adapter.lua": "1eb2480a17dcf14d1349eb6f32cd38f738cf8b1921236428ecca7ffc73043b17"
   }
 }

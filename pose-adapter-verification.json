@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "groups": 12,
+  "groups": 13,
   "tests": [
     {
       "name": "true wrappers and native readback",
@@ -48,6 +48,10 @@
     },
     {
       "name": "readonly blend diagnostics reflect clamp and Auto interference without changing flags",
+      "passed": true
+    },
+    {
+      "name": "actual controls adapter cadence keeps speed preflight and unused hand untouched",
       "passed": true
     }
   ],

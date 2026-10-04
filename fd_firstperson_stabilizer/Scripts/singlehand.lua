@@ -16,6 +16,8 @@ function M.open(config,log)
     local identity,pc,pawn,hand,binding,attempted,keys
     local consumer_ready=false;local reason='waiting for a verified single-hand VR context'
     local h_controls_scope=false
+    local menu_click_scope=false
+    local applied_scope,applied_h,applied_menu
     local logic={}
     local function report(v)if reason~=v then reason=v;log('SINGLE HAND: '..v)end end
     local function clear(mode)
@@ -30,18 +32,26 @@ function M.open(config,log)
         end
         consumer_ready=false
         h_controls_scope=false
+        menu_click_scope=false;applied_scope=nil;applied_h=nil;applied_menu=nil
     end
-    local function scope(enabled,h_enabled)
+    local function scope(enabled,h_enabled,menu_enabled)
         if not binding then return false end
         h_enabled=h_enabled==true
-        local ok,v,h_retained=pcall(binding.set_scope,enabled,h_enabled)
+        menu_enabled=menu_enabled==true
+        -- Native ready() has already checked the retained thresholds this frame.
+        -- Do not rewrite the same reflected trigger properties on every tick.
+        if applied_scope==enabled and applied_h==h_enabled and applied_menu==menu_enabled then return true end
+        local ok,v,h_retained,menu_retained=pcall(binding.set_scope,enabled,h_enabled,menu_enabled)
         -- Legacy consumers can still provide the original chord-only scope.
         -- A new H-control request must positively confirm its separate gate.
         if not ok or v~=true or (h_enabled and h_retained~=true)
-            or (h_retained~=nil and h_retained~=h_enabled) then
+            or (h_retained~=nil and h_retained~=h_enabled)
+            or (menu_enabled and menu_retained~=true)
+            or (menu_retained~=nil and menu_retained~=menu_enabled) then
             close_binding();error('single-hand scope did not retain the requested chord/H-control gate threshold')
         end
-        h_controls_scope=h_enabled;return true
+        h_controls_scope=h_enabled;menu_click_scope=menu_enabled
+        applied_scope=enabled;applied_h=h_enabled;applied_menu=menu_enabled;return true
     end
     local function key(name)
         local okay,value=pcall(function()
@@ -112,7 +122,7 @@ function M.open(config,log)
             local v=context:MapKey(a,k);assert(v and same(v.Action,a),'single-hand MapKey did not retain the expected action')
         end
         local gate,gate_down,chord,trigger_down;local threshold=1.1
-        local h_downs={};local h_active=false
+        local h_downs={};local h_active=false;local menu_active=false
         local ok,problem=pcall(function()
             local item;gate,item=action(1,false)
             gate_down=construct(c.down,gate);gate_down.ActuationThreshold=threshold
@@ -129,7 +139,7 @@ function M.open(config,log)
             set_triggers(trigger,ti,{chord,trigger_down});map(trigger,keys.trigger)
             map(action(0,true),keys.a);map(action(0,true),keys.stick)
             for _,entry in ipairs({{key=keys.x,kind=1,off=1.1},{key=keys.y,kind=1,off=1.1},
-                {key=keys.trigger,kind=1,off=1.1},{key=keys.xy,kind=2,off=1.5}})do
+                {key=keys.trigger,kind=1,off=1.1,menu=true},{key=keys.xy,kind=2,off=1.5}})do
                 -- Default input uses the combined 2D key. Its inactive gate
                 -- must exceed sqrt(2), including full diagonal axis values.
                 local h_action,hi=action(entry.kind,true)
@@ -137,7 +147,7 @@ function M.open(config,log)
                 assert(finite(down.ActuationThreshold) and math.abs(down.ActuationThreshold-entry.off)<1e-5,
                     'H-control threshold initialization failed')
                 set_triggers(h_action,hi,{down});map(h_action,entry.key)
-                h_downs[#h_downs+1]={trigger=down,off=entry.off}
+                h_downs[#h_downs+1]={trigger=down,off=entry.off,menu=entry.menu==true}
             end
             added=true -- roll back even if Add throws after its engine-side effect
             add_context(subsystem,context,priority,{bIgnoreAllPressedKeysUntilRelease=true,bForceImmediately=true,bNotifyUserSettings=false})
@@ -145,20 +155,21 @@ function M.open(config,log)
         end)
         if not ok then pcall(remove);error('single-hand consumer preparation failed: '..tostring(problem))end
         return {profile='touch',hand=hand,prepared=true,objects=objects,context=context,
-            set_scope=function(enabled,h_enabled)
+            set_scope=function(enabled,h_enabled,menu_enabled)
                 assert(type(enabled)=='boolean' and valid(gate_down),'invalid chord scope/gate')
                 assert(type(h_enabled)=='boolean','invalid H-control scope')
+                assert(type(menu_enabled)=='boolean','invalid menu-click scope')
                 local requested=enabled and 0.8 or 1.1;gate_down.ActuationThreshold=requested
                 assert(finite(gate_down.ActuationThreshold) and math.abs(gate_down.ActuationThreshold-requested)<1e-5,'chord gate threshold write did not retain value')
                 for _,entry in ipairs(h_downs)do
                     local down=entry.trigger
-                    local requested_h=h_enabled and 0.01 or entry.off
+                    local requested_h=(h_enabled or (menu_enabled and entry.menu)) and 0.01 or entry.off
                     assert(valid(down),'H-control trigger was replaced')
                     down.ActuationThreshold=requested_h
                     assert(finite(down.ActuationThreshold) and math.abs(down.ActuationThreshold-requested_h)<1e-5,
                         'H-control threshold write did not retain value')
                 end
-                threshold=requested;h_active=h_enabled;return true,h_enabled
+                threshold=requested;h_active=h_enabled;menu_active=menu_enabled;return true,h_enabled,menu_enabled
             end,
             ready=function()
                 if not added or not valid(controller) or not valid(subsystem) or not valid(context)
@@ -169,7 +180,7 @@ function M.open(config,log)
                 end
                 for _,entry in ipairs(h_downs)do
                     local down=entry.trigger
-                    local expected_threshold=h_active and 0.01 or entry.off
+                    local expected_threshold=(h_active or (menu_active and entry.menu)) and 0.01 or entry.off
                     if not valid(down) or not finite(down.ActuationThreshold)
                         or math.abs(down.ActuationThreshold-expected_threshold)>=1e-5 then return false end
                 end
@@ -244,7 +255,8 @@ function M.open(config,log)
         local camera_permission=ctx.singlehand_allowed==true
         if ctx.singlehand_camera_allowed~=nil then camera_permission=ctx.singlehand_camera_allowed==true end
         local camera_ready=camera_permission and ctx.in_h_mode==true and ctx.in_dance~=true and closed
-        scope(camera_ready,camera_ready and ctx.in_dance==false and ctx.h_controls_scope_ready==true)
+        scope(camera_ready,camera_ready and ctx.in_dance==false and ctx.h_controls_scope_ready==true,
+            ctx.menu_click_route_ready==true and ctx.menu_visible==true)
         local buttons_armed=logic.button_armed
         if not a and not stick then logic.button_armed=true end
         if grip<=release and trigger<=release then logic.combo_armed=true end
@@ -284,12 +296,15 @@ function M.open(config,log)
             local own=binding
             return {profile='touch',prepared=true,ready=function()
                 if binding~=own or not consumer_ready or not same(controller,pc)then return false end
-                local ok,v=pcall(own.ready);return ok and v==true
+                -- singlehand.tick already validated this exact shared generation
+                -- this frame. Grip must not enumerate its nine actions again.
+                return true
             end,close=function()end}
         end,
         readiness=function()
             return {active=consumer_ready,consumer_ready=consumer_ready,reason=reason,hand=hand,
                 h_controls_scope=h_controls_scope,
+                menu_click_scope=menu_click_scope,
                 armed=logic.combo_armed,button_armed=logic.button_armed,holding=logic.holding==true,
                 suppress_grip=logic.suppress_grip==true,experimental=options.experimental_native_mapping==true}
         end,

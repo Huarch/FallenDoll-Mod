@@ -422,16 +422,19 @@ function FindAllOf(name)
  if name=='A_VR_HManager' then return managers end
  if name=='A_VR_RoomManager' then return rooms end
  if name=='A_VR_Actor_MainMenu'then return {} end
+ if name=='A_VR_MainPawn'then return {pawn} end
  error('unexpected class scan '..tostring(name))
 end
+local reflection_calls=0
 function StaticFindObject(path)
+ reflection_calls=reflection_calls+1
  if path:find('Default__HeadMountedDisplayFunctionLibrary',1,true) then return xr end
  if path:find(':',1,true)then return functions[path] end
- return {path=path}
+ return {path=path,IsValid=function()return true end}
 end
 return {world=world,other_world=other_world,pc=pc,pawn=pawn,manager=manager,room=room,custom=custom,
  parent=parent,scene=scene,camera=camera,xr=xr,written=written,native_calls=native_calls,
- scans=function() return scans end, managers=managers,rooms=rooms,main=main,camera_ui=camera_ui,
+ scans=function() return scans end,reflection_calls=function()return reflection_calls end, managers=managers,rooms=rooms,main=main,camera_ui=camera_ui,
  dance=dance,system=system,functions=functions,obj=obj}
 '''
 
@@ -460,8 +463,10 @@ def adapter_integration():
     assert adapter.input_context(ctx).in_h_mode is True
     assert adapter.input_context(ctx).menu_open is None # Fail closed in gesture layer.
     before=f.scans()
+    before_reflection=f.reflection_calls()
     for _ in range(5):assert adapter.observe() is not None
     assert f.scans()==before # No per-frame enumeration.
+    assert f.reflection_calls()==before_reflection # Stable classes stay cached.
     assert adapter.command(ctx,'enter') is True and f.native_calls.enter==1
     f.custom.InHMode=False
     assert adapter.command(ctx,'enter') is False and f.native_calls.enter==1

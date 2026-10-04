@@ -34,6 +34,50 @@ setmetatable(f.pawn,{__index=function(_,key)
  end
 end})
 f.wic=wic;f.aim=aim;f.hand=HAND
+f.menu.Widget.class='/Script/UMG.WidgetComponent';f.menu.Widget.owner=f.menu
+function f.menu.Widget:GetOwner()return self.owner end
+f.menu.bHidden=true;f.timeline_playing=false;f.timeline_position=0;f.collision_writes=0;f.timeline_queries=0
+local timeline=f.obj('/Script/Engine.TimelineComponent',f.world);timeline.owner=f.menu
+function timeline:GetOwner()return self.owner end
+f.menu.OpenMenuAnimationTimeline=timeline;f.timeline=timeline
+local timeline_functions={}
+for _,name in ipairs({'IsPlaying','GetPlaybackPosition'})do
+ local method=name;local fn=f.obj('UFunction',f.world)
+ setmetatable(fn,{__call=function(_,receiver,...)
+  assert(receiver==timeline and select('#',...)==0,'timeline native receiver/signature changed')
+  f.timeline_queries=f.timeline_queries+1
+  if method=='IsPlaying'then return f.timeline_playing else return f.timeline_position end
+ end})
+ timeline_functions['/Script/Engine.TimelineComponent:'..name]=fn
+end
+local collision_fn=f.obj('UFunction',f.world)
+setmetatable(collision_fn,{__call=function(_,receiver,value)
+ assert(receiver==f.menu.Widget and value==0,'startup collision write escaped owned menu Widget')
+ f.collision_writes=f.collision_writes+1;receiver.collision=value
+end})
+f.raw_trigger=0;f.native_events={};f.native_lookups=0;f.raw_queries=0
+FName=function(value)return {ToString=function()return value end}end
+function f.pc:GetInputAnalogKeyState(key)
+ assert(key.KeyName:ToString()=='OculusTouch_'..HAND..'_Trigger_Axis','secondary or wrong raw key read')
+ f.raw_queries=f.raw_queries+1;return f.raw_trigger
+end
+local click_functions={}
+for _,entry in ipairs({{stage='start',index=HAND=='Right' and 1 or 4},
+ {stage='move',index=HAND=='Right' and 0 or 3},{stage='release',index=HAND=='Right' and 2 or 5}})do
+ local stage=entry.stage
+ local name='InpActEvt_IA_Menu_Click_'..HAND..'_K2Node_EnhancedInputActionEvent_'..entry.index
+ local fn=f.obj('UFunction',f.world)
+ setmetatable(fn,{__call=function(_,receiver,value,e,t,source)
+  assert(receiver==f.menu and type(value)=='table' and next(value)==nil and e==0 and t==0 and source==nil,
+   'native menu click UFunction owner/signature mismatch')
+  assert(receiver['WidgetInteractionRef'..HAND]==f.wic,'wrong selected menu Ref receiver')
+  f.native_events[#f.native_events+1]=stage
+  if stage=='start'then f.wic:PressPointerKey('LeftMouseButton')
+  elseif stage=='release'then f.wic:ReleasePointerKey('LeftMouseButton')end
+  if f.throw_stage==stage then error('native '..stage..' error after side effect')end
+ end})
+ click_functions['/Script/Angelscript.A_VR_Actor_MainMenu:'..name]=fn
+end
 local native_find=StaticFindObject
 local menu_event=HAND=='Right' and 'InpActEvt_IA_Menu_Open_Right_K2Node_EnhancedInputActionEvent_42'
  or 'InpActEvt_IA_Menu_Open_Left_K2Node_EnhancedInputActionEvent_43'
@@ -47,18 +91,24 @@ setmetatable(menu_fn,{__call=function(_,receiver,value,e,t,source)
  if f.menu.bVisible then f.menu.MotionControllerAimRef=f.stale_aim end
 end})
 function StaticFindObject(path)
+ if timeline_functions[path]then if f.missing_timeline_reflection then return nil end;return timeline_functions[path]end
+ if path=='/Script/Engine.PrimitiveComponent:SetCollisionEnabled'then return collision_fn end
+ if click_functions[path] then
+  f.native_lookups=f.native_lookups+1
+  if f.missing_callbacks then return nil end
+  return click_functions[path]
+ end
  if path=='/Script/Angelscript.A_VR_MainPawn:'..menu_event then return menu_fn end
  return native_find(path)
 end
 f.adapter=assert(load(ADAPTER_SOURCE))().open(f.math,f.config,function(s)f.logs[#f.logs+1]=s end)
 f.adapter.refresh()
-f.ctx={pc=f.pc,pawn=f.pawn,tracking=true,in_dance=false,in_pov=true}
+f.ctx={pc=f.pc,pawn=f.pawn,tracking=true,singlehand_tracked=true,in_dance=false,in_pov=true,
+ menu_click_consumer_ready=true}
 function f.open()return f.adapter.menu_command(f.ctx,HAND=='Right')end
+function f.trigger(value)f.raw_trigger=value;return f.adapter.menu_trigger_tick(f.ctx)end
 function f.click(pressed)
- -- Original menu MousePress/MouseRelease use the selected Ref and these native
- -- UWidgetInteractionComponent methods. The Mod must not poll or mirror Trigger.
- local ref=f.menu['WidgetInteractionRef'..HAND]
- if ref then if pressed then ref:PressPointerKey('LeftMouseButton') else ref:ReleasePointerKey('LeftMouseButton')end end
+ if pressed then f.trigger(0);f.trigger(1)else f.trigger(0)end
 end
 '''
 
@@ -109,6 +159,94 @@ f.ctx.tracking=false;assert(not f.open() and not f.native_menu)
 f.ctx.tracking=true;f.pc.VRPawn=f.obj('/Script/Angelscript.A_VR_MainPawn',f.world)
 assert(not f.open() and not f.native_menu and f.scans.A_VR_MainPawn==scans)
 ''','Right'),
+('Startup hidden collision/hover gates movement while allowing the first menu toggle',r'''
+f.menu.Widget.collision=1;f.wic.IsOverHitTestVisibleWidget=function()return true end
+local c=f.adapter.input_context(f.ctx)
+assert(c.menu_open==true and c.menu_visible==false and c.menu_toggle_ready==true)
+assert(f.menu.Widget.collision==0 and f.collision_writes==1) -- Hover remains protected.
+assert(f.open() and f.menu.bVisible==true)
+c=f.adapter.input_context(f.ctx);assert(c.menu_primary_active and c.menu_click_route_ready)
+''','Right'),
+('Initial hidden idle collision is cleared once without changing native animation',r'''
+f.menu.Widget.collision=1
+local c=f.adapter.input_context(f.ctx)
+assert(c.menu_open==false and c.menu_toggle_ready and f.menu.Widget.collision==0)
+assert(f.collision_writes==1 and f.timeline_queries==2 and f.timeline_position==0 and not f.timeline_playing)
+for i=1,10 do f.adapter.input_context(f.ctx)end
+assert(f.collision_writes==1 and f.timeline_queries==2)
+f.menu.Widget.collision=1;assert(f.adapter.input_context(f.ctx).menu_open==true)
+assert(f.collision_writes==1) -- Do not take an external collision change back.
+''','Right'),
+('Playing menu animations are never finalized or collision-disabled',r'''
+f.menu.Widget.collision=1;f.timeline_playing=true
+assert(f.adapter.input_context(f.ctx).menu_open==true and f.collision_writes==0)
+f.timeline_playing=false;for i=1,10 do f.adapter.input_context(f.ctx)end
+assert(f.collision_writes==0 and f.timeline_queries==1)
+''','Right'),
+('Stopped nonzero-position menu remains protected instead of being treated as startup',r'''
+f.menu.Widget.collision=1;f.timeline_position=.1
+assert(f.adapter.input_context(f.ctx).menu_open==true and f.collision_writes==0)
+f.timeline_position=0;f.adapter.input_context(f.ctx)
+assert(f.collision_writes==0 and f.timeline_queries==2)
+''','Right'),
+('Unsupported timeline API leaves locomotion protected without recurring native exceptions',r'''
+f.menu.Widget.collision=1;f.missing_timeline_reflection=true
+assert(f.adapter.input_context(f.ctx).menu_open==true and f.collision_writes==0)
+local logs=#f.logs;for i=1,10 do f.adapter.input_context(f.ctx)end
+assert(#f.logs==logs and f.timeline_queries==0 and f.collision_writes==0)
+assert(f.open()) -- Explicit A/menu wrapper remains available.
+''','Right'),
+('Held Trigger on menu entry requires release before one paired click and drag',r'''
+assert(f.open());f.trigger(1);f.trigger(1);assert(#f.native_events==0)
+f.trigger(0);f.trigger(.2);f.trigger(1);f.trigger(0)
+assert(table.concat(f.native_events,',')=='start,move,release')
+assert(f.wic.presses==1 and f.wic.releases==1 and f.native_lookups==3)
+f.trigger(0);f.trigger(1);f.trigger(0);assert(f.wic.presses==2 and f.wic.releases==2)
+assert(f.native_lookups==3)
+''','Right'),
+('Unconfirmed consumption and inactive/native secondary menu perform no raw polling',r'''
+assert(f.open());f.ctx.menu_click_consumer_ready=false
+f.trigger(0);f.trigger(1);assert(#f.native_events==0 and f.raw_queries==0)
+f.ctx.menu_click_consumer_ready=true;f.menu.bActiveMenuHandRight=false
+f.trigger(0);f.trigger(1);assert(#f.native_events==0 and f.raw_queries==0)
+''','Right'),
+('Close native menu completes owned press before toggling, with no duplicate release',r'''
+assert(f.open());f.trigger(0);f.trigger(1);assert(f.wic.presses==1)
+assert(f.open() and f.wic.releases==1 and not f.menu.bVisible)
+f.trigger(1);assert(f.wic.releases==1)
+assert(f.open());f.trigger(1);assert(f.wic.presses==1)
+f.trigger(0);f.trigger(1);assert(f.wic.presses==2)
+''','Right'),
+('Tracking loss or consumer loss releases once and requires release on recovery',r'''
+for _,gate in ipairs({'tracking','singlehand_tracked','menu_click_consumer_ready'})do
+ assert(f.open());f.trigger(0);f.trigger(1);local n=f.wic.releases
+ f.ctx[gate]=false;f.trigger(1);f.trigger(1);assert(f.wic.releases==n+1)
+ f.ctx[gate]=true;local p=f.wic.presses;f.trigger(1);assert(f.wic.presses==p)
+ f.trigger(0);f.trigger(1);assert(f.wic.presses==p+1)
+ f.trigger(0);assert(f.open())
+end
+''','Right'),
+('Map discard and foreign/replacement widget do not receive old pointer callbacks',r'''
+assert(f.open());f.trigger(0);f.trigger(1);local n=#f.native_events
+f.adapter.reset();f.trigger(1);assert(#f.native_events==n)
+f.adapter.refresh();f.trigger(1);assert(#f.native_events==n)
+f.trigger(0);f.trigger(1);local n=#f.native_events
+f.pc.VRPawn=f.obj('ReplacementPawn',f.world);f.trigger(0);assert(#f.native_events==n)
+''','Right'),
+('Missing reflected callbacks fail once per menu lifecycle with no helper fallback',r'''
+assert(f.open());f.missing_callbacks=true
+assert(f.trigger(0).error);local n=f.native_lookups
+for i=1,10 do assert(f.trigger(1).error)end
+assert(f.native_lookups==n and f.raw_queries==0 and #f.native_events==0)
+assert(f.open());f.trigger(1);f.missing_callbacks=false;assert(f.open())
+f.trigger(0);f.trigger(1);assert(f.wic.presses==1)
+''','Right'),
+('Native press failure after side effect is paired with release and disarmed',r'''
+assert(f.open());f.trigger(0);f.throw_stage='start'
+assert(f.trigger(1).error and f.wic.presses==1 and f.wic.releases==1)
+f.throw_stage=nil;f.trigger(1);assert(f.wic.presses==1)
+f.trigger(0);f.trigger(1);assert(f.wic.presses==2)
+''','Right'),
 ]
 cases=[]
 for name,body,hand in CASES:
@@ -122,11 +260,55 @@ for name,body,hand in CASES:
         cases.append({'name':name,'passed':True})
     except Exception as error:
         cases.append({'name':name,'passed':False,'error':str(error)})
+# An independent full movement fixture verifies that the hidden-menu repair
+# reaches the actual Grip movement/collision adapter, beyond a menu boolean.
+try:
+    def literal(path,name):
+        tree=ast.parse(path.read_text(encoding='utf-8'))
+        return next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
+                    and any(isinstance(t,ast.Name) and t.id==name for t in n.targets))
+    lua=LuaRuntime(unpack_returned_tuples=True)
+    f=lua.execute(literal(ROOT/'verify_integration.py','FIXTURE'))
+    lua.execute(literal(ROOT/'verify_grip_adapter.py','SETUP'),f)
+    lua.globals().f=f;lua.globals().ADAPTER_SOURCE=SOURCES['adapter.lua'].decode()
+    lua.globals().MATH_SOURCE=SOURCES['math3d.lua'].decode()
+    lua.execute(r'''
+f.menu.bHidden=true;f.menu.Widget.class='/Script/UMG.WidgetComponent';f.menu.Widget.collision=1
+function f.menu.Widget:GetOwner()return f.menu end
+local timeline={}
+function timeline:IsValid()return true end
+function timeline:GetAddress()return 900001 end
+function timeline:IsA(c)return c.path=='/Script/Engine.TimelineComponent'end
+function timeline:GetOwner()return f.menu end
+function timeline:GetWorld()return f.world end
+f.menu.OpenMenuAnimationTimeline=timeline
+local previous=StaticFindObject
+local function reflected(run)
+ return setmetatable({IsValid=function()return true end},{__call=function(_,...)return run(...)end})
+end
+local playing=reflected(function(receiver)assert(receiver==timeline);return false end)
+local position=reflected(function(receiver)assert(receiver==timeline);return 0 end)
+local collision=reflected(function(receiver,value)assert(receiver==f.menu.Widget and value==0);receiver.collision=0 end)
+function StaticFindObject(path)
+ if path=='/Script/Engine.TimelineComponent:IsPlaying'then return playing end
+ if path=='/Script/Engine.TimelineComponent:GetPlaybackPosition'then return position end
+ if path=='/Script/Engine.PrimitiveComponent:SetCollisionEnabled'then return collision end
+ return previous(path)
+end
+local adapter=assert(load(ADAPTER_SOURCE))().open(assert(load(MATH_SOURCE))(),f.config,function()end)
+adapter.refresh();local ctx=adapter.input_context(adapter.observe_menu(nil))
+assert(ctx and ctx.menu_open==false and ctx.grip_allowed==true,ctx and ctx.grip_error)
+local actual=ctx.grip_move({X=100,Y=200,Z=300},{X=100,Y=200,Z=310})
+assert(actual.Z==310 and f.move_calls==1 and f.menu.Widget.collision==0)
+''')
+    cases.append({'name':'Full actual Grip/collision adapter moves vertically after startup hidden-menu cleanup','passed':True})
+except Exception as error:
+    cases.append({'name':'Full actual Grip/collision adapter moves vertically after startup hidden-menu cleanup','passed':False,'error':str(error)})
 unchanged=all((SCRIPTS/name).read_bytes()==data for name,data in SOURCES.items())
 result={'passed':all(c['passed'] for c in cases) and unchanged,'offline_only':True,'count':len(cases),'cases':cases,
         'source_sha256':{name:hashlib.sha256(data).hexdigest() for name,data in SOURCES.items()},
         'source_unchanged_during_verification':unchanged,
-        'limits':'Actual adapter Lua and native callback contracts are mocked. No claim of Quest ray tracing, native Enhanced Input Trigger dispatch or physical menu click success.'}
+        'limits':'Actual adapter Lua and reflected native Started/Triggered/Completed callback contracts are mocked. Shared context consumption is supplied as a strict prerequisite. No claim of Quest ray tracing, real physical key consumption or game/headset menu click success.'}
 (ROOT/'menu-adapter-verification.json').write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')
 print(json.dumps(result,indent=2))
 raise SystemExit(0 if result['passed'] else 1)

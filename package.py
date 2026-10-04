@@ -4,7 +4,7 @@ import hashlib, json, zipfile, sys
 ROOT=Path(__file__).resolve().parent
 MOD=ROOT/'fd_firstperson_stabilizer'
 FILES=['main.lua','adapter.lua','controller.lua','math3d.lua','config.lua','input.lua','tracking.lua','pov_controls.lua','dance_menu.lua','grip_controls.lua','singlehand.lua','touch_feedback.lua','touch_adapter.lua','view_rotation.lua','pose_controls.lua','pose_adapter.lua']
-manifest={'version':'0.6.1-vr-candidate','edition':'Playtest-native-VR',
+manifest={'version':'0.6.2-vr-candidate','edition':'Playtest-native-VR',
           'exe_sha256':'290760a7b8c57d4a841fb3484f3159aec8f3164cb9a797e185c60f851b51f57d',
           'pak02_sha256':'1bd834d1bd5992e8c65436b21687527a53c3ad2e58aa7651e877a876738978ea',
           'pak29_sha256':'c307c372a19451433d83b5d9229e4526eab5ab652c12ca53a44ae994f411caaf',
@@ -60,6 +60,8 @@ for name in reports:
 deliver=['README.md','ANALYSIS.md','Install-Mod.ps1','Uninstall-Mod.ps1','package-manifest.json',
          'VR_OPERATIONS_AUDIT.md','docs/vr-operations/GRIP-TRANSLATION-DESIGN.md',
          'docs/vr-operations/SINGLEHAND-DEMO-CONTROLS.md',
+         'docs/vr-operations/DEMO-POSE-SMOOTHNESS.md',
+         'docs/vr-operations/MENU-CLICK-REPAIR.md',
          'docs/vr-operations/TOUCH-FEEDBACK.md','docs/vr-operations/H-CONTROLS.md',
          'docs/vr-operations/VR-HELPER-BINDING.md',
          'docs/vr-operations/DEMO-OPERATIONS-BASELINE.md','docs/vr-operations/PLAYTEST-LOCOMOTION-AUDIT.md',
@@ -70,7 +72,7 @@ deliver=['README.md','ANALYSIS.md','Install-Mod.ps1','Uninstall-Mod.ps1','packag
          'installation-verification.json','launcher-verification.json','grip-controls-verification.json','grip-adapter-verification.json','singlehand-verification.json',
          'touch-feedback-verification.json','touch-adapter-verification.json',
          'view-rotation-verification.json','pose-controls-verification.json','pose-adapter-verification.json','menu-adapter-verification.json',*launchers]
-package_name='FallenDoll-BetterVR-Playtest-v0.6.1'
+package_name='FallenDoll-BetterVR-Playtest-v0.6.2'
 archive=ROOT/(package_name+'-candidate.zip')
 with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
     for relative in deliver:

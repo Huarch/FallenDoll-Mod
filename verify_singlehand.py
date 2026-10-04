@@ -29,13 +29,13 @@ f.config.singlehand.consumer_factory=function(actual_pc,profile_name,profile)
  assert(actual_pc==pc and profile_name=='touch' and profile.hand==f.config.singlehand.hand)
  f.creates=f.creates+1
  return {profile='touch',hand=profile.hand,prepared=f.prepared,
-   ready=function()return f.ready end,close=function()f.closes=f.closes+1 end,
-   set_scope=function(enabled,h_enabled)
+   ready=function()f.ready_calls=(f.ready_calls or 0)+1;return f.ready end,close=function()f.closes=f.closes+1 end,
+   set_scope=function(enabled,h_enabled,menu_enabled)
     f.scope=enabled;f.scope_calls=f.scope_calls+1
     if f.legacy_scope then return f.scope_failure~=true end
     f.h_scope=h_enabled
     if f.bad_h_echo then return f.scope_failure~=true,not h_enabled end
-    return f.scope_failure~=true,h_enabled
+    return f.scope_failure~=true,h_enabled,menu_enabled
    end}
 end
 f.ctx={pc=pc,pawn=pawn,key='world:pc:pawn',singlehand_identity='one',singlehand_mode='pov:closed',
@@ -380,6 +380,7 @@ def h_scope_factory_echo_and_legacy_compatibility():
         assert not m.readiness().h_controls_scope and actions(f)==[]
         tick(f,m);assert f.creates==1
     f,m,_=fixture();tick(f,m);f.bad_h_echo=True
+    f.ctx.menu_open=True # force a real scope transition, not an unchanged write
     result=tick(f,m)
     assert result.error is not None and f.closes==1
     return {'legacy_chord_only_factory_works_when_new_scope_is_missing':True,
@@ -462,6 +463,35 @@ def opposite_native_controls_and_camera_owner_guard():
             'explicit_camera_permission_is_strict_boolean_legacy_absence_keeps_prior_contract':True}
 
 
+def menu_trigger_scope_and_shared_frame_budget():
+    f,m,lua=fixture();tick(f,m)
+    shared=m.grip_consumer(f.ctx.pc,'touch',lua.table_from({'hand':'Right'}))
+    calls=f.scope_calls;ready_calls=f.ready_calls
+    for _ in range(60):
+        tick(f,m);assert shared.ready()
+    assert f.scope_calls==calls and f.ready_calls==ready_calls+60
+    # A native primary-only Trigger mapping is actively consumed while the
+    # matching visible menu is routed manually; pose axes remain native.
+    f,m,_=fixture(native=True);tick(f,m)
+    f.ctx.menu_open=True;f.ctx.menu_visible=True;f.ctx.menu_click_route_ready=True
+    f.ctx.singlehand_mode='menu:Right';tick(f,m)
+    assert m.readiness().menu_click_scope and not m.readiness().h_controls_scope
+    entries=h_mappings(f,'Right')
+    for entry in entries:
+        threshold=entry.Action.Triggers[1].ActuationThreshold
+        expected=.01 if entry.Key.KeyName.text.endswith('Trigger_Axis') else (1.5 if entry.Action.ValueType==2 else 1.1)
+        assert abs(threshold-expected)<1e-6
+    f.ctx.menu_click_route_ready=False;tick(f,m)
+    assert not m.readiness().menu_click_scope
+    f,m,_=fixture();f.legacy_scope=True;f.ctx.menu_open=True;f.ctx.menu_visible=True;f.ctx.menu_click_route_ready=True
+    result=tick(f,m)
+    assert result.error is not None and not m.readiness().menu_click_scope
+    return {'stable_scope_not_rewritten_over_sixty_frames':True,
+            'shared_Grip_does_not_repeat_native_action_audit_in_same_frame':True,
+            'primary_menu_Trigger_only_consumed_with_positive_scope_echo':True,
+            'menu_routing_loss_disables_consumption_and_legacy_consumers_cannot_dispatch':True}
+
+
 cases=[]
 for name,fn in [('Demo_A_combo_stick_press_edges',Demo_edges_and_repeat),
                 ('selected_hand_and_B_Y_native_preservation',selected_hand_and_native_buttons),
@@ -476,7 +506,8 @@ for name,fn in [('Demo_A_combo_stick_press_edges',Demo_edges_and_repeat),
                 ('H_scope_positive_echo_and_legacy_factory_compatibility',h_scope_factory_echo_and_legacy_compatibility),
                 ('H_scope_native_readback_context_idempotence_and_cleanup',h_scope_native_readback_and_lifecycle),
                 ('reflected_interface_with_TrivialObject_members',reflected_interface_contract),
-                ('opposite_native_Grip_pass_through_and_camera_owner_guard',opposite_native_controls_and_camera_owner_guard)]:
+                ('opposite_native_Grip_pass_through_and_camera_owner_guard',opposite_native_controls_and_camera_owner_guard),
+                ('menu_Trigger_scope_and_shared_frame_budget',menu_trigger_scope_and_shared_frame_budget)]:
     try:cases.append({'name':name,'passed':True,'details':fn()})
     except Exception as exc:
         cases.append({'name':name,'passed':False,'error':str(exc),'traceback':traceback.format_exc()})

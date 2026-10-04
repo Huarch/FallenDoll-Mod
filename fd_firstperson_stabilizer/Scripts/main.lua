@@ -39,11 +39,13 @@ local function guarded(action)
     local ok,problem=xpcall(action,debug.traceback)
     if not ok then log('WAIT: '..tostring(problem)) end
 end
+local discovery_dirty=true
 local function reset()
     -- Old-world component pointers are discarded, never restored into a new map.
     if touch then touch.discard();touch_adapter.discard()end
     rotation.discard();pose.discard();pose_adapter.discard()
     singlehand.discard();grip.discard();dance.discard();controls.reset(nil);tracking.discard();input.reset();controller.reset();adapter.reset()
+    discovery_dirty=true
 end
 if type(RegisterLoadMapPostHook)=='function' then RegisterLoadMapPostHook(reset) end
 if type(RegisterBeginPlayPostHook)=='function' then
@@ -54,7 +56,15 @@ if type(RegisterBeginPlayPostHook)=='function' then
         end)
     end)
 end
-LoopInGameThreadWithDelay(1000,function() guarded(adapter.refresh);return false end)
+-- Construction callbacks only request discovery; no early UObject inspection.
+-- A newly spawned local Pawn/manager is picked up at the next game frame,
+-- instead of waiting for the one-second fallback discovery loop.
+if type(NotifyOnNewObject)=='function' then
+    for _,name in ipairs({'A_VR_MainPawn','A_VR_HManager','A_VR_Actor_MainMenu'})do
+        NotifyOnNewObject('/Script/Angelscript.'..name,function()discovery_dirty=true end)
+    end
+end
+LoopInGameThreadWithDelay(1000,function() guarded(function()adapter.refresh();discovery_dirty=false end);return false end)
 local function prepared(ctx)
     ctx=adapter.observe_menu(ctx)
     if not ctx then return nil end
@@ -74,6 +84,7 @@ local function prepared(ctx)
 end
 LoopInGameThreadAfterFrames(1,function()
     guarded(function()
+        if discovery_dirty then adapter.refresh();discovery_dirty=false end
         local ctx=adapter.observe()
         controller.step(ctx)
         if ctx then ctx.calibrated=controller.is_calibrated(ctx) end
@@ -109,6 +120,11 @@ LoopInGameThreadAfterFrames(1,function()
         if ctx and singlehand.readiness().h_controls_scope~=true then
             -- Raw H polling must not compete with unconsumed native actions.
             ctx.pose_allowed=false;ctx.view_rotation_allowed=false;ctx.pose_stick_owned=false
+        end
+        if ctx and type(adapter.menu_trigger_tick)=='function' then
+            local readiness=singlehand.readiness()
+            ctx.menu_click_consumer_ready=readiness.consumer_ready==true and readiness.menu_click_scope==true
+            adapter.menu_trigger_tick(ctx)
         end
         local turned=rotation.tick(ctx)
         if turned.moved then
@@ -171,4 +187,4 @@ if config.shortcuts then
     bind(config.toggle_key,'toggle');bind(config.cycle_key,'cycle');bind(config.recenter_key,'recenter')
     bind(config.menu_key,'menu')
 end
-log('v0.6.1 candidate loaded. Native Playtest VR: three-axis Grip, H stick pose/speed and Trigger hand-yaw controls. B/Y native exit retained. No keyboard required. Headset/input consumption unverified.')
+log('v0.6.2 candidate loaded. Native Playtest VR: primary menu Trigger dispatch, first-menu/idle gates and frame-based pose controls. Left native controls and B/Y exit retained. No keyboard required. Headset/input consumption unverified.')

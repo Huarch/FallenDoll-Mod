@@ -24,8 +24,17 @@ local function selected(array,index)
     return result
 end
 function M.open(math3d,config,log)
+    local classes={}
+    local function exact(o,path)
+        if not valid(o) then return false end
+        local class=classes[path]
+        if not valid(class) then class=StaticFindObject(path);classes[path]=class end
+        return valid(class) and o:IsA(class)
+    end
     local binding,room,menu,xr,last_error,menu_binding,client_instance
     local subsystem_binding
+    local menu_click_state
+    local menu_hidden_initialization
     local id_scan_allowed=false
     local paths={pawn='/Script/Angelscript.A_VR_MainPawn',manager='/Script/Angelscript.A_VR_HManager',room='/Script/Angelscript.A_VR_RoomManager',menu='/Script/Angelscript.A_VR_Actor_MainMenu'}
     local function local_vr_owner(pc,pawn)
@@ -80,6 +89,38 @@ function M.open(math3d,config,log)
         if not okay then report('MENU binding unavailable: '..tostring(problem)) end
         return okay
     end
+    local function menu_initial_hidden_collision(ctx)
+        if not ctx or not local_vr_owner(ctx.pc,ctx.pawn) or not exact(menu,paths.menu)
+            or not same(menu:GetWorld(),ctx.pawn:GetWorld()) then return end
+        local state=menu_hidden_initialization
+        if not state or not same(state.menu,menu) then state={menu=menu};menu_hidden_initialization=state end
+        if state.done or state.attempted then return end
+        if menu.bVisible~=false or menu.bHidden~=true or menu.bLeftDrag~=false or menu.bRightDrag~=false then return end
+        state.attempted=true -- No repeated unsupported reflection calls per frame.
+        local okay,problem=pcall(function()
+            local widget,timeline=menu.Widget,menu.OpenMenuAnimationTimeline
+            assert(exact(widget,'/Script/UMG.WidgetComponent') and same(widget:GetOwner(),menu)
+                and same(widget:GetWorld(),ctx.pawn:GetWorld()),'initial hidden native menu Widget is unavailable or foreign')
+            if widget:GetCollisionEnabled()==0 then state.done=true;return end
+            assert(exact(timeline,'/Script/Engine.TimelineComponent') and same(timeline:GetOwner(),menu)
+                and same(timeline:GetWorld(),ctx.pawn:GetWorld()),'initial hidden menu timeline is unavailable or foreign')
+            local playing=StaticFindObject('/Script/Engine.TimelineComponent:IsPlaying')
+            local position=StaticFindObject('/Script/Engine.TimelineComponent:GetPlaybackPosition')
+            local collision=StaticFindObject('/Script/Engine.PrimitiveComponent:SetCollisionEnabled')
+            assert(valid(playing) and valid(position) and valid(collision),'initial hidden menu native timeline/collision reflection unavailable')
+            if playing(timeline)~=false then return end
+            local at=position(timeline)
+            if not math3d.finite(at) or math.abs(at)>1e-6 then return end
+            -- BeginPlay initializes the timeline but never clears Widget
+            -- collision. Match only the native close result at an idle zero
+            -- position; do not fake a finish callback or alter any animation.
+            collision(widget,0)
+            assert(widget:GetCollisionEnabled()==0,'initial hidden menu collision did not retain NoCollision')
+            state.done=true;report('MENU INPUT: initialized hidden idle menu collision; native animations retained')
+        end)
+        if not okay then report('MENU INPUT: initial hidden collision remains protected: '..tostring(problem)) end
+    end
+    local menu_click_release
     local function menu_command(ctx,right)
         if not ctx or not local_vr_owner(ctx.pc,ctx.pawn) or ctx.tracking~=true
             or ctx.in_dance==true or type(right)~='boolean' then return false end
@@ -87,12 +128,89 @@ function M.open(math3d,config,log)
             or type(menu.bVisible)~='boolean' then return false end
         local before=menu.bVisible
         if not before and not menu_hand_binding(ctx,right) then return false end
+        if before then
+            local released,problem=pcall(menu_click_release,ctx)
+            if not released then report('MENU CLICK release before close failed: '..tostring(problem)) end
+        end
         local name=right and 'InpActEvt_IA_Menu_Open_Right_K2Node_EnhancedInputActionEvent_42'
             or 'InpActEvt_IA_Menu_Open_Left_K2Node_EnhancedInputActionEvent_43'
         input_event(ctx,name)
         if menu.bVisible==before then report('MENU ignored: native wrapper did not change visibility');return false end
         if menu.bVisible then menu_hand_binding(ctx,right) end
         return menu.bVisible==not before
+    end
+    local function menu_click_owner(ctx,state)
+        return ctx and state and local_vr_owner(ctx.pc,ctx.pawn)
+            and same(ctx.pc,state.pc) and same(ctx.pawn,state.pawn) and same(menu,state.menu)
+            and exact(menu,paths.menu) and same(menu:GetWorld(),ctx.pawn:GetWorld())
+            and same(menu['WidgetInteractionRef'..state.hand],state.wic)
+            and exact(state.wic,'/Script/UMG.WidgetInteractionComponent')
+            and same(state.wic:GetOwner(),ctx.pawn) and same(state.wic:GetWorld(),ctx.pawn:GetWorld())
+    end
+    menu_click_release=function(ctx)
+        local state=menu_click_state
+        if not state or not state.pressed then return end
+        state.pressed=false;state.armed=false
+        -- Never send a pointer release through a replacement/foreign widget.
+        if menu_click_owner(ctx,state) then state.release(state.menu,{},0,0,nil) end
+    end
+    local function menu_trigger_tick(ctx)
+        local result={active=false,pressed=false}
+        local okay,problem=pcall(function()
+            local state=menu_click_state
+            local hand=config.singlehand and config.singlehand.enabled==true and (config.singlehand.hand or 'Right') or nil
+            local right=hand=='Right'
+            local active=(hand=='Right' or hand=='Left') and ctx and local_vr_owner(ctx.pc,ctx.pawn)
+                and ctx.tracking==true and ctx.singlehand_tracked==true and ctx.menu_click_consumer_ready==true
+                and exact(menu,paths.menu) and same(menu:GetWorld(),ctx.pawn:GetWorld())
+                and menu.bVisible==true and menu.bActiveMenuHandRight==right
+            if not active then
+                menu_click_release(ctx);menu_click_state=nil;return
+            end
+            assert(menu_hand_binding(ctx,right),'selected native menu binding is not ready')
+            local wic=menu['WidgetInteractionRef'..hand]
+            if state and (state.hand~=hand or not menu_click_owner(ctx,state) or not same(state.wic,wic)) then
+                menu_click_release(ctx);menu_click_state=nil;state=nil
+            end
+            if state and state.failed then result.error=state.failed;return end
+            if not state then
+                state={pc=ctx.pc,pawn=ctx.pawn,menu=menu,wic=wic,hand=hand,armed=false,pressed=false,
+                    failed='native menu click callback preparation failed; close/reopen to retry'}
+                menu_click_state=state
+                local events=right and {1,0,2} or {4,3,5}
+                local functions={}
+                for i,index in ipairs(events) do
+                    local name='InpActEvt_IA_Menu_Click_'..hand..'_K2Node_EnhancedInputActionEvent_'..tostring(index)
+                    local fn=StaticFindObject(paths.menu..':'..name)
+                    assert(valid(fn),'reflected native menu click callback unavailable: '..name)
+                    functions[i]=fn
+                end
+                local key_name='OculusTouch_'..hand..'_Trigger_Axis'
+                local key=FName(key_name)
+                assert(key and key:ToString()==key_name,'native menu Trigger FKey construction failed')
+                state.key={KeyName=key};state.start=functions[1];state.move=functions[2];state.release=functions[3]
+                state.failed=nil
+            end
+            assert(menu_click_owner(ctx,state),'selected menu click ownership changed')
+            local value=ctx.pc:GetInputAnalogKeyState(state.key)
+            assert(math3d.finite(value) and value>=-0.01 and value<=1.01,'invalid selected menu Trigger sample')
+            result.active=true
+            if value<=0.05 then
+                if state.pressed then menu_click_release(ctx) end
+                state.armed=true
+            elseif state.armed and not state.pressed and value>=0.2 then
+                state.pressed=true -- A callback can throw after PressPointerKey.
+                state.start(state.menu,{},0,0,nil)
+                report('MENU CLICK: '..hand..' native Started callback dispatched')
+            elseif state.pressed then state.move(state.menu,{},0,0,nil) end
+            result.pressed=state.pressed
+        end)
+        if not okay then
+            pcall(menu_click_release,ctx)
+            if menu_click_state then menu_click_state.armed=false end
+            result.error=tostring(problem);report('MENU CLICK paused: '..result.error)
+        end
+        return result
     end
     local function stop_grab(ctx)
         if not ctx or not local_vr_owner(ctx.pc,ctx.pawn) then return false end
@@ -108,7 +226,7 @@ function M.open(math3d,config,log)
         assert(ctx.pawn.GrabIndex==0,'native grab completion wrapper did not release drag')
         return true
     end
-    local function clear() binding=nil;room=nil;menu=nil;subsystem_binding=nil;menu_binding=nil;client_instance=nil end
+    local function clear() binding=nil;room=nil;menu=nil;subsystem_binding=nil;menu_binding=nil;client_instance=nil;menu_click_state=nil;menu_hidden_initialization=nil end
     local function needs_menu()
         return (config.gesture and config.gesture.enabled==true)
             or (config.pov_controls and config.pov_controls.enabled==true)
@@ -132,13 +250,22 @@ function M.open(math3d,config,log)
         local pc=pawn:GetOwner()
         if local_vr_owner(pc,pawn)then room=pc end
     end
-    local function refresh_menu_binding(free_known)
+    local function refresh_menu_binding(managers)
         local count,candidate=0,nil
         for _,pawn in pairs(FindAllOf('A_VR_MainPawn') or {}) do
             if exact(pawn,paths.pawn) then
                 local pc=pawn:GetOwner()
                 if local_vr_owner(pc,pawn) then
-                    count=count+1;candidate={pawn=pawn,pc=pc,free_known=free_known==true}
+                    -- A staged/unowned HManager can exist in idle VR. Its
+                    -- presence alone does not prove that POV owns this camera.
+                    local observed,free_known={},true
+                    for _,manager in pairs(managers or {}) do
+                        if exact(manager,paths.manager) and same(manager:GetWorld(),pawn:GetWorld()) then
+                            observed[#observed+1]=manager
+                            if manager.bInPOV~=false then free_known=false end
+                        end
+                    end
+                    count=count+1;candidate={pawn=pawn,pc=pc,free_known=free_known,mode_observers=observed}
                 end
             end
         end
@@ -169,7 +296,7 @@ function M.open(math3d,config,log)
         end
         if count==1 then binding=candidate;menu_binding={pawn=candidate.pawn,pc=candidate.pc};refresh_room(candidate.pawn);refresh_menu(candidate.pawn);report('BOUND: one local native VR manager/pawn; no Desktop cameras selected')
         else
-            if needs_menu() then refresh_menu_binding(#managers==0) end
+            if needs_menu() then refresh_menu_binding(managers) end
             report('WAIT: local native VR camera context count='..tostring(count)
                 ..'; managers='..tostring(#managers)..'; menu_binding='..tostring(menu_binding~=nil))
         end
@@ -375,8 +502,15 @@ function M.open(math3d,config,log)
         if not menu_binding then return nil end
         local pawn,pc=menu_binding.pawn,menu_binding.pc
         if not local_vr_owner(pc,pawn)then return nil end
+        local free_known=menu_binding.free_known==true
+        -- Recheck the cached candidates each frame, without broad discovery.
+        -- Never reinterpret active, unknown or stale POV evidence as free VR.
+        for _,manager in ipairs(menu_binding.mode_observers or {}) do
+            if not exact(manager,paths.manager) or not same(manager:GetWorld(),pawn:GetWorld())
+                or manager.bInPOV~=false then free_known=false;break end
+        end
         return {key=table.concat({'menu',tostring(pawn:GetWorld():GetAddress()),tostring(pc:GetAddress()),tostring(pawn:GetAddress())},':'),
-            pawn=pawn,pc=pc,in_pov=false,menu_only=true,tracking=tracking(),grip_mode_known=menu_binding.free_known==true}
+            pawn=pawn,pc=pc,in_pov=false,menu_only=true,tracking=tracking(),grip_mode_known=free_known}
     end
     local function grip_context(ctx)
         ctx.grip_allowed=false
@@ -608,10 +742,12 @@ function M.open(math3d,config,log)
             ctx.singlehand_allowed=ctx.grip_mode_known==true and ctx.grip_mode~=nil and ctx.tracking==true
                 and pawn.bVRReady==true and pawn.bHBlending==false and ctx.singlehand_tracked
             ctx.singlehand_camera_allowed=ctx.singlehand_allowed and pawn.GrabIndex==0
-            ctx.singlehand_menu_allowed=ctx.singlehand_allowed
+            -- Menu access does not require permission to move the camera.
+            -- The native menu wrapper retains its own mode/blend guards.
+            ctx.singlehand_menu_allowed=ctx.tracking==true and pawn.bVRReady==true and ctx.singlehand_tracked
                 and (not ctx.in_dance or ctx.menu_allowed==true)
             ctx.menu_ready=ctx.singlehand_menu_allowed
-                and (ctx.menu_visible==true or (ctx.menu_visible==false and ctx.menu_open==false))
+                and ctx.menu_toggle_ready==true
         end)
         if not okay then ctx.singlehand_allowed=false;ctx.singlehand_camera_allowed=false
             ctx.menu_ready=false;ctx.singlehand_error=tostring(problem) end
@@ -630,7 +766,7 @@ function M.open(math3d,config,log)
         return true
     end
     return {refresh=refresh,observe=observe,observe_menu=observe_menu,command=command,dance_command=dance_command,
-        menu_command=menu_command,stop_grab=stop_grab,reset=clear,
+        menu_command=menu_command,menu_trigger_tick=menu_trigger_tick,stop_grab=stop_grab,reset=clear,
         input_context=function(ctx)
             if not ctx or not local_vr_owner(ctx.pc,ctx.pawn) then return nil end
             ctx.menu_command=function(right)return menu_command(ctx,right)end
@@ -638,17 +774,26 @@ function M.open(math3d,config,log)
             ctx.in_h_mode=room_state(ctx.pawn)
             ctx.menu_open=nil
             ctx.menu_visible=nil
+            ctx.menu_toggle_ready=false;ctx.menu_primary_active=false;ctx.menu_click_route_ready=false
             ctx.in_dance=ctx.in_dance==true;ctx.dance=nil
             ctx.menu_allowed=ctx.in_pov==true and ctx.in_h_mode==true and not ctx.in_dance
             ctx.default_input_active=default_active(ctx)
             if needs_menu() and valid(menu) and same(menu:GetWorld(),ctx.pawn:GetWorld()) then
+                menu_initial_hidden_collision(ctx)
                 ctx.menu_visible=menu.bVisible
+                -- Pointer hover/collision controls locomotion safety, not the
+                -- ability to open a startup-hidden native menu for the first time.
+                ctx.menu_toggle_ready=type(menu.bVisible)=='boolean'
                 local no_hover=false
                 if config.singlehand and config.singlehand.enabled==true then
                     local hand=config.singlehand.hand or 'Right'
                     local active=ctx.pawn['VRWidgetInteraction'..hand]
+                    ctx.menu_primary_active=menu.bVisible==true and menu.bActiveMenuHandRight==(hand=='Right')
                     no_hover=valid(active) and active:IsOverHitTestVisibleWidget()==false
-                    if menu.bVisible==true then menu_hand_binding(ctx,hand=='Right') end
+                    if menu.bVisible==true then
+                        local bound=menu_hand_binding(ctx,hand=='Right')
+                        ctx.menu_click_route_ready=ctx.menu_primary_active and bound
+                    end
                 else
                     local left,right=ctx.pawn.VRWidgetInteractionLeft,ctx.pawn.VRWidgetInteractionRight
                     no_hover=valid(left) and valid(right) and left:IsOverHitTestVisibleWidget()==false and right:IsOverHitTestVisibleWidget()==false

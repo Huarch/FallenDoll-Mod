@@ -298,6 +298,7 @@ local single={
  reset=function()event('single.reset');f.single_holding=false end,
  discard=function()event('single.discard');f.single_discarded=true;f.single_holding=false end,
  readiness=function()return {holding=f.single_holding==true,suppress_grip=f.single_holding==true,
+ consumer_ready=f.menu_consumer_ready,menu_click_scope=f.menu_click_scope,
  h_controls_scope=f.mock_pose_allowed==true and f.scope_failed~=true}end,
 }
 local grip={
@@ -377,6 +378,8 @@ function LoopInGameThreadAfterFrames(frames,fn)assert(frames==1);f.frame=fn end
 function LoopInGameThreadWithDelay(delay,fn)assert(delay==1000);f.refresh=fn end
 function RegisterLoadMapPostHook(fn)f.map_hook=fn end
 function RegisterBeginPlayPostHook(fn)f.begin_hook=fn end
+f.notifications={}
+function NotifyOnNewObject(path,fn)f.notifications[path]=fn end
 Key={F4='F4',F7='F7',F8='F8',F9='F9'};ModifierKey={CONTROL=1};EGameThreadMethod={EngineTick=1}
 function RegisterKeyBind(key,modifiers,fn)assert(modifiers[1]==ModifierKey.CONTROL);f.keys[key]=fn end
 function ExecuteInGameThread(fn,method)assert(method==EGameThreadMethod.EngineTick);fn()end
@@ -483,7 +486,7 @@ def case(name,fn):
 def main_order():
     f,_=fixture();assert f.frame()==False
     order=events(f)
-    expected=['adapter.observe','controller.step','controller.is_calibrated','tracking.tick','adapter.observe_menu',
+    expected=['adapter.refresh','adapter.observe','controller.step','controller.is_calibrated','tracking.tick','adapter.observe_menu',
               'controller.is_calibrated','tracking.ready','adapter.input_context','dance.tick','single.tick','controls.tick','grip.tick','input.tick']
     assert order==expected,order
     assert f.tracking_seen_calibrated==True and f.controls_ctx.tracking_ready==True
@@ -522,7 +525,7 @@ def key_and_map_reset():
 
 def failure_transitions():
     f,_=fixture();f.fail_step=True;f.frame()
-    assert events(f)==['adapter.observe','controller.step']
+    assert events(f)==['adapter.refresh','adapter.observe','controller.step']
     assert any('calibration failed' in f.logs[i] for i in range(1,len(f.logs)+1))
     f,_=fixture();f.noctx=True;f.frame()
     assert f.controls_ctx is None and f.input_ctx is None
@@ -530,6 +533,33 @@ def failure_transitions():
     assert f.controls_ctx.calibrated==False and f.controls_ctx.tracking_ready==False
     return {'failed_calibration_aborts_remaining_frame':True,'missing_context_propagates_without_commands':True,
             'uncalibrated_tracking_not_marked_ready':True}
+
+
+def discovery_notifications_and_menu_dispatch():
+    f,lua=fixture();f.frame();clear(f)
+    f.frame();assert 'adapter.refresh' not in events(f)
+    # A constructor callback must only mark dirty; even an unreadable object
+    # cannot be inspected before its owner and components are initialized.
+    unreadable=lua.eval("setmetatable({}, {__index=function()error('constructor object inspected')end})")
+    for path in ('A_VR_MainPawn','A_VR_HManager','A_VR_Actor_MainMenu'):
+        clear(f);f.notifications['/Script/Angelscript.'+path](unreadable)
+        assert events(f)==[]
+        f.frame();assert events(f).count('adapter.refresh')==1
+    lua.execute('''local f=...
+      local adapter=f.modules['adapter.lua'].open()
+      adapter.menu_trigger_tick=function(ctx)
+        f.event('menu.trigger',ctx);f.menu_click_seen=ctx.menu_click_consumer_ready
+      end
+    ''',f)
+    for ready,scope in ((True,True),(True,False),(False,True),('true',True),(True,1)):
+        clear(f);f.menu_consumer_ready=ready;f.menu_click_scope=scope;f.frame()
+        order=events(f)
+        assert order.count('menu.trigger')==1
+        assert order.index('single.tick')<order.index('menu.trigger')<order.index('grip.tick')
+        assert f.menu_click_seen==(ready is True and scope is True)
+    return {'constructor_notifications_defer_inspection_and_refresh_once_next_frame':True,
+            'no_steady_per_frame_discovery':True,
+            'menu_dispatch_once_after_primary_input_with_strict_consumer_echo':True}
 
 def native_menu_shortcut():
     f,_=fixture(actual_adapter=True)
@@ -951,6 +981,7 @@ case('post_controls_fresh_observation_before_gesture',after_movement_menu_fresh)
 case('gesture_stops_owned_drag_before_recenter_or_enter',gesture_owned_drag)
 case('keyboard_drag_end_and_map_discard_order',key_and_map_reset)
 case('failed_or_missing_context_transitions',failure_transitions)
+case('deferred_discovery_and_explicit_menu_dispatch',discovery_notifications_and_menu_dispatch)
 case('actual_adapter_native_POV_only_CtrlF4',native_menu_shortcut)
 case('actual_controls_tracking_readiness_gate',actual_controls_not_ready_gate)
 case('actual_controls_gesture_release_fresh_context',actual_drag_gesture_reset)
