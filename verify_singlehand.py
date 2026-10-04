@@ -30,12 +30,12 @@ f.config.singlehand.consumer_factory=function(actual_pc,profile_name,profile)
  f.creates=f.creates+1
  return {profile='touch',hand=profile.hand,prepared=f.prepared,
    ready=function()f.ready_calls=(f.ready_calls or 0)+1;return f.ready end,close=function()f.closes=f.closes+1 end,
-   set_scope=function(enabled,h_enabled,menu_enabled)
+   set_scope=function(enabled,h_enabled,menu_enabled,view_enabled)
     f.scope=enabled;f.scope_calls=f.scope_calls+1
     if f.legacy_scope then return f.scope_failure~=true end
     f.h_scope=h_enabled
     if f.bad_h_echo then return f.scope_failure~=true,not h_enabled end
-    return f.scope_failure~=true,h_enabled,menu_enabled
+    return f.scope_failure~=true,h_enabled,menu_enabled,view_enabled
    end}
 end
 f.ctx={pc=pc,pawn=pawn,key='world:pc:pawn',singlehand_identity='one',singlehand_mode='pov:closed',
@@ -492,6 +492,33 @@ def menu_trigger_scope_and_shared_frame_budget():
             'menu_routing_loss_disables_consumption_and_legacy_consumers_cannot_dispatch':True}
 
 
+def idle_rotation_does_not_consume_stick_and_ui_has_priority():
+    f,m,_=fixture(native=True);f.ctx.in_h_mode=False
+    f.ctx.view_rotation_allowed=True;f.ctx.view_movement_allowed=True
+    tick(f,m)
+    assert m.readiness().view_rotation_scope and not m.readiness().h_controls_scope
+    entries=h_mappings(f,'Right')
+    for entry in entries:
+        off=1.5 if entry.Action.ValueType==2 else 1.1
+        expected=.01 if entry.Key.KeyName.text.endswith('Trigger_Axis') else off
+        assert abs(entry.Action.Triggers[1].ActuationThreshold-expected)<1e-6
+    f.ctx.ui_trigger_hover=True;f.ctx.menu_click_route_ready=True
+    f.ctx.menu_visible=False;f.ctx.menu_open=False
+    tick(f,m)
+    assert m.readiness().menu_click_scope and not m.readiness().view_rotation_scope
+    f.ctx.in_h_mode=True;f.analog[key('Right','Grip_Axis')]=1
+    f.analog[key('Right','Trigger_Axis')]=1;tick(f,m)
+    assert actions(f)==[] # deployed-card UI cannot also fire POV chord
+    f,m,_=fixture();f.legacy_scope=True;f.ctx.in_h_mode=False
+    f.ctx.view_rotation_allowed=True;f.ctx.view_movement_allowed=True
+    result=tick(f,m)
+    assert result.error is not None and not m.readiness().view_rotation_scope
+    return {'idle_rotation_consumes_only_primary_Trigger_not_native_stick':True,
+            'visible_floating_UI_can_click_without_MainMenu_visibility':True,
+            'UI_hover_has_priority_over_rotation_and_POV_chord':True,
+            'rotation_scope_requires_positive_consumer_confirmation':True}
+
+
 cases=[]
 for name,fn in [('Demo_A_combo_stick_press_edges',Demo_edges_and_repeat),
                 ('selected_hand_and_B_Y_native_preservation',selected_hand_and_native_buttons),
@@ -507,7 +534,8 @@ for name,fn in [('Demo_A_combo_stick_press_edges',Demo_edges_and_repeat),
                 ('H_scope_native_readback_context_idempotence_and_cleanup',h_scope_native_readback_and_lifecycle),
                 ('reflected_interface_with_TrivialObject_members',reflected_interface_contract),
                 ('opposite_native_Grip_pass_through_and_camera_owner_guard',opposite_native_controls_and_camera_owner_guard),
-                ('menu_Trigger_scope_and_shared_frame_budget',menu_trigger_scope_and_shared_frame_budget)]:
+                ('menu_Trigger_scope_and_shared_frame_budget',menu_trigger_scope_and_shared_frame_budget),
+                ('idle_rotation_and_floating_UI_priority',idle_rotation_does_not_consume_stick_and_ui_has_priority)]:
     try:cases.append({'name':name,'passed':True,'details':fn()})
     except Exception as exc:
         cases.append({'name':name,'passed':False,'error':str(exc),'traceback':traceback.format_exc()})

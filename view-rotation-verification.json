@@ -68,8 +68,8 @@
       "name": "actual_adapter_live_guards_clock_isolation",
       "passed": true,
       "details": {
-        "live_native_ownership_world_ViewTarget_menu_dance_tracking_blend_grab_H_guard_before_write": true,
-        "idle_Grip_preserved_and_missing_reflected_clock_only_disables_Trigger_rotation": true
+        "live_native_ownership_world_ViewTarget_menu_dance_tracking_blend_grab_UI_guard_before_write": true,
+        "idle_Grip_and_Trigger_rotation_available_missing_clock_only_disables_rotation": true
       }
     },
     {
@@ -90,8 +90,8 @@
     }
   ],
   "source_sha256": {
-    "view_rotation.lua": "b2a0c74dce6bda7f1f8a13f521fe5f74e3dcc34a57fd70fd196f7a798c1e39d0",
-    "adapter.lua": "6be5f995f0b25f84608fed693d1b66dbfe4cfe4e2c1717d184925eda52e27278",
+    "view_rotation.lua": "9b7ae29b8a3a3db34c3ab754165adf42e69e9c55f757572cf17efe074dd7cbb7",
+    "adapter.lua": "902ba0ee47fc773b3b4070a5fcd1d66bb3e8d8e2a4489d0cf480af025cde3118",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,

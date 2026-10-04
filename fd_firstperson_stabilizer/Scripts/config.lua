@@ -15,7 +15,10 @@ return {
     controls={tracking_reparent=true},
     -- Missing sections in preserved older configs use the same module defaults.
     view_rotation={enabled=true,gain=2,max_step_degrees=15,max_tracking_step_degrees=30},
-    pose_controls={enabled=true,deadzone=0.5,rate=0.3,max_dt=0.1,max_gap=0.25},
+    -- Full stick: 1 normalized unit/s; outside deadzone, lighter pressure is
+    -- proportional. Optional blend_rate / speed_rate override the common rate.
+    -- Preserved former rate=0.3 migrates to 1; other custom rates are retained.
+    pose_controls={enabled=true,deadzone=0.5,rate=1,max_dt=0.1,max_gap=0.25},
     singlehand={
         enabled=true,
         hand='Right', -- Left mirrors A to X; B/Y keep their native exit behavior
@@ -61,6 +64,9 @@ return {
     dance_menu={
         enabled=true,
         refresh_dancer_on_close=true,
+    },
+    pov_visibility={
+        enabled=true, -- follow current local H whole-person hide setting
     },
     pov_controls={
         enabled=true,

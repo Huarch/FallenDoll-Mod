@@ -19,6 +19,8 @@ local controls=dofile(directory..'pov_controls.lua').open(config,log)
 local rotation=dofile(directory..'view_rotation.lua').open(config,log)
 local pose_adapter=dofile(directory..'pose_adapter.lua').open(config,log)
 local pose=dofile(directory..'pose_controls.lua').open(config,log)
+local visibility=dofile(directory..'pov_visibility.lua').open(config,log)
+local visibility_adapter=dofile(directory..'pov_visibility_adapter.lua').open(config,log)
 local singlehand=dofile(directory..'singlehand.lua').open(config,log)
 if config.singlehand and config.singlehand.enabled==true then
     -- One context owns native Grip blocking and the same-hand Trigger chord.
@@ -44,6 +46,7 @@ local function reset()
     -- Old-world component pointers are discarded, never restored into a new map.
     if touch then touch.discard();touch_adapter.discard()end
     rotation.discard();pose.discard();pose_adapter.discard()
+    visibility.discard();visibility_adapter.discard()
     singlehand.discard();grip.discard();dance.discard();controls.reset(nil);tracking.discard();input.reset();controller.reset();adapter.reset()
     discovery_dirty=true
 end
@@ -73,7 +76,7 @@ local function prepared(ctx)
     ctx=adapter.input_context(ctx)
     if not ctx then return nil end
     ctx=pose_adapter.context(ctx)
-    ctx.h_controls_scope_ready=ctx.pose_allowed==true or ctx.view_rotation_allowed==true
+    ctx.h_controls_scope_ready=ctx.in_h_mode==true and ctx.pose_allowed==true
     -- H stick axes now belong to animation controls. Never also snap-turn POV.
     ctx.pose_stick_owned=ctx.h_controls_scope_ready==true
     ctx.grip_active=grip.readiness().grabbing==true
@@ -117,9 +120,11 @@ LoopInGameThreadAfterFrames(1,function()
             tracking.tick(ctx)
             ctx=prepared(ctx)
         elseif ctx then ctx.singlehand_suppress_grip=singlehand.readiness().suppress_grip==true end
-        if ctx and singlehand.readiness().h_controls_scope~=true then
-            -- Raw H polling must not compete with unconsumed native actions.
-            ctx.pose_allowed=false;ctx.view_rotation_allowed=false;ctx.pose_stick_owned=false
+        if ctx then
+            local readiness=singlehand.readiness()
+            -- Idle Trigger rotation must not consume the native idle stick.
+            if readiness.h_controls_scope~=true then ctx.pose_allowed=false;ctx.pose_stick_owned=false end
+            if readiness.view_rotation_scope~=true then ctx.view_rotation_allowed=false end
         end
         if ctx and type(adapter.menu_trigger_tick)=='function' then
             local readiness=singlehand.readiness()
@@ -149,6 +154,13 @@ LoopInGameThreadAfterFrames(1,function()
                 if ctx.in_pov then controller.recenter(ctx) else adapter.command(ctx,'enter') end
             end
         end)
+        -- Native POV entry/cycle/leave may overwrite whole-actor hidden flags.
+        -- Apply the current local performer setting after this frame's commands.
+        -- Visibility failures must not interrupt controls or touch feedback.
+        local visibility_ok,visibility_problem=pcall(function()
+            visibility.tick(visibility_adapter.context(ctx))
+        end)
+        if not visibility_ok then visibility.discard();log('VISIBILITY WAIT: '..tostring(visibility_problem))end
         if touch then
             -- Feedback fails independently: an unsupported native query or
             -- reaction must never disable camera stabilization or VR controls.
@@ -187,4 +199,4 @@ if config.shortcuts then
     bind(config.toggle_key,'toggle');bind(config.cycle_key,'cycle');bind(config.recenter_key,'recenter')
     bind(config.menu_key,'menu')
 end
-log('v0.6.2 candidate loaded. Native Playtest VR: primary menu Trigger dispatch, first-menu/idle gates and frame-based pose controls. Left native controls and B/Y exit retained. No keyboard required. Headset/input consumption unverified.')
+log('v0.6.3 candidate loaded. Native Playtest VR: floating UI Trigger, hover-independent Grip, idle Trigger turn, faster proportional pose controls and character hide setting. Left native controls and B/Y exit retained. No keyboard required. Headset/input consumption unverified.')

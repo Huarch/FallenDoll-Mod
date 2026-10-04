@@ -4,6 +4,15 @@
   "passed": true,
   "cases": [
     {
+      "name": "character_visibility_post_commands_failure_and_map_isolation",
+      "passed": true,
+      "details": {
+        "post_input_visibility_correction": true,
+        "failure_preserves_controls_then_recovers": true,
+        "map_discards_no_old_world_writes": true
+      }
+    },
+    {
       "name": "H_controls_scope_rotation_fresh_observation_and_discard",
       "passed": true,
       "details": {
@@ -111,7 +120,7 @@
       "passed": true,
       "details": {
         "default_config_POV_controls_scans_native_menu": true,
-        "closing_collision_hover_drag_unknown_keep_menu_blocking": true,
+        "closing_collision_drag_unknown_keep_menu_blocking_stale_hover_does_not": true,
         "local_subsystem_default_mapping_boolean_and_unknown_propagated": true,
         "nil_context_supported": true,
         "noncallable_interface_member_bypassed_by_explicit_UFunction_receiver": true,
@@ -248,22 +257,24 @@
     }
   ],
   "source_sha256": {
-    "adapter.lua": "6be5f995f0b25f84608fed693d1b66dbfe4cfe4e2c1717d184925eda52e27278",
-    "config.lua": "81de1a2148ce1826f91e0bb06ebd6b46de1bc515fa78e6769dc49467b920d152",
+    "adapter.lua": "902ba0ee47fc773b3b4070a5fcd1d66bb3e8d8e2a4489d0cf480af025cde3118",
+    "config.lua": "939dd862dc5b7f8f1dc554d7c8804655cdafed1418454d3e84a64b82be00ede8",
     "controller.lua": "6cf0ea26f82e600d4d163c0fdbef7fc58d1e5fa85983a0eeb78b376602ceb3b4",
     "dance_menu.lua": "d09f644bb17f2d7f38cbf51a5145139e604b94b7eaa51b0bdb78c6aad852558b",
     "grip_controls.lua": "cddf755e3c7abf50491d50ef76dcfde8a2c8a1f2e335b94de8cfe40c99436410",
     "input.lua": "0bca4138f76d0a8061a61c7dc7aced56c5343d4225fc5eb4bc545ade779e0b15",
-    "main.lua": "7d3671004dcec80ebe1c9f75492f6e3fa9c9841c5926bf7ca2d754d59163db90",
+    "main.lua": "ec314eb7196e13011b859eb159f26ea441a59c1183c3662491e8651c5566d27f",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c",
     "pose_adapter.lua": "1eb2480a17dcf14d1349eb6f32cd38f738cf8b1921236428ecca7ffc73043b17",
-    "pose_controls.lua": "ca5af51607318e12770768a0b211019e09604893aabca2d4dd0bdb4392748961",
+    "pose_controls.lua": "ef510a3148dea2d3c980ea29f6912c5a25d90eb77539c800488b1fe3a82ebe7e",
     "pov_controls.lua": "41363fd92d291aff1838fd61e4e5ea56dac0c60fd37991c1ce2b07d2c04fe5d7",
-    "singlehand.lua": "7ce4c0346f0b9d26a8660604d080460f5980f4c262c6239bd49073e7192f208b",
+    "pov_visibility.lua": "b3500d0e58dffeccd9070955572d5c9c59cd75cab514c3e251d0cb7ed66e95e9",
+    "pov_visibility_adapter.lua": "df819ba9e9aaca498ab2a7dedac77951d869b6203d6852ef3cacd663ac0212ac",
+    "singlehand.lua": "90819cf8c3a0e102c04c0049e328d7937d2f5427217e03b6b20aa2a20258e1e1",
     "touch_adapter.lua": "3eced20ce2b2cd9bd883cafc601b6685f7c87c930faf0e06b5ff73c85bf5f487",
     "touch_feedback.lua": "151d997ef516de4e075be94a7452fc4ddcfb7255216da52e54dc395dd4b74216",
     "tracking.lua": "cb608d1e66b9b5d4dd582d3616fc009d2369486c5e1210e4462cd77edb8e243e",
-    "view_rotation.lua": "b2a0c74dce6bda7f1f8a13f521fe5f74e3dcc34a57fd70fd196f7a798c1e39d0"
+    "view_rotation.lua": "9b7ae29b8a3a3db34c3ab754165adf42e69e9c55f757572cf17efe074dd7cbb7"
   },
   "source_unchanged_during_verification": true,
   "limits": "Offline mocks execute the actual main, adapter, POV controls, pure-translation Grip controller and selected-hand button state machine with prepared candidate consumers and a collision adapter. Dance transaction is instrumented; its native behavior needs separate dance verification. These checks do not establish live UE4SS, real Enhanced Input consumption, collision geometry, stereo visibility or headset comfort."

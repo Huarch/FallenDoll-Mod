@@ -338,7 +338,6 @@ def movement_permission_and_live_guards_have_specific_reasons():
     cases = (
         ('menu', lambda f, ctx: setattr(f.menu, 'bVisible', True), 'native menu'),
         ('collision', lambda f, ctx: setattr(f.menu.Widget, 'collision', 1), 'native menu'),
-        ('hover', lambda f, ctx: setattr(f.pawn.VRWidgetInteractionRight, 'hover', True), 'UI hover'),
         ('dance', lambda f, ctx: setattr(ctx, 'in_dance', True), 'dance'),
         ('view', lambda f, ctx: setattr(f.pc, 'view_target', f.manager), 'ViewTarget'),
         ('tracking', lambda f, ctx: setattr(ctx, 'tracking', False), 'tracking'),
@@ -366,9 +365,46 @@ def movement_permission_and_live_guards_have_specific_reasons():
         else:f.manager.owner = f.pc.pawn
         rejected(lambda: ctx.pov_turn(30))
         assert f.transform_calls == 0 and f.pawn.bOperateDisabled == True, kind
-    return {'menu_collision_hover_dance_nonVR_view_tracking_blend_native_grab_live_changes_block_before_movement': True,
+    return {'menu_collision_dance_nonVR_view_tracking_blend_native_grab_live_changes_block_before_movement': True,
             'adapter_observation_exposes_same_boolean_permission_and_specific_blocked_reason': True,
             'POV_calibration_Hmanager_ownership_native_Hmode_and_participant_checked_before_snap_write': True}
+
+
+def hover_does_not_globally_block_translation():
+    for mode in ('idle', 'Hfree', 'POV'):
+        f, lua, _, ctx = fixture(pov=mode == 'POV', native_h=mode == 'Hfree')
+        f.pawn.bOperateDisabled = True
+        # Native Grab is independent of the pointer. Both stale/background
+        # hover and a live visible floating UI retain all XYZ Grip movement.
+        for kind in ('background', 'hidden', 'visible', 'unknown'):
+            lua.globals().f=f;lua.globals().KIND=kind
+            lua.execute(r'''
+local w=f.pawn.VRWidgetInteractionRight;w.hover=true
+local c={world=f.world,class='/Script/UMG.WidgetComponent',visible=KIND=='visible'}
+function c:IsValid()return true end
+function c:GetAddress()return 98701 end
+function c:IsA(cl)return cl.path==self.class end
+function c:GetWorld()return self.world end
+function c:IsVisible()if KIND=='unknown'then error('unknown UI visibility')end;return self.visible end
+local owner={bHidden=KIND=='hidden'}
+function owner:IsValid()return true end
+function owner:GetWorld()return f.world end
+function c:GetOwner()return owner end
+function w:GetHoveredWidgetComponent()if KIND=='background'then return nil end;return c end
+''')
+            current=f.adapter.input_context(ctx)
+            assert current.menu_open is False and current.grip_allowed and current.view_movement_allowed, (mode, kind, current.view_movement_reason)
+            old=vec(lua,f.pose.Translation.X,f.pose.Translation.Y,f.pose.Translation.Z)
+            proposed=vec(lua,old.X+1,old.Y+2,old.Z+3)
+            close(current.grip_move(old,proposed), {'X':proposed.X,'Y':proposed.Y,'Z':proposed.Z})
+            if kind == 'visible':
+                current.ui_trigger_hover=False # UI became visible after the context sample.
+                rejected(lambda: current.view_turn(15))
+                assert f.transform_calls == 0, 'live visible UI must block a stale rotation context'
+        assert f.move_calls == 4 and f.transform_calls == 0, mode
+    return {'idle_Hfree_POV_background_hidden_visible_unknown_hover_preserve_Grip_XYZ': True,
+            'live_visible_UI_blocks_rotation_even_when_context_hover_is_stale_false': True,
+            'actual_menu_visibility_drag_collision_gates_remain_covered_separately': True}
 
 
 def operation_flag_true_verified_POV_snap_turn():
@@ -492,6 +528,7 @@ for name, fn in [('reflected_SphereTrace_collision_move', vector_out_collision),
                  ('owned_ViewTarget_runtime_write_scope', owned_viewtarget_scope_rechecked_before_writes),
                  ('operation_flag_independent_three_axis_camera_translation', operation_flag_independent_three_axis_camera_translation),
                  ('unified_view_permission_live_block_reasons', movement_permission_and_live_guards_have_specific_reasons),
+                 ('pointer_hover_independent_Grip_XYZ', hover_does_not_globally_block_translation),
                  ('operation_flag_true_verified_POV_snap_turn', operation_flag_true_verified_POV_snap_turn),
                  ('reflected_Actor_transform_no_script_alias', reflected_actor_transform_and_failures),
                  ('opposite_native_drag_owner_preserved', opposite_native_drag_owner_is_preserved),

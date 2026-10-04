@@ -14,13 +14,13 @@
 
 ## 修复契约
 
-`menu_toggle_ready` 只表示当前本地原生菜单的可见状态可读，供主手菜单切换使用。移动仍保留碰撞、drag、hover 检查。
+`menu_toggle_ready` 只表示当前本地原生菜单的可见状态可读，供主手菜单切换使用。移动保留主菜单可见、碰撞和 drag 检查；Grip 平移不再受射线 hover 的影响。
 
-启动隐藏碰撞修复只执行一次：菜单 `bVisible=false`、`bHidden=true`、双侧 drag 严格 false；Widget 和 Timeline 必须属于同一菜单、同 world、分别兼容原生 WidgetComponent/TimelineComponent。原生 `IsPlaying()` 必须为 false，`GetPlaybackPosition()` 必须为零，才通过原生 `SetCollisionEnabled(0)` 清理该 Widget 的碰撞并读回。没有调用 Finished，没有改时间轴方向或进度。活动动画、非零位置、未知反射接口保持移动保护；不反复尝试每帧反射调用，也不放宽 hover。
+启动隐藏碰撞修复只执行一次：菜单 `bVisible=false`、`bHidden=true`、双侧 drag 严格 false；Widget 和 Timeline 必须属于同一菜单、同 world、分别兼容原生 WidgetComponent/TimelineComponent。原生 `IsPlaying()` 必须为 false，`GetPlaybackPosition()` 必须为零，才通过原生 `SetCollisionEnabled(0)` 清理该 Widget 的碰撞并读回。没有调用 Finished，没有改时间轴方向或进度。活动动画、非零位置、未知反射接口保持移动保护；不反复尝试每帧反射调用。
 
 以上引擎函数的当前 EXE native registration 已只读核对：Timeline `GetPlaybackPosition` thunk RVA `0x374b9b0`、`IsPlaying` `0x374bc30`、Primitive `SetCollisionEnabled` `0x39de590`。这些 RVA 是证据，运行代码不依赖硬编码地址。
 
-`adapter.menu_trigger_tick(ctx)` 仅在主手活动菜单、有效本地 PC/Pawn/Menu/WIC、头显及主手追踪有效，并且 `ctx.menu_click_consumer_ready==true` 时读取主手 Trigger。该确认由共享 context 的严格菜单消费 scope 提供，避免依赖低优先级原生菜单输入派发，也避免有意同时运行两套点击。
+`adapter.menu_trigger_tick(ctx)` 在主手活动菜单，或者主菜单隐藏且主手命中可见浮动 UI 时处理点击。有效本地 PC/Pawn/Menu/WIC、头显及主手追踪，以及 `ctx.menu_click_consumer_ready==true` 是共同前提。该确认由共享 context 的严格 UI 消费 scope 提供，避免依赖低优先级原生菜单输入派发，也避免有意同时运行两套点击。
 
 主手 Trigger 第一次进入菜单若已按住，须释放到 0.05 以下，再按到 0.2 以上。这个滞回是 Mod 的候选交互阈值，不是原资产 Started 阈值。按下、持续和松开分别直接调用以下已确认 `is_ufunction=1` 的原生菜单回调，参数均为 `({},0,0,nil)`；保留 MousePress/Move/Release、菜单 drag 和 HUD 点击索引逻辑。
 
@@ -35,4 +35,20 @@
 
 `verify_menu_adapter.py` 执行实际 adapter Lua，包含左右主手、没有另一手对象、首次隐藏碰撞、动画保护、原生回调签名/顺序、初始 held、释放配对、反射缺失、追踪/消费丢失、对象替换和地图丢弃。完整 Grip/collision fixture 也验证了隐藏菜单清理后可通过实际移动回调做高度平移。
 
-`menu-adapter-verification.json` 记录 21 个独立测试组通过。离线反射和消费 mock 没有证明真实 Quest 射线命中、物理同键消费或菜单点击效果；下一次头显检查应先确认首次 A 可独立打开，再验证 Trigger 点选、保持拖动、松开和左手原生菜单。
+`menu-adapter-verification.json` 记录 26 个独立测试组通过，`grip-adapter-verification.json` 记录 15 组通过。离线反射和消费 mock 没有证明真实 Quest 射线命中、物理同键消费或菜单点击效果；下一次头显检查应先确认首次 A 可独立打开，再验证 Trigger 点选、保持拖动、松开和左手原生菜单。
+
+## v0.6.3：待机 Grip 与部署 UI
+
+本次实机日志已保存在包外 `outputs/playtest-firstperson-20261003/runtime-failure-20261004/bettervr-0.6.2-before-0.6.3.log`。18:23:28–31 的 `selected hand UI hover is active or unknown` 与 `menu open` / `translation-only Right Grip owned` 交替，说明旧门控随射线悬停封锁移动。这个日志证明门控原因；它没有记录被命中的 WidgetComponent 身份。
+
+原生 `GrabStart/Grabing` 不检查 WIC hover；`AvatarMove @17788306` 则在 `GetHoveredWidgetComponent()!=nil` 时返回。后者是 Trigger 导航入口，不能作为 Grip 平移的限制依据。v0.6.3 把 `menu_open` 限定为 MainMenu 可见、drag 或 Widget 碰撞保护状态，完全移除 Grip 的全局 hover 门槛，保留追踪、相机层级、碰撞修正、原生另一手抓取拥有权和 POV 校准检查。
+
+原 `IMC_Menu` 常驻优先级 1，`MousePress @17941455` 不检查 MainMenu 的 `bVisible`，直接对对应 WIC 调用 `PressPointerKey(LeftMouseButton)`。因此其六个已反射回调也服务于浮动部署 UI。旧代理只在 MainMenu 可见时派发，遗漏了这个路径。Pawn 右 Trigger Started `...Event_12 @17770310` 调用 `AvatarMove` 和 `HBlendStart`，没有指针 Press，不能替代部署 UI 点击。
+
+新增 `ctx.ui_trigger_hover` 的判断只读取选定主手：WIC 必须属于本地 Pawn/同 world，`IsOverHitTestVisibleWidget()==true`，当前 hovered component 必须是同 world 的 WidgetComponent，组件 owner 有效且 `bHidden==false`，组件 `IsVisible()==true`。正向 WIC hit-test 提供 Slate 可交互命中条件。背景、无组件、隐藏 owner/组件不参与 UI 消费；未知或 foreign 信息也不派发点击。没有调用未核实的 UserWidget getter。
+
+这些引擎接口已在当前 EXE native registration 只读核对：`GetHoveredWidgetComponent` 有非零 exec thunk（其中 UMG 入口 RVA `0x24fece0`）；`IsVisible` 有 UMG/Engine native 入口（`0x24f0820`、`0x3a3c400`、`0x3a84370`）。运行代码使用反射对象，以上地址只作证据。
+
+`menu_click_route_ready` 在主手活动 MainMenu 或主菜单隐藏、上述实际可见 UI 命中时为 true；消费确认后仍调用同一组原生 Started/Triggered/Completed 回调。离开浮动 UI、追踪/消费丢失会配对 Release，重新进入须先释放 Trigger。另一手原生打开 MainMenu 时，其活动手和 Aim 保持权威。合法 UI hover 给 Trigger 点击优先级，不封锁单 Grip XYZ 平移；转向和 Grip+Trigger 进入 POV 由主循环依据该 UI 标志暂停，避免同一次 Trigger 同时点击和转向/进入。
+
+新增测试覆盖左右浮动 UI 点击、初始 held、无另一手对象、hidden/background/foreign/unknown 拒绝点击、hover 丢失配对释放，以及 idle/Hfree/POV 下所有 hover 状态仍可 XYZ 平移。真实部署按钮是否命中这个原生 WidgetComponent 路径、原始物理输入消费和 UI 的业务效果仍需头显验证。

@@ -1,0 +1,74 @@
+{
+  "scope": "Actual visibility state and adapter modules with native H ownership, TArray and reflected Actor setter fixtures",
+  "passed": true,
+  "cases": [
+    {
+      "name": "selected_POV_actor_follows_native_display_settings",
+      "passed": true,
+      "details": {
+        "native_selected_actor_hide_removed_for_all_four_male_display_modes": true,
+        "mesh_head_opacity_genital_data_untouched_and_no_repeat_write_when_equal": true
+      }
+    },
+    {
+      "name": "settings_switch_and_exit_lifecycle",
+      "passed": true,
+      "details": {
+        "same_frame_authoritative_hide_changes_followed_in_POV_and_Hfree": true,
+        "native_switch_and_leave_do_not_override_current_user_hide_setting": true
+      }
+    },
+    {
+      "name": "owned_singleplayer_H_and_Dummy_boundary",
+      "passed": true,
+      "details": {
+        "local_VR_owner_world_active_H_nonDummy_and_authoritative_boolean_required": true,
+        "idle_dance_foreign_or_unknown_settings_skip_without_native_writes": true
+      }
+    },
+    {
+      "name": "complete_participant_preflight",
+      "passed": true,
+      "details": {
+        "complete_participant_validation_precedes_any_visibility_write": true,
+        "duplicates_foreign_members_malformed_counts_rejected_and_nonPOV_members_untouched": true
+      }
+    },
+    {
+      "name": "live_write_scope_and_CAS",
+      "passed": true,
+      "details": {
+        "ownership_membership_current_setting_actual_hidden_and_opaque_token_checked_at_write": true
+      }
+    },
+    {
+      "name": "reflected_API_cache_and_failure_isolation",
+      "passed": true,
+      "details": {
+        "only_cached_Engine_Actor_UFunction_no_unreflected_alias_GetClass_or_global_actor_scan": true,
+        "missing_reflection_or_native_failure_only_affects_visibility_and_reports_possible_write": true
+      }
+    },
+    {
+      "name": "cleanup_no_old_actor_restore",
+      "passed": true,
+      "details": {
+        "map_binding_loss_reset_discard_H_exit_never_write_saved_participants": true
+      }
+    },
+    {
+      "name": "configuration_and_malformed_samples",
+      "passed": true,
+      "details": {
+        "disabled_configuration_no_discovery_or_writes": true,
+        "dense_unique_strict_boolean_complete_samples_required_before_any_write": true
+      }
+    }
+  ],
+  "source_sha256": {
+    "pov_visibility.lua": "b3500d0e58dffeccd9070955572d5c9c59cd75cab514c3e251d0cb7ed66e95e9",
+    "pov_visibility_adapter.lua": "df819ba9e9aaca498ab2a7dedac77951d869b6203d6852ef3cacd663ac0212ac"
+  },
+  "source_unchanged_during_verification": true,
+  "limits": "Offline contracts only; native scene setting changes and full-role rendering require game/headset verification. Dummy H has no supported visibility authority and is skipped."
+}

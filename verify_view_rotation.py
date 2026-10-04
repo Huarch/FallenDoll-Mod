@@ -104,7 +104,7 @@ def yaw_wrap_and_limits():
 
 def recovery_lifecycle():
     changes = [('menu_open', True, False), ('tracking', False, True), ('in_dance', True, False),
-               ('in_h_mode', False, True), ('view_movement_allowed', False, True),
+               ('ui_trigger_hover', True, False), ('view_movement_allowed', False, True),
                ('view_rotation_allowed', False, True), ('view_rotation_mode', 'H:POV:other', 'H:POV:other')]
     for field, blocked, restored in changes:
         f, _, c = unit();start(f, c)
@@ -289,7 +289,7 @@ def actual_transform_reflection_failures():
 
 
 def adapter_live_guards_and_clock_isolation():
-    for kind in ('owner', 'world', 'view', 'menu', 'dance', 'tracking', 'blend', 'native_grab', 'H'):
+    for kind in ('owner', 'world', 'view', 'menu', 'dance', 'tracking', 'blend', 'native_grab', 'UI'):
         f, _, _, _, ctx = native()
         if kind == 'owner':f.pawn.owner = f.pc.pawn
         elif kind == 'world':f.pawn.world = f.pc.pawn
@@ -299,18 +299,19 @@ def adapter_live_guards_and_clock_isolation():
         elif kind == 'tracking':f.hand_tracked = False
         elif kind == 'blend':f.pawn.bHBlending = True
         elif kind == 'native_grab':f.pawn.GrabIndex = 1
-        else:f.pc.customManager.InHMode = False
+        else:ctx.ui_trigger_hover = True
         try:ctx.view_turn(3)
         except Exception:pass
         else:raise AssertionError(('live guard accepted', kind))
         assert f.transform_calls == 0 and f.pawn.bOperateDisabled == True
     f, _, _, adapter, ctx = native(h=False)
-    assert not ctx.view_rotation_allowed and ctx.grip_allowed
+    assert ctx.view_rotation_allowed and ctx.grip_allowed
+    assert ctx.view_turn(3) == True and f.transform_calls == 1
     f, _, _, adapter, ctx = native();f.missing_clock = True
     fresh = adapter.input_context(ctx)
     assert not fresh.view_rotation_allowed and fresh.grip_allowed and fresh.view_movement_allowed
-    return {'live_native_ownership_world_ViewTarget_menu_dance_tracking_blend_grab_H_guard_before_write': True,
-            'idle_Grip_preserved_and_missing_reflected_clock_only_disables_Trigger_rotation': True}
+    return {'live_native_ownership_world_ViewTarget_menu_dance_tracking_blend_grab_UI_guard_before_write': True,
+            'idle_Grip_and_Trigger_rotation_available_missing_clock_only_disables_rotation': True}
 
 
 def actual_state_with_adapter():

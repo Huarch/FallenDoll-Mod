@@ -1,7 +1,19 @@
 {
   "passed": true,
-  "groups": 13,
+  "groups": 16,
   "tests": [
+    {
+      "name": "default faster full stick and linear fine pressure without wait",
+      "passed": true
+    },
+    {
+      "name": "legacy default only migration and explicit axis choices preserved",
+      "passed": true
+    },
+    {
+      "name": "axis rates stay bounded without replaying surplus on slow frames",
+      "passed": true
+    },
     {
       "name": "neutral entry and Demo signed axes",
       "passed": true

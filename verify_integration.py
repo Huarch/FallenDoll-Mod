@@ -299,6 +299,7 @@ local single={
  discard=function()event('single.discard');f.single_discarded=true;f.single_holding=false end,
  readiness=function()return {holding=f.single_holding==true,suppress_grip=f.single_holding==true,
  consumer_ready=f.menu_consumer_ready,menu_click_scope=f.menu_click_scope,
+ view_rotation_scope=f.mock_pose_allowed==true and f.scope_failed~=true,
  h_controls_scope=f.mock_pose_allowed==true and f.scope_failed~=true}end,
 }
 local grip={
@@ -346,7 +347,16 @@ local modules={['config.lua']=f.config,['math3d.lua']={},['adapter.lua']={open=f
  discard=function()if f.new_controls then event('pose.discard')end end}end},
  ['pose_adapter.lua']={open=function()return {context=function(ctx)
  if f.mock_pose_allowed then ctx.pose_allowed=true end;return ctx end,
- discard=function()if f.new_controls then event('pose.adapter.discard')end end}end}}
+ discard=function()if f.new_controls then event('pose.adapter.discard')end end}end},
+ ['pov_visibility_adapter.lua']={open=function()return {
+ context=function(ctx)
+  if f.visibility_test then event('visibility.context',ctx)end
+  if f.visibility_failure then error('visibility reflection unavailable')end
+  return ctx end,
+ discard=function()if f.visibility_test then event('visibility.adapter.discard')end end}end},
+ ['pov_visibility.lua']={open=function()return {
+ tick=function(ctx)if f.visibility_test then event('visibility.tick',ctx);f.visibility_ctx=ctx end;return {changed=false}end,
+ discard=function()if f.visibility_test then event('visibility.discard')end end}end}}
 f.modules=modules
 function f.wrap_grip(instance)
  return {
@@ -642,13 +652,14 @@ def actual_adapter_input_context():
     f.menu.Widget.collision=0;f.menu.bLeftDrag=True
     assert a.input_context(a.observe()).menu_open==True
     f.menu.bLeftDrag=False;f.pawn.VRWidgetInteractionRight.hover=True
-    assert a.input_context(a.observe()).menu_open==True
+    c=a.input_context(a.observe())
+    assert c.menu_open==False and c.ui_trigger_hover!=True
     f.pawn.VRWidgetInteractionRight.hover=False;f.menu.bRightDrag=None
     assert a.input_context(a.observe()).menu_open==True # Unknown is fail closed.
     f.menu.bRightDrag=False;f.menu.world=f.world # Fresh valid menu still eligible.
     assert a.input_context(a.observe()).menu_open==False
     assert a.input_context(None) is None
-    return {'default_config_POV_controls_scans_native_menu':True,'closing_collision_hover_drag_unknown_keep_menu_blocking':True,
+    return {'default_config_POV_controls_scans_native_menu':True,'closing_collision_drag_unknown_keep_menu_blocking_stale_hover_does_not':True,
             'local_subsystem_default_mapping_boolean_and_unknown_propagated':True,'nil_context_supported':True,
             'noncallable_interface_member_bypassed_by_explicit_UFunction_receiver':True,
             'missing_reflection_native_error_or_nonboolean_remain_unknown_then_recover':True}
@@ -975,6 +986,22 @@ def new_h_controls_freshness_and_discard():
     assert failed.pose_ctx.pose_allowed==False and failed.controls_ctx.pose_stick_owned==False
     return {'rotation_reobserved_before_pose_grip':True,'H_axes_owned_prevent_duplicate_snap':True,'map_discards_without_old_world_writes':True}
 
+def visibility_after_commands_and_isolation():
+    f,_=fixture();f.visibility_test=True
+    f.frame();order=events(f)
+    assert order.index('input.tick')<order.index('visibility.context')<order.index('visibility.tick')
+    assert f.visibility_ctx is not None
+    f.visibility_failure=True;clear(f);f.frame();order=events(f)
+    assert 'grip.tick' in order and 'visibility.discard' in order
+    f.visibility_failure=False;clear(f);f.frame()
+    assert 'visibility.tick' in events(f)
+    clear(f);f.map_hook();order=events(f)
+    assert order.index('visibility.discard')<order.index('adapter.reset')
+    assert order.index('visibility.adapter.discard')<order.index('adapter.reset')
+    assert not any(x.startswith('native.') for x in order)
+    return {'post_input_visibility_correction':True,'failure_preserves_controls_then_recovers':True,'map_discards_no_old_world_writes':True}
+
+case('character_visibility_post_commands_failure_and_map_isolation',visibility_after_commands_and_isolation)
 case('H_controls_scope_rotation_fresh_observation_and_discard',new_h_controls_freshness_and_discard)
 case('main_calibrate_tracking_ready_controls_order',main_order)
 case('post_controls_fresh_observation_before_gesture',after_movement_menu_fresh)

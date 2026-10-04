@@ -89,6 +89,32 @@ function M.open(math3d,config,log)
         if not okay then report('MENU binding unavailable: '..tostring(problem)) end
         return okay
     end
+    local function visible_ui_hover(ctx,hand)
+        -- A background/hidden WidgetComponent can still remain in the WIC hit
+        -- result. Only a live, visible, hit-test UI gets Trigger priority.
+        local okay,hover=pcall(function()
+            local wic=ctx.pawn['VRWidgetInteraction'..hand]
+            assert(exact(wic,'/Script/UMG.WidgetInteractionComponent')
+                and same(wic:GetOwner(),ctx.pawn) and same(wic:GetWorld(),ctx.pawn:GetWorld()),'selected UI pointer is unavailable or foreign')
+            local over=wic:IsOverHitTestVisibleWidget()
+            assert(type(over)=='boolean','selected UI hit-test state is unknown')
+            if not over then return false end
+            local widget=wic:GetHoveredWidgetComponent()
+            if not valid(widget) then return false end
+            assert(exact(widget,'/Script/UMG.WidgetComponent') and same(widget:GetWorld(),ctx.pawn:GetWorld()),'hovered UI component is foreign')
+            local owner=widget:GetOwner()
+            assert(valid(owner) and same(owner:GetWorld(),ctx.pawn:GetWorld()) and type(owner.bHidden)=='boolean','hovered UI owner is unknown')
+            if owner.bHidden then return false end
+            local visible=widget:IsVisible()
+            assert(type(visible)=='boolean','hovered UI component visibility is unknown')
+            if not visible then return false end
+            -- WIC's positive hit-test result supplies the Slate widget test.
+            -- Do not introduce an unverified Angelscript/widget getter here.
+            return true
+        end)
+        if okay then return hover end
+        report('UI Trigger hover unavailable: '..tostring(hover));return nil
+    end
     local function menu_initial_hidden_collision(ctx)
         if not ctx or not local_vr_owner(ctx.pc,ctx.pawn) or not exact(menu,paths.menu)
             or not same(menu:GetWorld(),ctx.pawn:GetWorld()) then return end
@@ -163,7 +189,8 @@ function M.open(math3d,config,log)
             local active=(hand=='Right' or hand=='Left') and ctx and local_vr_owner(ctx.pc,ctx.pawn)
                 and ctx.tracking==true and ctx.singlehand_tracked==true and ctx.menu_click_consumer_ready==true
                 and exact(menu,paths.menu) and same(menu:GetWorld(),ctx.pawn:GetWorld())
-                and menu.bVisible==true and menu.bActiveMenuHandRight==right
+                and ((menu.bVisible==true and menu.bActiveMenuHandRight==right)
+                    or (menu.bVisible==false and visible_ui_hover(ctx,hand)==true))
             if not active then
                 menu_click_release(ctx);menu_click_state=nil;return
             end
@@ -567,8 +594,6 @@ function M.open(math3d,config,log)
                     return 'native menu visibility, drag or collision is active'
                 end
                 for _,name in ipairs(primary and {primary} or {'Left','Right'}) do
-                    local interaction=pawn['VRWidgetInteraction'..name]
-                    if not valid(interaction) or interaction:IsOverHitTestVisibleWidget()~=false then return 'selected hand UI hover is active or unknown' end
                     local hand=hands[name]
                     if not valid(hand) or not same(hand:GetOwner(),pawn) or not same(hand:GetAttachParent(),hand_parents[name])
                         or hand:IsTracked()~=true then return 'selected controller tracking or hierarchy changed' end
@@ -666,7 +691,10 @@ function M.open(math3d,config,log)
             ctx.grip_allowed=ctx.view_movement_allowed
             ctx.view_turn=function(degrees)
                 current()
-                assert(ctx.in_h_mode==true and room_state(pawn),'H view turn is not ready')
+                assert(ctx.ui_trigger_hover~=true,'interactive UI owns Trigger rotation')
+                for _,name in ipairs(primary and {primary} or {'Left','Right'}) do
+                    assert(visible_ui_hover(ctx,name)~=true,'interactive UI acquired Trigger before rotation write')
+                end
                 assert(math3d.finite(degrees) and math.abs(degrees)<=90,'invalid snap turn')
                 local setter=StaticFindObject('/Script/Engine.Actor:K2_SetActorTransform')
                 assert(valid(setter),'native Actor transform setter reflection unavailable')
@@ -707,8 +735,10 @@ function M.open(math3d,config,log)
             local now=clock(library,ctx.pawn)
             assert(math3d.finite(now) and now>=0,'invalid view rotation clock')
             ctx.view_rotation_time=now
-            ctx.view_rotation_allowed=ctx.view_movement_allowed==true and ctx.in_h_mode==true and ctx.in_dance~=true
-            ctx.view_rotation_reason=ctx.view_movement_reason or (ctx.in_h_mode~=true and 'inactive outside H camera' or nil)
+            ctx.view_rotation_allowed=ctx.view_movement_allowed==true and ctx.in_dance~=true
+                and ctx.ui_trigger_hover~=true and ctx.menu_click_route_ready~=true
+            ctx.view_rotation_reason=ctx.view_movement_reason
+                or ((ctx.ui_trigger_hover==true or ctx.menu_click_route_ready==true) and 'interactive UI owns Trigger' or nil)
             ctx.view_rotation_sample=function()
                 assert(local_vr_owner(ctx.pc,ctx.pawn),'local VR view owner changed')
                 local current
@@ -774,7 +804,7 @@ function M.open(math3d,config,log)
             ctx.in_h_mode=room_state(ctx.pawn)
             ctx.menu_open=nil
             ctx.menu_visible=nil
-            ctx.menu_toggle_ready=false;ctx.menu_primary_active=false;ctx.menu_click_route_ready=false
+            ctx.menu_toggle_ready=false;ctx.menu_primary_active=false;ctx.menu_click_route_ready=false;ctx.ui_trigger_hover=nil
             ctx.in_dance=ctx.in_dance==true;ctx.dance=nil
             ctx.menu_allowed=ctx.in_pov==true and ctx.in_h_mode==true and not ctx.in_dance
             ctx.default_input_active=default_active(ctx)
@@ -784,22 +814,17 @@ function M.open(math3d,config,log)
                 -- Pointer hover/collision controls locomotion safety, not the
                 -- ability to open a startup-hidden native menu for the first time.
                 ctx.menu_toggle_ready=type(menu.bVisible)=='boolean'
-                local no_hover=false
                 if config.singlehand and config.singlehand.enabled==true then
                     local hand=config.singlehand.hand or 'Right'
-                    local active=ctx.pawn['VRWidgetInteraction'..hand]
                     ctx.menu_primary_active=menu.bVisible==true and menu.bActiveMenuHandRight==(hand=='Right')
-                    no_hover=valid(active) and active:IsOverHitTestVisibleWidget()==false
-                    if menu.bVisible==true then
+                    if hand=='Right' or hand=='Left' then ctx.ui_trigger_hover=visible_ui_hover(ctx,hand) end
+                    if menu.bVisible==true or ctx.ui_trigger_hover==true then
                         local bound=menu_hand_binding(ctx,hand=='Right')
-                        ctx.menu_click_route_ready=ctx.menu_primary_active and bound
+                        ctx.menu_click_route_ready=(ctx.menu_primary_active or (menu.bVisible==false and ctx.ui_trigger_hover==true)) and bound
                     end
-                else
-                    local left,right=ctx.pawn.VRWidgetInteractionLeft,ctx.pawn.VRWidgetInteractionRight
-                    no_hover=valid(left) and valid(right) and left:IsOverHitTestVisibleWidget()==false and right:IsOverHitTestVisibleWidget()==false
                 end
                 if menu.bVisible==false and menu.bLeftDrag==false and menu.bRightDrag==false and valid(menu.Widget)
-                    and menu.Widget:GetCollisionEnabled()==0 and no_hover then
+                    and menu.Widget:GetCollisionEnabled()==0 then
                     ctx.menu_open=false
                 else ctx.menu_open=true end
             end
@@ -820,7 +845,8 @@ function M.open(math3d,config,log)
                 end
             end
             -- The menu close animation initially clears bVisible while collision
-            -- is still active. Missing drag/collision/hover data keeps gestures off.
+            -- is still active. Missing drag/collision data keeps movement off;
+            -- hover independently gives visible UI priority for Trigger only.
             grip_context(ctx)
             view_rotation_context(ctx)
             singlehand_context(ctx)

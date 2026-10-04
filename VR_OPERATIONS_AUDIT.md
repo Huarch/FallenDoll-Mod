@@ -1,12 +1,14 @@
 # Playtest VR 操作整理：以 Demo 为参照
 
+v0.6.3 当前候选：部署 UI 接收主手 Trigger，Grip 与悬停分离，待机可 Trigger 转向，H 摇杆满推 1/s，第一人称遵循人物隐藏设置。左手原生和 B/Y 不改。后文旧版本基线用于对照，当前范围见 [操作说明](docs/vr-operations/H-CONTROLS.md)；头显效果仍待复测。
+
 v0.6.1：用户确认第 7 项切视点／退出正常，B/Y 不改；默认右手版解除左手 Grip 屏蔽，左手保留原生。右手菜单、Grip 与转向按本次日志修正，头显效果待复测。
 
 2026-10-04 v0.6.0 更新：Grip 已改为视角独立权限；H 摇杆左右调姿势混合、上下调速度，Trigger＋手柄朝向差旋转视角。下文的旧 POV 摇杆转向仅为历史设计，新增 H 控制接管时关闭。原映射审查仍保留，最新操作与限制见 [H 控制说明](docs/vr-operations/H-CONTROLS.md)。
 
 日期：2026-10-03。设备基准：Quest / Oculus Touch。按用户确认，**VR 按单人模式整理**。范围：原生 VR 的自由观察、当前角色、H 场景第一人称、菜单、动作预览和本人钢管舞。桌面、Legacy、UEVR 不在本文结论范围内。
 
-当前实现：**v0.4.0** 默认右手 Demo 式 A 菜单、Grip＋Trigger进入／重居中、摇杆按压切视点；不依赖键盘或另一手释放／追踪。详见 [单手设计](docs/vr-operations/SINGLEHAND-DEMO-CONTROLS.md)。
+历史 v0.4.0：默认右手 Demo 式 A 菜单、Grip＋Trigger进入／重居中、摇杆按压切视点；不依赖键盘或另一手释放／追踪。详见 [单手设计](docs/vr-operations/SINGLEHAND-DEMO-CONTROLS.md)。
 
 上一轮更新：**v0.3.0** 已制作 Grip 纯平移、双手所有权、释放后恢复与 POV 摇杆单次转向候选，详见 [设计与验证边界](docs/vr-operations/GRIP-TRANSLATION-DESIGN.md)。相机页高度／俯仰滑块及其余清单仍是独立待办，未一并改写。
 

@@ -4,13 +4,24 @@ local M={}
 local function finite(v)return type(v)=='number' and v==v and math.abs(v)<math.huge end
 function M.open(config,log)
     local o=config.pose_controls or {};log=log or function()end
-    local dead=o.deadzone or .5;local rate=o.rate or .3
+    local dead=o.deadzone or .5;local rate=o.rate or 1
+    -- Only the former shipped default migrates. Explicit per-axis rates and
+    -- other saved common rates remain user choices; do not mutate their table.
+    if rate==.3 then rate=1 end
+    local blend_rate=o.blend_rate or rate;local speed_rate=o.speed_rate or rate
     local maxdt=o.max_dt or .1;local gap=o.max_gap or .25
     assert(finite(dead) and dead>0 and dead<1,'invalid pose stick deadzone')
-    assert(finite(rate) and rate>0 and rate<=1,'invalid pose adjustment rate')
+    assert(finite(rate) and rate>0 and rate<=3,'invalid pose adjustment rate')
+    assert(finite(blend_rate) and blend_rate>0 and blend_rate<=3,'invalid pose blend rate')
+    assert(finite(speed_rate) and speed_rate>0 and speed_rate<=3,'invalid pose speed rate')
     assert(finite(maxdt) and finite(gap) and maxdt>0 and maxdt<=gap and gap<=1,'invalid pose clock limits')
     local identity,mode,last,armed,active,reason=nil,nil,nil,false,false,'waiting for H pose context'
     local speed_last,speed_pending,speed_direction=nil,0,0
+    local function axis(v)
+        local amount=math.max(0,(math.min(1,math.abs(v))-dead)/(1-dead))
+        return v<0 and -amount or amount
+    end
+    local function bounded(v)return math.max(-.1,math.min(.1,v))end
     local gesture
     local function number(v)return finite(v) and string.format('%.4f',v) or 'unknown'end
     local function diagnostic(why)
@@ -55,18 +66,20 @@ function M.open(config,log)
             local elapsed=math.max(0,now-(last or now))
             -- Demo applies blend from axis events without a repeat timer. Apply
             -- each fresh sample, retaining a frame-rate-independent scalar
-            -- scalar rate rather than reproducing Demo's FPS-dependent .01.
+            -- rate rather than reproducing Demo's FPS-dependent .01.
             local dt=math.min(maxdt,elapsed);last=now
             if dt==0 then return end
-            local dx=math.abs(s.x)>=dead and (s.x>0 and 1 or -1)*rate*dt or 0
-            local direction=math.abs(s.y)>=dead and (s.y>0 and -1 or 1) or 0
+            local dx=bounded(axis(s.x)*blend_rate*dt)
+            local velocity=-axis(s.y)*speed_rate
+            local direction=velocity==0 and 0 or (velocity<0 and -1 or 1)
             local dy=0
             if direction==0 then clear_speed()else
                 -- The native speed slider also saves player data. Keep its
                 -- repeat calls at 30 Hz, but respond on the first active frame.
                 -- Never apply an earlier direction after reversal/release.
                 if direction~=speed_direction then speed_pending=0;speed_direction=direction end
-                speed_pending=speed_pending+direction*rate*dt
+                -- Drop excess at the callback bound; never replay it later.
+                speed_pending=bounded(speed_pending+velocity*dt)
                 if not speed_last or now-speed_last+1e-9>=1/30 then
                     dy=speed_pending;speed_pending=0;speed_last=now
                 end

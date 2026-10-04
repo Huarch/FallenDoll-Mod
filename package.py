@@ -3,8 +3,8 @@ from pathlib import Path
 import hashlib, json, zipfile, sys
 ROOT=Path(__file__).resolve().parent
 MOD=ROOT/'fd_firstperson_stabilizer'
-FILES=['main.lua','adapter.lua','controller.lua','math3d.lua','config.lua','input.lua','tracking.lua','pov_controls.lua','dance_menu.lua','grip_controls.lua','singlehand.lua','touch_feedback.lua','touch_adapter.lua','view_rotation.lua','pose_controls.lua','pose_adapter.lua']
-manifest={'version':'0.6.2-vr-candidate','edition':'Playtest-native-VR',
+FILES=['main.lua','adapter.lua','controller.lua','math3d.lua','config.lua','input.lua','tracking.lua','pov_controls.lua','dance_menu.lua','grip_controls.lua','singlehand.lua','touch_feedback.lua','touch_adapter.lua','view_rotation.lua','pose_controls.lua','pose_adapter.lua','pov_visibility.lua','pov_visibility_adapter.lua']
+manifest={'version':'0.6.3-vr-candidate','edition':'Playtest-native-VR',
           'exe_sha256':'290760a7b8c57d4a841fb3484f3159aec8f3164cb9a797e185c60f851b51f57d',
           'pak02_sha256':'1bd834d1bd5992e8c65436b21687527a53c3ad2e58aa7651e877a876738978ea',
           'pak29_sha256':'c307c372a19451433d83b5d9229e4526eab5ab652c12ca53a44ae994f411caaf',
@@ -14,6 +14,8 @@ manifest={'version':'0.6.2-vr-candidate','edition':'Playtest-native-VR',
           'default_local_dance_wardrobe':True,
           'default_grip_translation':True,'default_pov_snap_turn_degrees':30,
           'default_h_stick_pose_speed':True,'default_h_trigger_hand_yaw':True,
+          'default_idle_trigger_hand_yaw':True,'default_pose_full_stick_rate':1,
+          'default_pov_visibility_follows_character_settings':True,
           'default_singlehand':True,'default_primary_hand':'Right','default_keyboard_shortcuts':False,
           'default_demo_menu_and_pov_gesture':True,
           'default_touch_haptics':True,'default_permitted_idle_reactions':True,
@@ -39,7 +41,7 @@ reports=['offline-verification.json','input-verification.json','offline-tracking
          'pov-controls-verification.json','integration-verification.json','dance-menu-verification.json',
          'dance-adapter-verification.json','installation-verification.json','launcher-verification.json','grip-controls-verification.json','grip-adapter-verification.json','singlehand-verification.json',
          'touch-feedback-verification.json','touch-adapter-verification.json',
-         'view-rotation-verification.json','pose-controls-verification.json','pose-adapter-verification.json','menu-adapter-verification.json']
+         'view-rotation-verification.json','pose-controls-verification.json','pose-adapter-verification.json','menu-adapter-verification.json','pov-visibility-verification.json']
 for name in reports:
     data=json.loads((ROOT/name).read_text(encoding='utf-8'))
     assert data.get('passed') is True, 'Verification failed: '+name
@@ -62,6 +64,7 @@ deliver=['README.md','ANALYSIS.md','Install-Mod.ps1','Uninstall-Mod.ps1','packag
          'docs/vr-operations/SINGLEHAND-DEMO-CONTROLS.md',
          'docs/vr-operations/DEMO-POSE-SMOOTHNESS.md',
          'docs/vr-operations/MENU-CLICK-REPAIR.md',
+         'docs/vr-operations/POV-VISIBILITY-SETTINGS.md',
          'docs/vr-operations/TOUCH-FEEDBACK.md','docs/vr-operations/H-CONTROLS.md',
          'docs/vr-operations/VR-HELPER-BINDING.md',
          'docs/vr-operations/DEMO-OPERATIONS-BASELINE.md','docs/vr-operations/PLAYTEST-LOCOMOTION-AUDIT.md',
@@ -71,8 +74,8 @@ deliver=['README.md','ANALYSIS.md','Install-Mod.ps1','Uninstall-Mod.ps1','packag
          'pov-controls-verification.json','integration-verification.json','dance-menu-verification.json','dance-adapter-verification.json',
          'installation-verification.json','launcher-verification.json','grip-controls-verification.json','grip-adapter-verification.json','singlehand-verification.json',
          'touch-feedback-verification.json','touch-adapter-verification.json',
-         'view-rotation-verification.json','pose-controls-verification.json','pose-adapter-verification.json','menu-adapter-verification.json',*launchers]
-package_name='FallenDoll-BetterVR-Playtest-v0.6.2'
+         'view-rotation-verification.json','pose-controls-verification.json','pose-adapter-verification.json','menu-adapter-verification.json','pov-visibility-verification.json',*launchers]
+package_name='FallenDoll-BetterVR-Playtest-v0.6.3'
 archive=ROOT/(package_name+'-candidate.zip')
 with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
     for relative in deliver:

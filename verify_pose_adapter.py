@@ -164,15 +164,30 @@ CASES={
   speeds=0;for _,c in ipairs(f.calls)do if c=='speed'then speeds=speeds+1 end end
   assert(speeds==before)
  ''',
+ 'new full rate and half pressure pass original callbacks without touching left or Auto':r'''
+  f.controls=f.controls_module.open({},function()end)
+  f.pawn.L_MC_Hand=setmetatable({},{__index=function()error('unused left hand accessed')end})
+  f.context();f.controls.tick(f.ctx)
+  f.inputs.OculusTouch_Right_Thumbstick_X=1;f.inputs.OculusTouch_Right_Thumbstick_Y=-.75
+  for i=1,24 do f.now=10+i/120;f.context();local r=f.controls.tick(f.ctx)
+   assert(r.changed and not r.error)end
+  assert(math.abs(f.performer.AnimBlend-.7)<1e-8)
+  -- Half-pressure speed remains 0.5 normalized units/s with bounded remainder.
+  assert(f.performer.AnimSpeed>=1.25+(.1-1/60)*1.5-1e-8 and f.performer.AnimSpeed<=1.4+1e-8)
+  local speeds=0;for _,c in ipairs(f.calls)do if c=='speed'then speeds=speeds+1 end end
+  assert(speeds==6 and not f.performer.IsAutoSpeedChange and f.performer.IsAutoBlendChange)
+ ''',
 }
 def main():
  results=[]
  for name,body in CASES.items():
   try:
    lua=LuaRuntime(unpack_returned_tuples=True);f=lua.execute(FIXTURE)
-   f.config=lua.table_from({'singlehand':lua.table_from({'hand':'Right'})})
+   f.config=lua.table_from({'singlehand':lua.table_from({'hand':'Right'}),
+                          'pose_controls':lua.table_from({'blend_rate':.3,'speed_rate':.3})})
    f.adapter=lua.execute(SOURCE).open(f.config,lambda _:None)
-   f.controls=lua.execute(CONTROLS_BYTES.decode('utf-8')).open(f.config,lambda _:None)
+   f.controls_module=lua.execute(CONTROLS_BYTES.decode('utf-8'))
+   f.controls=f.controls_module.open(f.config,lambda _:None)
    lua.execute('local f=...;'+body,f);results.append({'name':name,'passed':True})
   except Exception:results.append({'name':name,'passed':False,'error':traceback.format_exc()})
  unchanged=SOURCE_PATH.read_bytes()==SOURCE_BYTES and CONTROLS_PATH.read_bytes()==CONTROLS_BYTES

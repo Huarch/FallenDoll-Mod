@@ -81,9 +81,18 @@
       "name": "unified_view_permission_live_block_reasons",
       "passed": true,
       "details": {
-        "menu_collision_hover_dance_nonVR_view_tracking_blend_native_grab_live_changes_block_before_movement": true,
+        "menu_collision_dance_nonVR_view_tracking_blend_native_grab_live_changes_block_before_movement": true,
         "adapter_observation_exposes_same_boolean_permission_and_specific_blocked_reason": true,
         "POV_calibration_Hmanager_ownership_native_Hmode_and_participant_checked_before_snap_write": true
+      }
+    },
+    {
+      "name": "pointer_hover_independent_Grip_XYZ",
+      "passed": true,
+      "details": {
+        "idle_Hfree_POV_background_hidden_visible_unknown_hover_preserve_Grip_XYZ": true,
+        "live_visible_UI_blocks_rotation_even_when_context_hover_is_stale_false": true,
+        "actual_menu_visibility_drag_collision_gates_remain_covered_separately": true
       }
     },
     {
@@ -126,7 +135,7 @@
     }
   ],
   "source_sha256": {
-    "adapter.lua": "6be5f995f0b25f84608fed693d1b66dbfe4cfe4e2c1717d184925eda52e27278",
+    "adapter.lua": "902ba0ee47fc773b3b4070a5fcd1d66bb3e8d8e2a4489d0cf480af025cde3118",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,

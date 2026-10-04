@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "groups": 13,
+  "groups": 14,
   "tests": [
     {
       "name": "true wrappers and native readback",
@@ -52,6 +52,10 @@
     },
     {
       "name": "actual controls adapter cadence keeps speed preflight and unused hand untouched",
+      "passed": true
+    },
+    {
+      "name": "new full rate and half pressure pass original callbacks without touching left or Auto",
       "passed": true
     }
   ],

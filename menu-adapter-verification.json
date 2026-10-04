@@ -1,7 +1,7 @@
 {
   "passed": true,
   "offline_only": true,
-  "count": 21,
+  "count": 26,
   "cases": [
     {
       "name": "Right first menu binds local WIC and Aim with no left controller reads",
@@ -36,7 +36,7 @@
       "passed": true
     },
     {
-      "name": "Startup hidden collision/hover gates movement while allowing the first menu toggle",
+      "name": "Startup hidden collision is repaired and background hover never becomes menu-open",
       "passed": true
     },
     {
@@ -84,12 +84,32 @@
       "passed": true
     },
     {
+      "name": "Deployment floating UI uses native pointer callbacks while MainMenu remains hidden",
+      "passed": true
+    },
+    {
+      "name": "Left selected floating UI route reads no right pointer or raw Trigger",
+      "passed": true
+    },
+    {
+      "name": "Hidden owner, hidden component, missing or foreign hovered UI cannot receive clicks",
+      "passed": true
+    },
+    {
+      "name": "Floating UI hover loss pairs release once and fresh held Trigger cannot click a new UI",
+      "passed": true
+    },
+    {
+      "name": "Visible floating UI never takes the native secondary-hand MainMenu authority",
+      "passed": true
+    },
+    {
       "name": "Full actual Grip/collision adapter moves vertically after startup hidden-menu cleanup",
       "passed": true
     }
   ],
   "source_sha256": {
-    "adapter.lua": "6be5f995f0b25f84608fed693d1b66dbfe4cfe4e2c1717d184925eda52e27278",
+    "adapter.lua": "902ba0ee47fc773b3b4070a5fcd1d66bb3e8d8e2a4489d0cf480af025cde3118",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,

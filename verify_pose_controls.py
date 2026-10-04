@@ -9,7 +9,7 @@ SOURCE_PATH = ROOT / 'fd_firstperson_stabilizer/Scripts/pose_controls.lua'
 SOURCE_BYTES = SOURCE_PATH.read_bytes()
 SOURCE = SOURCE_BYTES.decode('utf-8')
 SETUP = r'''
-local f={calls={},logs={},s={x=0,y=0,grip=0,trigger=0},config={}}
+local f={calls={},logs={},s={x=0,y=0,grip=0,trigger=0},config={pose_controls={blend_rate=.3,speed_rate=.3}}}
 function f.log(message)f.logs[#f.logs+1]=message end
 f.ctx={pose_allowed=true,pose_identity='world:pc:pawn:manager:performer:right',pose_mode='H',pose_time=0}
 f.ctx.pose_sample=function()return f.s end
@@ -18,6 +18,44 @@ function f.step(t,x,y) f.ctx.pose_time=t;if x~=nil then f.s.x=x end;if y~=nil th
 return f
 '''
 CASES = {
+    'default faster full stick and linear fine pressure without wait': r'''
+        f.mod=f.module.open({},f.log);f.step(0,0,0)
+        assert(f.step(.01,.75,-.75).changed)
+        assert(math.abs(f.calls[1].x-.005)<1e-9 and math.abs(f.calls[1].y-.005)<1e-9)
+        f.step(.02,1,-1);assert(math.abs(f.calls[2].x-.01)<1e-9 and f.calls[2].y==0)
+        f.step(.045,1,-1);assert(math.abs(f.calls[3].y-.035)<1e-9)
+        f.step(.05,0,0);f.step(.06,.5,-.5);assert(#f.calls==3)
+        f.step(.07,.51,0);assert(math.abs(f.calls[4].x-.0002)<1e-9)
+        for _,fps in ipairs({60,90,120})do
+            f.mod=f.module.open({},f.log);f.calls={};f.step(0,0,0)
+            for i=1,fps do f.step(i/fps,1,0)end
+            local total=0;for _,c in ipairs(f.calls)do total=total+c.x end
+            assert(math.abs(total-1)<1e-8 and #f.calls==fps)
+        end
+    ''',
+    'legacy default only migration and explicit axis choices preserved': r'''
+        for _,r in ipairs({.3,.6,1})do
+            local saved={pose_controls={rate=r}};f.mod=f.module.open(saved,f.log);f.calls={}
+            f.step(0,0,0);f.step(.01,1,-1)
+            local expected=r==.3 and 1 or r
+            assert(saved.pose_controls.rate==r and math.abs(f.calls[1].x-expected*.01)<1e-9
+                and math.abs(f.calls[1].y-expected*.01)<1e-9)
+        end
+        f.mod=f.module.open({pose_controls={rate=.3,blend_rate=.2,speed_rate=.3}},f.log);f.calls={}
+        f.step(0,0,0);f.step(.01,1,-1)
+        assert(math.abs(f.calls[1].x-.002)<1e-9 and math.abs(f.calls[1].y-.003)<1e-9)
+    ''',
+    'axis rates stay bounded without replaying surplus on slow frames': r'''
+        f.mod=f.module.open({pose_controls={blend_rate=3,speed_rate=2}},f.log)
+        f.step(0,0,0);f.step(.1,1,-1);f.step(.2,1,-1)
+        assert(#f.calls==2)
+        for _,c in ipairs(f.calls)do assert(math.abs(c.x-.1)<1e-9 and math.abs(c.y-.1)<1e-9)end
+        f.step(.21,0,0);f.step(.22,.6,-.6)
+        assert(math.abs(f.calls[3].x-.006)<1e-9 and math.abs(f.calls[3].y-.004)<1e-9)
+        for _,options in ipairs({{rate=0},{blend_rate=0/0},{speed_rate=4}})do
+            assert(not pcall(f.module.open,{pose_controls=options},f.log))
+        end
+    ''',
     'neutral entry and Demo signed axes': r'''
         assert(not f.step(0,1,0).changed and #f.calls==0)
         f.step(.01,0,0);local r=f.step(.01+1/30,1,-1)
@@ -122,7 +160,8 @@ def main():
             f=lua.execute(SETUP)
             if name.startswith('explicit disable'):
                 f.config=lua.table_from({'pose_controls': lua.table_from({'enabled':False})})
-            f.mod=lua.execute(SOURCE).open(f.config,f.log)
+            f.module=lua.execute(SOURCE)
+            f.mod=f.module.open(f.config,f.log)
             lua.execute('local f=...;'+body,f)
             results.append({'name':name,'passed':True})
         except Exception:

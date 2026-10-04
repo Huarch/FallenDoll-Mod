@@ -26,6 +26,10 @@ function wic:ReleasePointerKey(key)assert(key=='LeftMouseButton');self.releases=
 local aim=f.obj('MotionController',f.world);aim.owner=f.pawn
 function aim:GetOwner()return self.owner end
 f.pawn[HAND=='Right' and 'R_MC_Aim' or 'L_MC_Aim']=aim
+local tracked_hand=f.obj('MotionController',f.world);tracked_hand.owner=f.pawn
+function tracked_hand:GetOwner()return self.owner end
+function tracked_hand:IsTracked()return true end
+f.pawn[HAND=='Right' and 'R_MC_Hand' or 'L_MC_Hand']=tracked_hand
 f.pawn['VRWidgetInteraction'..other]=nil
 f.pawn[HAND=='Right' and 'L_MC_Aim' or 'R_MC_Aim']=nil
 setmetatable(f.pawn,{__index=function(_,key)
@@ -34,6 +38,16 @@ setmetatable(f.pawn,{__index=function(_,key)
  end
 end})
 f.wic=wic;f.aim=aim;f.hand=HAND
+f.hover=false
+function wic:IsOverHitTestVisibleWidget()return f.hover end
+function wic:GetHoveredWidgetComponent()return f.hover_widget end
+function f.visible_ui()
+ local owner=f.obj('LocalFloatingUIActor',f.world);owner.bHidden=false
+ local component=f.obj('/Script/UMG.WidgetComponent',f.world);component.owner=owner;component.visible=true
+ function component:GetOwner()return self.owner end
+ function component:IsVisible()return self.visible end
+ f.hover_widget=component;f.hover=true;return component,owner
+end
 f.menu.Widget.class='/Script/UMG.WidgetComponent';f.menu.Widget.owner=f.menu
 function f.menu.Widget:GetOwner()return self.owner end
 f.menu.bHidden=true;f.timeline_playing=false;f.timeline_position=0;f.collision_writes=0;f.timeline_queries=0
@@ -159,11 +173,12 @@ f.ctx.tracking=false;assert(not f.open() and not f.native_menu)
 f.ctx.tracking=true;f.pc.VRPawn=f.obj('/Script/Angelscript.A_VR_MainPawn',f.world)
 assert(not f.open() and not f.native_menu and f.scans.A_VR_MainPawn==scans)
 ''','Right'),
-('Startup hidden collision/hover gates movement while allowing the first menu toggle',r'''
-f.menu.Widget.collision=1;f.wic.IsOverHitTestVisibleWidget=function()return true end
+('Startup hidden collision is repaired and background hover never becomes menu-open',r'''
+f.menu.Widget.collision=1;f.hover=true
 local c=f.adapter.input_context(f.ctx)
-assert(c.menu_open==true and c.menu_visible==false and c.menu_toggle_ready==true)
-assert(f.menu.Widget.collision==0 and f.collision_writes==1) -- Hover remains protected.
+assert(c.menu_open==false and c.menu_visible==false and c.menu_toggle_ready==true)
+assert(c.ui_trigger_hover==false and not c.menu_click_route_ready)
+assert(f.menu.Widget.collision==0 and f.collision_writes==1)
 assert(f.open() and f.menu.bVisible==true)
 c=f.adapter.input_context(f.ctx);assert(c.menu_primary_active and c.menu_click_route_ready)
 ''','Right'),
@@ -246,6 +261,51 @@ assert(f.open());f.trigger(0);f.throw_stage='start'
 assert(f.trigger(1).error and f.wic.presses==1 and f.wic.releases==1)
 f.throw_stage=nil;f.trigger(1);assert(f.wic.presses==1)
 f.trigger(0);f.trigger(1);assert(f.wic.presses==2)
+''','Right'),
+('Deployment floating UI uses native pointer callbacks while MainMenu remains hidden',r'''
+local widget,owner=f.visible_ui()
+local c=f.adapter.input_context(f.ctx)
+assert(c.menu_visible==false and c.menu_open==false and c.ui_trigger_hover==true and c.menu_click_route_ready)
+assert(f.menu.WidgetInteractionRefRight==f.wic and not f.native_menu)
+f.trigger(1);assert(#f.native_events==0) -- Held on entering UI requires release.
+f.trigger(0);f.trigger(1);f.trigger(1);f.trigger(0)
+assert(table.concat(f.native_events,',')=='start,move,release')
+assert(f.wic.presses==1 and f.wic.releases==1 and not f.menu.bVisible and not f.native_menu)
+''','Right'),
+('Left selected floating UI route reads no right pointer or raw Trigger',r'''
+f.visible_ui();local c=f.adapter.input_context(f.ctx)
+assert(c.menu_click_route_ready and c.ui_trigger_hover and c.menu_open==false)
+f.trigger(0);f.trigger(1);f.trigger(0)
+assert(f.wic.presses==1 and f.wic.releases==1 and f.menu.WidgetInteractionRefLeft==f.wic)
+''','Left'),
+('Hidden owner, hidden component, missing or foreign hovered UI cannot receive clicks',r'''
+for _,kind in ipairs({'actorHidden','componentHidden','missing','foreignWorld','foreignClass','unknownVisibility'})do
+ local widget,owner=f.visible_ui()
+ if kind=='actorHidden'then owner.bHidden=true
+ elseif kind=='componentHidden'then widget.visible=false
+ elseif kind=='missing'then f.hover_widget=nil
+ elseif kind=='foreignWorld'then widget.world=f.obj('ForeignWorld')
+ elseif kind=='foreignClass'then widget.class='BackgroundMesh'
+ else widget.visible=nil end
+ local c=f.adapter.input_context(f.ctx)
+ assert(c.menu_open==false and not c.menu_click_route_ready,kind)
+ f.trigger(0);f.trigger(1);assert(#f.native_events==0 and f.raw_queries==0,kind)
+end
+''','Right'),
+('Floating UI hover loss pairs release once and fresh held Trigger cannot click a new UI',r'''
+f.visible_ui();f.adapter.input_context(f.ctx);f.trigger(0);f.trigger(1)
+assert(f.wic.presses==1)
+f.hover=false;f.adapter.input_context(f.ctx);f.trigger(1);f.trigger(1)
+assert(f.wic.releases==1 and not f.ctx.menu_click_route_ready)
+f.visible_ui();f.adapter.input_context(f.ctx);f.trigger(1);assert(f.wic.presses==1)
+f.trigger(0);f.trigger(1);f.trigger(0);assert(f.wic.presses==2 and f.wic.releases==2)
+''','Right'),
+('Visible floating UI never takes the native secondary-hand MainMenu authority',r'''
+assert(f.open());f.menu.bActiveMenuHandRight=false
+local otheraim=f.obj('OtherAim',f.world);f.menu.MotionControllerAimRef=otheraim
+f.visible_ui();local c=f.adapter.input_context(f.ctx)
+assert(c.ui_trigger_hover==true and not c.menu_click_route_ready and c.menu_open==true)
+f.trigger(0);f.trigger(1);assert(#f.native_events==0 and f.menu.MotionControllerAimRef==otheraim)
 ''','Right'),
 ]
 cases=[]

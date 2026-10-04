@@ -73,7 +73,7 @@ function M.open(config,log)
             keys=built
         end
         local trigger,grip=analog(keys.trigger),analog(keys.grip)
-        if ctx.view_rotation_allowed~=true or ctx.view_movement_allowed~=true or ctx.in_h_mode~=true
+        if ctx.view_rotation_allowed~=true or ctx.view_movement_allowed~=true or ctx.ui_trigger_hover==true
             or ctx.in_dance==true or ctx.menu_open~=false or ctx.tracking~=true then
             clear('view rotation paused: '..tostring(ctx.view_rotation_reason or ctx.view_movement_reason or 'H camera/menu/tracking is not ready'))
             return
