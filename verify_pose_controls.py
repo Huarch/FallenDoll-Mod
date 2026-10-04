@@ -51,7 +51,8 @@ CASES = {
         assert(#f.calls==2)
         for _,c in ipairs(f.calls)do assert(math.abs(c.x-.1)<1e-9 and math.abs(c.y-.1)<1e-9)end
         f.step(.21,0,0);f.step(.22,.6,-.6)
-        assert(math.abs(f.calls[3].x-.006)<1e-9 and math.abs(f.calls[3].y-.004)<1e-9)
+        assert(math.abs(f.calls[3].x-.006)<1e-9 and f.calls[3].y==0)
+        f.step(.24,.6,-.6);assert(math.abs(f.calls[4].y-.012)<1e-9)
         for _,options in ipairs({{rate=0},{blend_rate=0/0},{speed_rate=4}})do
             assert(not pcall(f.module.open,{pose_controls=options},f.log))
         end
@@ -115,6 +116,19 @@ CASES = {
         local sum=0;for _,c in ipairs(f.calls)do sum=sum+c.y end
         assert(sum<=.3+1e-9 and sum>=.3-.01-1e-9)
     ''',
+    'deadzone jitter and complete rapid flicks cannot bypass speed callback budget': r'''
+        for _,held_x in ipairs({0,.6})do
+            f.mod=f.module.open({},f.log);f.calls={};f.step(0,0,0)
+            for i=1,120 do f.step(i/120,held_x,i%2==1 and -.6 or -.49)end
+            local speeds=0
+            for _,c in ipairs(f.calls)do if c.y~=0 then
+                speeds=speeds+1;assert(math.abs(c.y-.2/120)<1e-9,'never replay discarded flick time')
+            end end
+            assert(speeds==30,'deadzone and complete neutral must retain the common save budget')
+        end
+        f.mod.reset();f.calls={};f.step(2,0,0)
+        assert(f.step(2+1/120,0,-1).changed,'scope reset permits an initial response without old debt')
+    ''',
     'latest frame response reversal neutral and pauses never replay pending speed': r'''
         f.step(0,0,0);f.step(.01,1,-1)
         assert(#f.calls==1 and f.calls[1].x>0 and f.calls[1].y>0)
@@ -123,10 +137,10 @@ CASES = {
         f.step(.045,0,1);assert(#f.calls==3 and f.calls[3].y<0
             and math.abs(f.calls[3].y+.3*.025)<1e-9)
         f.step(.05,0,-1);f.step(.055,0,0);local n=#f.calls
-        f.step(.06,0,-1);assert(#f.calls==n+1 and math.abs(f.calls[n+1].y-.0015)<1e-9)
+        f.step(.06,0,-1);assert(#f.calls==n,'quick re-entry must retain the callback budget')
         f.step(.065,0,-1);f.s.trigger=.5;f.step(.07,0,-1);f.s.trigger=0
-        f.step(.09,0,-1);assert(#f.calls==n+1)
-        f.step(.1,0,0);f.step(.11,0,-1);assert(#f.calls==n+2 and math.abs(f.calls[n+2].y-.003)<1e-9)
+        f.step(.09,0,-1);assert(#f.calls==n)
+        f.step(.1,0,0);f.step(.11,0,-1);assert(#f.calls==n+1 and math.abs(f.calls[n+1].y-.003)<1e-9)
     ''',
     'speed callback budget independent of per-frame blend writes': r'''
         f.step(0,0,0);for i=1,120 do f.step(i/120,1,-1)end

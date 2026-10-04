@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "groups": 16,
+  "groups": 17,
   "tests": [
     {
       "name": "default faster full stick and linear fine pressure without wait",
@@ -52,6 +52,10 @@
     },
     {
       "name": "speed starts on first frame and repeated native writes stay at 30Hz",
+      "passed": true
+    },
+    {
+      "name": "deadzone jitter and complete rapid flicks cannot bypass speed callback budget",
       "passed": true
     },
     {

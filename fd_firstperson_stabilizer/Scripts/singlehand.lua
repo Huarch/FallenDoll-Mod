@@ -262,11 +262,11 @@ function M.open(config,log)
         local camera_permission=ctx.singlehand_allowed==true
         if ctx.singlehand_camera_allowed~=nil then camera_permission=ctx.singlehand_camera_allowed==true end
         local camera_ready=camera_permission and ctx.in_h_mode==true and ctx.in_dance~=true and closed
-            and ctx.menu_click_route_ready~=true
+            and ctx.ui_trigger_hover==false and ctx.menu_click_route_ready~=true
         scope(camera_ready,camera_ready and ctx.in_dance==false and ctx.h_controls_scope_ready==true,
             ctx.menu_click_route_ready==true,
             camera_permission and ctx.view_rotation_allowed==true and ctx.view_movement_allowed==true
-                and ctx.ui_trigger_hover~=true and ctx.menu_click_route_ready~=true and closed)
+                and ctx.ui_trigger_hover==false and ctx.menu_click_route_ready~=true and closed)
         local buttons_armed=logic.button_armed
         if not a and not stick then logic.button_armed=true end
         if grip<=release and trigger<=release then logic.combo_armed=true end

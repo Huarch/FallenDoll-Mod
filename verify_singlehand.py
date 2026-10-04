@@ -40,7 +40,7 @@ f.config.singlehand.consumer_factory=function(actual_pc,profile_name,profile)
 end
 f.ctx={pc=pc,pawn=pawn,key='world:pc:pawn',singlehand_identity='one',singlehand_mode='pov:closed',
  singlehand_allowed=true,singlehand_tracked=true,in_pov=true,in_h_mode=true,
- tracking=true,menu_open=false,in_dance=false,menu_allowed=true,menu_ready=true,grip_allowed=true}
+ tracking=true,menu_open=false,in_dance=false,menu_allowed=true,menu_ready=true,grip_allowed=true,ui_trigger_hover=false}
 function f.callback(ctx,action)assert(ctx==f.ctx);f.actions[#f.actions+1]=action;return true end
 local subsystem=object('Subsystem');local library=object('SubsystemLibrary')
 function subsystem:AddMappingContext(context,priority,options)
@@ -519,6 +519,24 @@ def idle_rotation_does_not_consume_stick_and_ui_has_priority():
             'rotation_scope_requires_positive_consumer_confirmation':True}
 
 
+def unknown_ui_blocks_camera_scopes_but_keeps_menu_access():
+    for hand in ('Right','Left'):
+        f,m,_=fixture(hand,native=True)
+        f.ctx.view_rotation_allowed=True;f.ctx.view_movement_allowed=True;f.ctx.h_controls_scope_ready=True
+        f.ctx.ui_trigger_hover=None
+        release(f,m,hand);combo(f,m,hand)
+        assert actions(f)==[] and not m.readiness().armed
+        assert not m.readiness().h_controls_scope and not m.readiness().view_rotation_scope
+        f.ctx.ui_trigger_hover=False;tick(f,m)
+        assert actions(f)==[] # Held on recovery cannot become a new POV command.
+        release(f,m,hand);combo(f,m,hand)
+        assert actions(f)==['recenter']
+        release(f,m,hand);f.ctx.ui_trigger_hover=None;f.down[akey(hand)]=True
+        tick(f,m);assert actions(f)==['recenter','menu']
+    return {'unknown_hover_blocks_primary_POV_combo_H_and_rotation_consumption':True,
+            'known_false_recovery_requires_release_and_first_A_X_menu_remains_available':True}
+
+
 cases=[]
 for name,fn in [('Demo_A_combo_stick_press_edges',Demo_edges_and_repeat),
                 ('selected_hand_and_B_Y_native_preservation',selected_hand_and_native_buttons),
@@ -535,7 +553,8 @@ for name,fn in [('Demo_A_combo_stick_press_edges',Demo_edges_and_repeat),
                 ('reflected_interface_with_TrivialObject_members',reflected_interface_contract),
                 ('opposite_native_Grip_pass_through_and_camera_owner_guard',opposite_native_controls_and_camera_owner_guard),
                 ('menu_Trigger_scope_and_shared_frame_budget',menu_trigger_scope_and_shared_frame_budget),
-                ('idle_rotation_and_floating_UI_priority',idle_rotation_does_not_consume_stick_and_ui_has_priority)]:
+                ('idle_rotation_and_floating_UI_priority',idle_rotation_does_not_consume_stick_and_ui_has_priority),
+                ('unknown_hover_camera_scope_fail_closed_menu_available',unknown_ui_blocks_camera_scopes_but_keeps_menu_access)]:
     try:cases.append({'name':name,'passed':True,'details':fn()})
     except Exception as exc:
         cases.append({'name':name,'passed':False,'error':str(exc),'traceback':traceback.format_exc()})

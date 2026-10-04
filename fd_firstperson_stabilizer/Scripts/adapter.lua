@@ -173,15 +173,19 @@ function M.open(math3d,config,log)
             and exact(state.wic,'/Script/UMG.WidgetInteractionComponent')
             and same(state.wic:GetOwner(),ctx.pawn) and same(state.wic:GetWorld(),ctx.pawn:GetWorld())
     end
-    menu_click_release=function(ctx)
+    menu_click_release=function(ctx,result)
         local state=menu_click_state
-        if not state or not state.pressed then return end
+        if not state or not state.pressed then return false end
         state.pressed=false;state.armed=false
         -- Never send a pointer release through a replacement/foreign widget.
-        if menu_click_owner(ctx,state) then state.release(state.menu,{},0,0,nil) end
+        if menu_click_owner(ctx,state) then
+            if result then result.changed=true end -- A callback may mutate UI before throwing.
+            state.release(state.menu,{},0,0,nil);return true
+        end
+        return false
     end
     local function menu_trigger_tick(ctx)
-        local result={active=false,pressed=false}
+        local result={active=false,pressed=false,changed=false}
         local okay,problem=pcall(function()
             local state=menu_click_state
             local hand=config.singlehand and config.singlehand.enabled==true and (config.singlehand.hand or 'Right') or nil
@@ -192,12 +196,12 @@ function M.open(math3d,config,log)
                 and ((menu.bVisible==true and menu.bActiveMenuHandRight==right)
                     or (menu.bVisible==false and visible_ui_hover(ctx,hand)==true))
             if not active then
-                menu_click_release(ctx);menu_click_state=nil;return
+                menu_click_release(ctx,result);menu_click_state=nil;return
             end
             assert(menu_hand_binding(ctx,right),'selected native menu binding is not ready')
             local wic=menu['WidgetInteractionRef'..hand]
             if state and (state.hand~=hand or not menu_click_owner(ctx,state) or not same(state.wic,wic)) then
-                menu_click_release(ctx);menu_click_state=nil;state=nil
+                menu_click_release(ctx,result);menu_click_state=nil;state=nil
             end
             if state and state.failed then result.error=state.failed;return end
             if not state then
@@ -223,17 +227,18 @@ function M.open(math3d,config,log)
             assert(math3d.finite(value) and value>=-0.01 and value<=1.01,'invalid selected menu Trigger sample')
             result.active=true
             if value<=0.05 then
-                if state.pressed then menu_click_release(ctx) end
+                if state.pressed then menu_click_release(ctx,result) end
                 state.armed=true
             elseif state.armed and not state.pressed and value>=0.2 then
                 state.pressed=true -- A callback can throw after PressPointerKey.
+                result.changed=true
                 state.start(state.menu,{},0,0,nil)
                 report('MENU CLICK: '..hand..' native Started callback dispatched')
-            elseif state.pressed then state.move(state.menu,{},0,0,nil) end
+            elseif state.pressed then result.changed=true;state.move(state.menu,{},0,0,nil) end
             result.pressed=state.pressed
         end)
         if not okay then
-            pcall(menu_click_release,ctx)
+            pcall(menu_click_release,ctx,result)
             if menu_click_state then menu_click_state.armed=false end
             result.error=tostring(problem);report('MENU CLICK paused: '..result.error)
         end
@@ -342,7 +347,29 @@ function M.open(math3d,config,log)
         return valid(room.customManager) and room.customManager.InHMode==true
     end
     local function observe()
-        if not binding then return nil end
+        if not binding then
+            -- An already scanned, staged manager can acquire its local owner
+            -- between periodic scans. Resolve only that cached set, preserving
+            -- uniqueness and the same native VR ownership/world contract.
+            local cached=menu_binding
+            if cached and local_vr_owner(cached.pc,cached.pawn) then
+                local count,candidate=0,nil
+                for _,manager in ipairs(cached.mode_observers or {}) do
+                    if exact(manager,paths.manager) and same(manager:GetWorld(),cached.pawn:GetWorld()) then
+                        local pc=manager:GetOwner()
+                        if exact(pc,paths.room) and local_vr_owner(pc,pc.VRPawn)
+                            and same(manager:GetWorld(),pc.VRPawn:GetWorld()) then
+                            count=count+1
+                            if same(pc,cached.pc) and same(pc.VRPawn,cached.pawn) then
+                                candidate={manager=manager,pc=pc,pawn=cached.pawn}
+                            end
+                        end
+                    end
+                end
+                if count==1 and candidate then binding=candidate;room=cached.pc end
+            end
+            if not binding then return nil end
+        end
         local pawn,manager,pc=binding.pawn,binding.manager,binding.pc
         if not local_vr_owner(pc,pawn) or not exact(manager,paths.manager) or not same(manager:GetOwner(),pc)
             or not same(manager:GetWorld(),pawn:GetWorld()) then clear();return nil end
@@ -359,6 +386,11 @@ function M.open(math3d,config,log)
         assert(type(pov)=='boolean','bInPOV is not reflected as bool')
         local key=table.concat({tostring(pawn:GetWorld():GetAddress()),tostring(pc:GetAddress()),tostring(pawn:GetAddress()),tostring(manager:GetAddress()),tostring(scene:GetAddress()),tostring(camera:GetAddress()),tostring(parent:GetAddress())},':')
         local ctx={key=key,pawn=pawn,manager=manager,pc=pc,camera=camera,scene=scene,in_pov=pov,tracking=tracking(),grip_mode_known=true}
+        if same(camera:GetWorld(),pawn:GetWorld()) and same(scene:GetWorld(),pawn:GetWorld())
+            and same(parent:GetWorld(),pawn:GetWorld()) then
+            ctx.origin_identity=table.concat({tostring(pawn:GetWorld():GetAddress()),tostring(pc:GetAddress()),
+                tostring(pawn:GetAddress()),tostring(scene:GetAddress()),tostring(camera:GetAddress()),tostring(parent:GetAddress())},':')
+        end
         if valid(room) and same(room:GetWorld(),pawn:GetWorld()) then
             local dance_manager=room.DanceManager
             ctx.in_dance=valid(dance_manager) and valid(dance_manager.MyDanceSystem)
@@ -536,8 +568,42 @@ function M.open(math3d,config,log)
             if not exact(manager,paths.manager) or not same(manager:GetWorld(),pawn:GetWorld())
                 or manager.bInPOV~=false then free_known=false;break end
         end
-        return {key=table.concat({'menu',tostring(pawn:GetWorld():GetAddress()),tostring(pc:GetAddress()),tostring(pawn:GetAddress())},':'),
+        local result={key=table.concat({'menu',tostring(pawn:GetWorld():GetAddress()),tostring(pc:GetAddress()),tostring(pawn:GetAddress())},':'),
             pawn=pawn,pc=pc,in_pov=false,menu_only=true,tracking=tracking(),grip_mode_known=free_known}
+        local okay=pcall(function()
+            local camera,scene=pawn.Camera,pawn.Scene
+            local parent=valid(scene) and scene:GetAttachParent() or nil
+            local observed_binding=menu_binding
+            local function baseline_scope()
+                if menu_binding~=observed_binding or free_known~=true or pawn.bVRReady~=true or not local_vr_owner(pc,pawn)
+                    or not same(pawn.Camera,camera) or not same(pawn.Scene,scene)
+                    or not valid(camera) or not valid(scene) or not valid(parent)
+                    or not same(camera:GetAttachParent(),scene) or not same(scene:GetAttachParent(),parent)
+                    or not same(camera:GetOwner(),pawn) or not same(scene:GetOwner(),pawn) or not same(parent:GetOwner(),pawn)
+                    or not same(camera:GetWorld(),pawn:GetWorld()) or not same(scene:GetWorld(),pawn:GetWorld())
+                    or not same(parent:GetWorld(),pawn:GetWorld()) or not zero_absolute(scene) or not zero_absolute(camera)
+                    or camera.bLockToHmd~=true or camera.bUsePawnControlRotation~=false then return false end
+                local dance=pc.DanceManager
+                if valid(dance) and valid(dance.MyDanceSystem)then return false end
+                for _,manager in ipairs(observed_binding.mode_observers or {})do
+                    if not exact(manager,paths.manager) or not same(manager:GetWorld(),pawn:GetWorld())
+                        or manager.bInPOV~=false then return false end
+                end
+                return true
+            end
+            if not baseline_scope()then return end
+            local world=pawn:GetWorld()
+            local identity=table.concat({tostring(world:GetAddress()),tostring(pc:GetAddress()),tostring(pawn:GetAddress()),
+                tostring(scene:GetAddress()),tostring(camera:GetAddress()),tostring(parent:GetAddress())},':')
+            result.origin_identity=identity;result.scene=scene;result.camera=camera
+            result.read_scene=function()
+                assert(same(pawn:GetWorld(),world) and baseline_scope(),'free origin scope changed before snapshot')
+                return relative(math3d,scene)
+            end
+            result.baseline_ready=true
+        end)
+        if not okay then result.baseline_ready=false;result.read_scene=nil;result.origin_identity=nil end
+        return result
     end
     local function grip_context(ctx)
         ctx.grip_allowed=false
@@ -691,9 +757,9 @@ function M.open(math3d,config,log)
             ctx.grip_allowed=ctx.view_movement_allowed
             ctx.view_turn=function(degrees)
                 current()
-                assert(ctx.ui_trigger_hover~=true,'interactive UI owns Trigger rotation')
+                assert(ctx.ui_trigger_hover==false,'interactive UI owns Trigger rotation or hover is unknown')
                 for _,name in ipairs(primary and {primary} or {'Left','Right'}) do
-                    assert(visible_ui_hover(ctx,name)~=true,'interactive UI acquired Trigger before rotation write')
+                    assert(visible_ui_hover(ctx,name)==false,'interactive UI acquired Trigger or hover became unknown before rotation write')
                 end
                 assert(math3d.finite(degrees) and math.abs(degrees)<=90,'invalid snap turn')
                 local setter=StaticFindObject('/Script/Engine.Actor:K2_SetActorTransform')
@@ -736,9 +802,9 @@ function M.open(math3d,config,log)
             assert(math3d.finite(now) and now>=0,'invalid view rotation clock')
             ctx.view_rotation_time=now
             ctx.view_rotation_allowed=ctx.view_movement_allowed==true and ctx.in_dance~=true
-                and ctx.ui_trigger_hover~=true and ctx.menu_click_route_ready~=true
+                and ctx.ui_trigger_hover==false and ctx.menu_click_route_ready~=true
             ctx.view_rotation_reason=ctx.view_movement_reason
-                or ((ctx.ui_trigger_hover==true or ctx.menu_click_route_ready==true) and 'interactive UI owns Trigger' or nil)
+                or ((ctx.ui_trigger_hover~=false or ctx.menu_click_route_ready==true) and 'interactive UI owns Trigger or hover is unknown' or nil)
             ctx.view_rotation_sample=function()
                 assert(local_vr_owner(ctx.pc,ctx.pawn),'local VR view owner changed')
                 local current
@@ -805,6 +871,9 @@ function M.open(math3d,config,log)
             ctx.menu_open=nil
             ctx.menu_visible=nil
             ctx.menu_toggle_ready=false;ctx.menu_primary_active=false;ctx.menu_click_route_ready=false;ctx.ui_trigger_hover=nil
+            local state=menu_click_state
+            ctx.menu_pointer_pressed=state~=nil and state.pressed==true and menu_click_owner(ctx,state)==true
+                and config.singlehand~=nil and config.singlehand.enabled==true and state.hand==primary_hand()
             ctx.in_dance=ctx.in_dance==true;ctx.dance=nil
             ctx.menu_allowed=ctx.in_pov==true and ctx.in_h_mode==true and not ctx.in_dance
             ctx.default_input_active=default_active(ctx)
@@ -822,6 +891,10 @@ function M.open(math3d,config,log)
                         local bound=menu_hand_binding(ctx,hand=='Right')
                         ctx.menu_click_route_ready=(ctx.menu_primary_active or (menu.bVisible==false and ctx.ui_trigger_hover==true)) and bound
                     end
+                else
+                    local left,right=visible_ui_hover(ctx,'Left'),visible_ui_hover(ctx,'Right')
+                    if left==true or right==true then ctx.ui_trigger_hover=true
+                    elseif left==false and right==false then ctx.ui_trigger_hover=false end
                 end
                 if menu.bVisible==false and menu.bLeftDrag==false and menu.bRightDrag==false and valid(menu.Widget)
                     and menu.Widget:GetCollisionEnabled()==0 then

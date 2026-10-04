@@ -167,10 +167,18 @@
         "UI_hover_has_priority_over_rotation_and_POV_chord": true,
         "rotation_scope_requires_positive_consumer_confirmation": true
       }
+    },
+    {
+      "name": "unknown_hover_camera_scope_fail_closed_menu_available",
+      "passed": true,
+      "details": {
+        "unknown_hover_blocks_primary_POV_combo_H_and_rotation_consumption": true,
+        "known_false_recovery_requires_release_and_first_A_X_menu_remains_available": true
+      }
     }
   ],
   "source_sha256": {
-    "singlehand.lua": "90819cf8c3a0e102c04c0049e328d7937d2f5427217e03b6b20aa2a20258e1e1"
+    "singlehand.lua": "21c5f6885ef015833cf99d33b7c0ec2068a8cbc7d9f0ca0a616b2a13b61887f8"
   },
   "source_unchanged_during_verification": true,
   "limits": "Reflection and factory mocks check contract/state logic only. They do not prove real Enhanced Input consumption, original native Trigger dispatch, game or headset behavior."

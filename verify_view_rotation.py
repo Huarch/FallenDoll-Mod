@@ -33,7 +33,7 @@ end
 f.config={singlehand={enabled=true,hand='Right'}}
 f.ctx={view_rotation_identity='world:pc:pawn',view_rotation_mode='H:free',pc=f.pc,pawn=f.pawn,
  view_rotation_allowed=true,view_movement_allowed=true,in_h_mode=true,in_dance=false,
- menu_open=false,tracking=true,view_rotation_time=f.time}
+ menu_open=false,tracking=true,view_rotation_time=f.time,ui_trigger_hover=false}
 function f.ctx.view_rotation_sample()
  f.sample_calls=f.sample_calls+1
  if f.bad_sample then return f.bad_sample end
@@ -334,6 +334,33 @@ def actual_state_with_adapter():
             'own_turn_readback_not_misidentified_as_external_change': True}
 
 
+def unknown_ui_hover_disarms_and_live_adapter_fails_closed():
+    for hand in ('Right','Left'):
+        f, _, c = unit(hand);start(f,c)
+        f.ctx.ui_trigger_hover=None
+        assert not tick(f,c,yaw=3).moved and not c.readiness().armed and len(f.turns)==0
+        f.ctx.ui_trigger_hover=False
+        assert not tick(f,c,yaw=5).moved
+        tick(f,c,trigger=0);tick(f,c,trigger=1,yaw=5)
+        assert tick(f,c,yaw=6).moved
+        f,lua,_,adapter,ctx=native(hand=hand)
+        lua.globals().f=f;lua.globals().HAND=hand
+        lua.execute(r'''
+local w=f.pawn['VRWidgetInteraction'..HAND]
+w.hover=true
+function w:GetHoveredWidgetComponent()error('UI hover unavailable')end
+''')
+        fresh=adapter.input_context(ctx)
+        assert fresh.ui_trigger_hover is None and not fresh.view_rotation_allowed and fresh.grip_allowed
+        fresh.ui_trigger_hover=False # Deliberately stale context; live getter still fails.
+        try:fresh.view_turn(3)
+        except Exception:pass
+        else:raise AssertionError('live unknown UI hover permitted an Actor write')
+        assert f.transform_calls==0
+    return {'unknown_UI_disarms_rotation_recovery_requires_release':True,
+            'actual_adapter_unknown_getter_blocks_fresh_and_stale_rotation_but_not_Grip':True}
+
+
 groups = [('release_hysteresis_baseline', held_release_and_baseline),
           ('yaw_wrap_clamp_and_discontinuity', yaw_wrap_and_limits),
           ('mode_menu_tracking_Grip_lifecycle', recovery_lifecycle),
@@ -343,7 +370,8 @@ groups = [('release_hysteresis_baseline', held_release_and_baseline),
           ('actual_adapter_relative_sample_full_eye_pivot', adapter_full_eye_pivot_and_relative_primary),
           ('actual_adapter_live_guards_clock_isolation', adapter_live_guards_and_clock_isolation),
           ('actual_Actor_transform_reflection_failure_scope', actual_transform_reflection_failures),
-          ('actual_module_with_adapter', actual_state_with_adapter)]
+          ('actual_module_with_adapter', actual_state_with_adapter),
+          ('unknown_UI_hover_state_and_live_adapter_fail_closed',unknown_ui_hover_disarms_and_live_adapter_fails_closed)]
 cases = []
 for name, test in groups:
     try:cases.append({'name': name, 'passed': True, 'details': test()})

@@ -344,6 +344,7 @@ local parent=obj('SceneComponent')
 local scene=obj('SceneComponent')
 local camera=obj('CameraComponent')
 for _,o in ipairs({parent,scene,camera}) do
+ o.world=world
  o.bAbsoluteLocation=false;o.bAbsoluteRotation=false;o.bAbsoluteScale=false
  function o:GetOwner() return pawn end
  function o:GetAttachParent() return self.parent end
@@ -517,6 +518,128 @@ def command_fixture(hand='Right'):
     return f,adapter,ctx
 
 
+def free_origin_fixture():
+    lua.globals().parent_transform=to_lua(transform((0,0,-88),quaternion(degrees=45)))
+    lua.globals().decode_quaternion=lambda q:to_lua(from_matrix_to_rotator(matrix(to_python(q))))
+    lua.globals().animation_transform=to_lua(transform((100,120,70),quaternion(degrees=90)))
+    f,adapter,_=command_fixture()
+    f.manager.owner=f.other_world
+    adapter.reset();adapter.refresh()
+    assert adapter.observe() is None
+    ctx=adapter.observe_menu(None)
+    assert ctx.menu_only and ctx.baseline_ready and ctx.origin_identity and ctx.write_scene is None
+    logs=[];con=controller_module.open(math3d,to_lua({'max_tracking_cm':1000}),logs.append)
+    return f,adapter,con,ctx,logs
+
+
+def first_POV_from_verified_free_origin():
+    f,adapter,con,free,_=free_origin_fixture()
+    baseline=to_python(free.read_scene())
+    for _ in range(3):con.step(adapter.observe_menu(adapter.observe()))
+    assert len(f.written)==0
+    # Ownership arrives only after the original first POV entry has modified Scene.
+    f.manager.owner=f.pc;f.manager.bInPOV=True
+    f.scene.RelativeLocation=to_lua(vector((20,-15,-160)))
+    scans=f.scans()
+    ctx=adapter.observe_menu(adapter.observe())
+    assert f.scans()==scans
+    assert ctx.origin_identity==free.origin_identity
+    con.step(ctx);after=adapter.observe()
+    assert con.is_calibrated(after) and len(f.written)==1
+    near(world_eye(to_python(after.parent_pose),to_python(after.read_scene()),to_python(after.head_pose)),
+         xyz(to_python(after.pawn_location)))
+    for _ in range(3):con.step(adapter.observe())
+    assert len(f.written)==1
+    f.manager.bInPOV=False
+    f.scene.RelativeLocation=to_lua(vector((0,0,0)));f.scene.RelativeRotation=to_lua({'Pitch':0,'Yaw':0,'Roll':0})
+    f.scene.RelativeScale3D=to_lua(vector((1,1,1)))
+    con.step(adapter.observe())
+    near(affine(to_python(adapter.observe().read_scene())),affine(baseline))
+    return {'unowned_staged_manager_idle_readonly_baseline_then_first_owned_POV_calibrates_without_extra_exit':True,
+            'complete_parent_frame_center_and_original_nonidentity_pose_restore':True,
+            'fallback_has_no_write_callback_or_continuous_centering':True,
+            'cached_staged_owner_promoted_next_frame_without_refresh_or_global_scan':True}
+
+
+def free_origin_identity_and_unknown_boundary():
+    for field in ('world','pc','pawn','scene','camera','parent'):
+        f,adapter,con,free,_=free_origin_fixture();con.step(free)
+        f[field].address+=1000
+        f.manager.owner=f.pc;f.manager.bInPOV=True;adapter.refresh()
+        ctx=adapter.observe();assert ctx.origin_identity!=free.origin_identity
+        con.step(ctx);assert not con.is_calibrated(ctx) and len(f.written)==0,field
+    for kind in ('unknown','dance','bad_hierarchy','bad_flags','read_fail','stale_context','missing_context'):
+        f,adapter,con,free,_=free_origin_fixture();con.step(free)
+        if kind=='unknown':f.manager.bInPOV=None
+        elif kind=='dance':f.pc.DanceManager=f.dance
+        elif kind=='bad_hierarchy':f.camera.parent=f.parent
+        elif kind=='bad_flags':f.camera.bAbsoluteLocation=True
+        elif kind=='read_fail':f.scene.RelativeLocation.X=float('nan')
+        elif kind=='stale_context':adapter.reset();adapter.refresh()
+        if kind=='missing_context':con.step(None)
+        elif kind in ('read_fail','stale_context'):con.step(free)
+        else:
+            unsafe=adapter.observe_menu(None);assert unsafe.baseline_ready is not True
+            con.step(unsafe)
+        f.manager.bInPOV=True;f.manager.owner=f.pc;f.pc.DanceManager=None
+        f.camera.parent=f.scene;f.camera.bAbsoluteLocation=False;f.scene.RelativeLocation=to_lua(vector((20,-15,-160)))
+        adapter.refresh();ctx=adapter.observe();con.step(ctx)
+        assert not con.is_calibrated(ctx) and len(f.written)==0,kind
+    return {'all_six_origin_identities_must_match_before_free_snapshot_transfer':True,
+            'unknown_dance_hierarchy_flags_invalid_read_old_refresh_or_missing_context_clears_only_free_candidate':True}
+
+
+def active_POV_never_migrates_baseline_to_new_manager():
+    f,adapter,con,free,_=free_origin_fixture();con.step(free)
+    f.manager.owner=f.pc;f.manager.bInPOV=True;adapter.refresh();ctx=adapter.observe();con.step(ctx)
+    assert con.is_calibrated(adapter.observe()) and len(f.written)==1
+    con.step(None)
+    assert con.is_calibrated(adapter.observe()) and len(f.written)==1
+    # Same origin identity is insufficient after the candidate became active POV.
+    f.manager.address+=1000;ctx=adapter.observe();assert ctx.origin_identity==free.origin_identity
+    con.step(ctx);assert not con.is_calibrated(ctx) and len(f.written)==1
+    return {'already_active_POV_baseline_not_transferred_when_manager_identity_changes':True}
+
+
+def cached_origin_promotion_local_unique_boundary():
+    for kind in ('ambiguous','foreign_world','nonlocal','foreign_pawn_owner'):
+        f,adapter,con,free,_=free_origin_fixture()
+        duplicate=None
+        if kind=='ambiguous':
+            duplicate=lua.eval('''function(f)
+                local o=f.obj('/Script/Angelscript.A_VR_HManager')
+                o.world=f.world;o.owner=f.other_world;o.bInPOV=false
+                function o:GetOwner()return self.owner end
+                f.managers[#f.managers+1]=o;return o
+            end''')(f)
+            adapter.refresh();free=adapter.observe_menu(adapter.observe())
+            assert free.baseline_ready is True
+        con.step(free)
+        f.manager.owner=f.pc;f.manager.bInPOV=True
+        if duplicate is not None:duplicate.owner=f.pc;duplicate.bInPOV=True
+        elif kind=='foreign_world':f.manager.world=f.other_world
+        elif kind=='nonlocal':f.pc.local_controlled=False
+        else:f.pawn.owner=f.other_world
+        scans=f.scans();ctx=adapter.observe()
+        assert ctx is None and f.scans()==scans,kind
+        con.step(adapter.observe_menu(ctx))
+        if duplicate is not None:f.managers[2]=None
+        f.manager.world=f.world;f.pc.local_controlled=True;f.pawn.owner=f.pc
+        adapter.refresh();ctx=adapter.observe();con.step(ctx)
+        assert not con.is_calibrated(ctx) and len(f.written)==0,kind
+    # A complete manager-owned dance context is not a pre-H Scene baseline.
+    f,adapter,_=command_fixture();f.pc.DanceManager=f.dance
+    ctx=adapter.observe();assert ctx.in_dance is True and ctx.in_pov is False
+    con=controller_module.open(math3d,to_lua({'max_tracking_cm':1000}),lambda _:None)
+    con.step(ctx)
+    f.pc.DanceManager=None;f.manager.bInPOV=True
+    ctx=adapter.observe();con.step(ctx)
+    assert not con.is_calibrated(ctx) and len(f.written)==0
+    return {'cached_promotion_rejects_ambiguity_foreign_world_nonlocal_and_foreign_pawn_owner':True,
+            'owned_nonPOV_dance_does_not_capture_scene_for_H_POV':True,
+            'failed_candidates_not_reused_after_valid_ownership_returns':True}
+
+
 def reflected_pov_commands():
     events={}
     for hand in ('Right','Left'):
@@ -639,6 +762,10 @@ case('real_reflected_pov_wrappers_selected_hand_and_enter_readback',reflected_po
 case('native_pov_enter_ui_ownership_world_class_and_unique_lookup',pov_enter_scope)
 case('missing_pov_reflection_does_not_call_non_reflected_helpers',missing_pov_reflection)
 case('real_dance_camera_input_wrappers_and_local_dancer_gates',reflected_dance_commands)
+case('first_POV_verified_free_origin_snapshot',first_POV_from_verified_free_origin)
+case('free_origin_complete_identity_unknown_and_stale_boundary',free_origin_identity_and_unknown_boundary)
+case('active_POV_manager_replacement_no_snapshot_transfer',active_POV_never_migrates_baseline_to_new_manager)
+case('cached_origin_promotion_local_unique_boundary',cached_origin_promotion_local_unique_boundary)
 
 unchanged=all((SCRIPTS/name).read_bytes()==data for name,data in tested_sources.items())
 result={'scope':'pure Lua executed via Lupa; independent NumPy affine transform oracle; no game/headset execution',

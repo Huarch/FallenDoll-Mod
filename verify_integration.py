@@ -100,7 +100,8 @@ menu.bVisible=false;menu.bLeftDrag=false;menu.bRightDrag=false
 menu.Widget=object('Widget',world);menu.Widget.collision=0
 function menu.Widget:GetCollisionEnabled()return self.collision end
 for _,name in ipairs({'VRWidgetInteractionLeft','VRWidgetInteractionRight'})do
- pawn[name]=object('WidgetInteraction',world);pawn[name].hover=false
+ pawn[name]=object('/Script/UMG.WidgetInteractionComponent',world);pawn[name].hover=false
+ pawn[name].GetOwner=function()return pawn end
  pawn[name].IsOverHitTestVisibleWidget=function(self)return self.hover end
 end
 manager.IMC_Default=object('IMC_Default',world)
@@ -236,7 +237,7 @@ local adapter={
  observe_menu=function(ctx)
   if not ctx and f.menu_fallback then
    ctx={key='menu:world:pc:pawn',revision=f.revision,pawn=pawn,pc=pc,in_pov=false,menu_only=true,
-        in_h_mode=false,tracking=true,default_input_active=nil}
+        in_h_mode=false,tracking=true,default_input_active=nil,baseline_ready=f.baseline_ready==true}
   end
   event('adapter.observe_menu',ctx);return ctx
  end,
@@ -245,6 +246,7 @@ local adapter={
   if ctx then
    ctx.in_dance=f.in_dance;ctx.menu_allowed=f.in_dance and f.dance_allowed
    ctx.menu_open=menu.bVisible;ctx.menu_visible=menu.bVisible
+   ctx.ui_trigger_hover=false -- This fixture supplies a successful empty UI hit.
   end
   event('adapter.input_context',ctx);return attach_grip(ctx)
  end,
@@ -496,7 +498,7 @@ def case(name,fn):
 def main_order():
     f,_=fixture();assert f.frame()==False
     order=events(f)
-    expected=['adapter.refresh','adapter.observe','controller.step','controller.is_calibrated','tracking.tick','adapter.observe_menu',
+    expected=['adapter.refresh','adapter.observe','adapter.observe_menu','controller.step','controller.is_calibrated','tracking.tick','adapter.observe_menu',
               'controller.is_calibrated','tracking.ready','adapter.input_context','dance.tick','single.tick','controls.tick','grip.tick','input.tick']
     assert order==expected,order
     assert f.tracking_seen_calibrated==True and f.controls_ctx.tracking_ready==True
@@ -535,7 +537,7 @@ def key_and_map_reset():
 
 def failure_transitions():
     f,_=fixture();f.fail_step=True;f.frame()
-    assert events(f)==['adapter.refresh','adapter.observe','controller.step']
+    assert events(f)==['adapter.refresh','adapter.observe','adapter.observe_menu','controller.step']
     assert any('calibration failed' in f.logs[i] for i in range(1,len(f.logs)+1))
     f,_=fixture();f.noctx=True;f.frame()
     assert f.controls_ctx is None and f.input_ctx is None
@@ -693,7 +695,7 @@ def assert_dance_menu_only(f):
     for i in range(1,len(f.events)+1):
         e=f.events[i]
         if e.name=='controller.step':
-            assert e.in_pov is None and e.menu_only is None,'menu fallback entered camera calibration step'
+            assert e.in_pov is None or (e.in_pov==False and e.menu_only==True),'dance fallback was treated as active POV'
         if e.name=='dance.toggle':
             assert e.in_pov==False and e.in_dance==True and e.menu_only==True
 
@@ -984,7 +986,36 @@ def new_h_controls_freshness_and_discard():
     failed,_=fixture();failed.new_controls=True;failed.mock_pose_allowed=True;failed.scope_failed=True
     failed.frame()
     assert failed.pose_ctx.pose_allowed==False and failed.controls_ctx.pose_stick_owned==False
+    failed.rotation_moved=True;clear(failed);failed.frame()
+    assert failed.pose_ctx.pose_allowed==False and failed.controls_ctx.pose_stick_owned==False
     return {'rotation_reobserved_before_pose_grip':True,'H_axes_owned_prevent_duplicate_snap':True,'map_discards_without_old_world_writes':True}
+
+def menu_callback_reobserve_before_controls():
+    f,lua=fixture();f.new_controls=True;f.mock_pose_allowed=True;f.scope_failed=True
+    lua.execute('''local f=...
+      f.adapter.menu_trigger_tick=function(ctx)
+        f.event('menu.trigger',ctx);f.revision=f.revision+1
+        return {changed=true,pressed=true,error='callback changed UI then failed'}
+      end
+    ''',f)
+    f.frame();order=events(f)
+    assert f.pose_ctx.revision==1 and f.grip_ctx.revision==1
+    assert f.pose_ctx.pose_allowed==False and f.controls_ctx.pose_stick_owned==False
+    assert f.grip_ctx.singlehand_suppress_grip==True
+    assert 'adapter.observe' in order[order.index('menu.trigger'):order.index('rotation.tick')]
+    return {'UI_mutation_or_partial_callback_failure_reobserved_before_remaining_controls':True,
+            'reobservation_cannot_restore_unconsumed_H_axes':True}
+
+def free_snapshot_fallback_tracking_boundary():
+    for ready in (False,True):
+        f,_=fixture();f.noctx=True;f.menu_fallback=True;f.baseline_ready=ready
+        f.frame()
+        tracking_event=next(f.events[i] for i in range(1,len(f.events)+1) if f.events[i].name=='tracking.tick')
+        assert tracking_event.menu_only==(True if ready else None)
+        assert tracking_event.in_pov==(False if ready else None)
+        controller_event=next(f.events[i] for i in range(1,len(f.events)+1) if f.events[i].name=='controller.step')
+        assert controller_event.menu_only==True
+    return {'unknown_fallback_does_not_imply_tracking_exit':True,'known_free_snapshot_reaches_controller_before_input':True}
 
 def visibility_after_commands_and_isolation():
     f,_=fixture();f.visibility_test=True
@@ -1002,6 +1033,8 @@ def visibility_after_commands_and_isolation():
     return {'post_input_visibility_correction':True,'failure_preserves_controls_then_recovers':True,'map_discards_no_old_world_writes':True}
 
 case('character_visibility_post_commands_failure_and_map_isolation',visibility_after_commands_and_isolation)
+case('menu_callback_mutation_reobserve_and_consumption_gates',menu_callback_reobserve_before_controls)
+case('free_snapshot_fallback_tracking_boundary',free_snapshot_fallback_tracking_boundary)
 case('H_controls_scope_rotation_fresh_observation_and_discard',new_h_controls_freshness_and_discard)
 case('main_calibrate_tracking_ready_controls_order',main_order)
 case('post_controls_fresh_observation_before_gesture',after_movement_menu_fresh)

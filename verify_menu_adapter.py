@@ -262,6 +262,48 @@ assert(f.trigger(1).error and f.wic.presses==1 and f.wic.releases==1)
 f.throw_stage=nil;f.trigger(1);assert(f.wic.presses==1)
 f.trigger(0);f.trigger(1);assert(f.wic.presses==2)
 ''','Right'),
+('Every native click callback marks changed before dispatch; polling alone stays unchanged',r'''
+assert(f.open())
+local idle=f.trigger(0);assert(idle.changed==false and idle.active)
+local started=f.trigger(1);assert(started.changed==true and started.pressed)
+local moved=f.trigger(1);assert(moved.changed==true and moved.pressed)
+local released=f.trigger(0);assert(released.changed==true and not released.pressed)
+assert(f.trigger(0).changed==false and f.trigger(.1).changed==false)
+''','Right'),
+('Inactive owned-release reports changed once; discarded owners never claim dispatch',r'''
+assert(f.open());f.trigger(0);f.trigger(1)
+f.ctx.menu_click_consumer_ready=false
+assert(f.trigger(1).changed==true and f.wic.releases==1)
+assert(f.trigger(1).changed==false and f.wic.releases==1)
+f.ctx.menu_click_consumer_ready=true;f.trigger(0);f.trigger(1)
+f.pc.VRPawn=f.obj('ReplacementPawn',f.world)
+assert(f.trigger(0).changed==false and f.wic.releases==1)
+''','Right'),
+('Started, Triggered and Completed errors retain the pre-dispatch changed flag',r'''
+for _,stage in ipairs({'start','move','release'})do
+ assert(f.open());f.trigger(0)
+ if stage~='start'then f.trigger(1)end
+ f.throw_stage=stage
+ local result=f.trigger(stage=='release' and 0 or 1)
+ assert(result.changed==true and result.error,stage)
+ f.throw_stage=nil;f.trigger(0);assert(f.open())
+end
+''','Right'),
+('Reobserved light Trigger pointer ownership remains explicit until paired release',r'''
+f.visible_ui();local c=f.adapter.input_context(f.ctx);assert(c.menu_pointer_pressed==false)
+f.trigger(0);assert(f.trigger(.22).pressed)
+c=f.adapter.input_context(f.ctx);assert(c.menu_pointer_pressed==true)
+f.trigger(.06);assert(f.adapter.input_context(f.ctx).menu_pointer_pressed==true)
+f.trigger(.05);assert(f.adapter.input_context(f.ctx).menu_pointer_pressed==false)
+''','Right'),
+('Reobserved pointer ownership refuses foreign WIC and a changed selected hand',r'''
+f.visible_ui();f.adapter.input_context(f.ctx);f.trigger(0);f.trigger(1)
+f.wic.owner=f.obj('ForeignPawn',f.world)
+assert(f.adapter.input_context(f.ctx).menu_pointer_pressed==false)
+f.wic.owner=f.pawn;assert(f.adapter.input_context(f.ctx).menu_pointer_pressed==true)
+f.config.singlehand.hand='Left';f.pawn.VRWidgetInteractionLeft=f.wic
+assert(f.adapter.input_context(f.ctx).menu_pointer_pressed==false)
+''','Right'),
 ('Deployment floating UI uses native pointer callbacks while MainMenu remains hidden',r'''
 local widget,owner=f.visible_ui()
 local c=f.adapter.input_context(f.ctx)

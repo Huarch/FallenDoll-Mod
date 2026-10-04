@@ -1,7 +1,7 @@
 {
   "passed": true,
   "offline_only": true,
-  "count": 26,
+  "count": 31,
   "cases": [
     {
       "name": "Right first menu binds local WIC and Aim with no left controller reads",
@@ -84,6 +84,26 @@
       "passed": true
     },
     {
+      "name": "Every native click callback marks changed before dispatch; polling alone stays unchanged",
+      "passed": true
+    },
+    {
+      "name": "Inactive owned-release reports changed once; discarded owners never claim dispatch",
+      "passed": true
+    },
+    {
+      "name": "Started, Triggered and Completed errors retain the pre-dispatch changed flag",
+      "passed": true
+    },
+    {
+      "name": "Reobserved light Trigger pointer ownership remains explicit until paired release",
+      "passed": true
+    },
+    {
+      "name": "Reobserved pointer ownership refuses foreign WIC and a changed selected hand",
+      "passed": true
+    },
+    {
       "name": "Deployment floating UI uses native pointer callbacks while MainMenu remains hidden",
       "passed": true
     },
@@ -109,7 +129,7 @@
     }
   ],
   "source_sha256": {
-    "adapter.lua": "902ba0ee47fc773b3b4070a5fcd1d66bb3e8d8e2a4489d0cf480af025cde3118",
+    "adapter.lua": "911508411c3bb91604d2762ba5ac5c363888ff87a53cfd1221ef3959370d04db",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,

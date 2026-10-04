@@ -87,11 +87,19 @@
         "actual_module_plus_actual_adapter_Hfree_and_POV": true,
         "own_turn_readback_not_misidentified_as_external_change": true
       }
+    },
+    {
+      "name": "unknown_UI_hover_state_and_live_adapter_fail_closed",
+      "passed": true,
+      "details": {
+        "unknown_UI_disarms_rotation_recovery_requires_release": true,
+        "actual_adapter_unknown_getter_blocks_fresh_and_stale_rotation_but_not_Grip": true
+      }
     }
   ],
   "source_sha256": {
-    "view_rotation.lua": "9b7ae29b8a3a3db34c3ab754165adf42e69e9c55f757572cf17efe074dd7cbb7",
-    "adapter.lua": "902ba0ee47fc773b3b4070a5fcd1d66bb3e8d8e2a4489d0cf480af025cde3118",
+    "view_rotation.lua": "6650b1f7061311259c1e765d4310db8d3a4201fbbefb83fd941e570cc83f1584",
+    "adapter.lua": "911508411c3bb91604d2762ba5ac5c363888ff87a53cfd1221ef3959370d04db",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,

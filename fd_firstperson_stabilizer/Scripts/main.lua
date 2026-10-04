@@ -85,13 +85,22 @@ local function prepared(ctx)
     ctx.menu_toggle=function(right)grip.reset(ctx);rotation.reset();pose.reset();return dance.toggle(ctx,right) end
     return ctx
 end
+local function consumed(ctx)
+    if not ctx then return nil end
+    local readiness=singlehand.readiness()
+    -- Re-observation must never grant a control whose native input gate is off.
+    if readiness.h_controls_scope~=true then ctx.pose_allowed=false;ctx.pose_stick_owned=false end
+    if readiness.view_rotation_scope~=true then ctx.view_rotation_allowed=false end
+    if ctx.menu_pointer_pressed==true then ctx.singlehand_suppress_grip=true end
+    return ctx
+end
 LoopInGameThreadAfterFrames(1,function()
     guarded(function()
         if discovery_dirty then adapter.refresh();discovery_dirty=false end
-        local ctx=adapter.observe()
+        local ctx=adapter.observe_menu(adapter.observe())
         controller.step(ctx)
         if ctx then ctx.calibrated=controller.is_calibrated(ctx) end
-        tracking.tick(ctx)
+        tracking.tick(ctx and (ctx.menu_only~=true or ctx.baseline_ready==true) and ctx or nil)
         ctx=prepared(ctx)
         dance.tick(ctx)
         local input_changed=false
@@ -114,36 +123,33 @@ LoopInGameThreadAfterFrames(1,function()
             return adapter.command(current,action)
         end)
         if input_changed then
-            ctx=adapter.observe()
+            ctx=adapter.observe_menu(adapter.observe())
             controller.step(ctx)
             if ctx then ctx.calibrated=controller.is_calibrated(ctx) end
-            tracking.tick(ctx)
+            tracking.tick(ctx and (ctx.menu_only~=true or ctx.baseline_ready==true) and ctx or nil)
             ctx=prepared(ctx)
         elseif ctx then ctx.singlehand_suppress_grip=singlehand.readiness().suppress_grip==true end
-        if ctx then
-            local readiness=singlehand.readiness()
-            -- Idle Trigger rotation must not consume the native idle stick.
-            if readiness.h_controls_scope~=true then ctx.pose_allowed=false;ctx.pose_stick_owned=false end
-            if readiness.view_rotation_scope~=true then ctx.view_rotation_allowed=false end
-        end
+        ctx=consumed(ctx)
         if ctx and type(adapter.menu_trigger_tick)=='function' then
             local readiness=singlehand.readiness()
             ctx.menu_click_consumer_ready=readiness.consumer_ready==true and readiness.menu_click_scope==true
-            adapter.menu_trigger_tick(ctx)
+            local clicked=adapter.menu_trigger_tick(ctx)
+            if clicked and clicked.changed then ctx=consumed(prepared(adapter.observe())) end
+            if ctx and clicked and clicked.pressed==true then ctx.singlehand_suppress_grip=true end
         end
         local turned=rotation.tick(ctx)
         if turned.moved then
             if touch then touch.reset()end
             grip.reset(ctx)
-            ctx=prepared(adapter.observe())
+            ctx=consumed(prepared(adapter.observe()))
         end
         pose.tick(ctx)
         local result=controls.tick(ctx)
         if touch and (result.moved or result.menu_requested)then touch.reset()end
         if result.menu_requested then grip.reset(ctx) end
-        if result.moved or result.menu_requested then ctx=prepared(adapter.observe()) end
+        if result.moved or result.menu_requested then ctx=consumed(prepared(adapter.observe())) end
         local movement=grip.tick(ctx)
-        if movement.moved then ctx=prepared(adapter.observe()) end
+        if movement.moved then ctx=consumed(prepared(adapter.observe())) end
         input.tick(ctx,function()
             if touch then touch.reset()end
             if ctx then
@@ -199,4 +205,4 @@ if config.shortcuts then
     bind(config.toggle_key,'toggle');bind(config.cycle_key,'cycle');bind(config.recenter_key,'recenter')
     bind(config.menu_key,'menu')
 end
-log('v0.6.3 candidate loaded. Native Playtest VR: floating UI Trigger, hover-independent Grip, idle Trigger turn, faster proportional pose controls and character hide setting. Left native controls and B/Y exit retained. No keyboard required. Headset/input consumption unverified.')
+log('v0.6.4 candidate loaded. Native Playtest VR: first-entry origin snapshot, fresh UI callbacks, strict Trigger ownership and bounded pose saves. Left native controls and B/Y exit retained. No keyboard required. Headset/input consumption unverified.')

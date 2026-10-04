@@ -39,8 +39,11 @@ function M.open(config,log)
     end
     local function finish(why)diagnostic(why);gesture=nil end
     local function report(r)if reason~=r then reason=r;log('POSE CONTROLS: '..r)end end
-    local function clear_speed()speed_last=nil;speed_pending=0;speed_direction=0 end
-    local function clear(r)finish(r);armed=false;active=false;last=nil;clear_speed();report(r)end
+    local function clear_speed(forget_budget)
+        speed_pending=0;speed_direction=0
+        if forget_budget then speed_last=nil end
+    end
+    local function clear(r)finish(r);armed=false;active=false;last=nil;clear_speed(true);report(r)end
     local function tick(ctx)
         local result={changed=false,active=false}
         local okay,problem=pcall(function()
@@ -75,7 +78,8 @@ function M.open(config,log)
             local dy=0
             if direction==0 then clear_speed()else
                 -- The native speed slider also saves player data. Keep its
-                -- repeat calls at 30 Hz, but respond on the first active frame.
+                -- repeat calls at 30 Hz, but respond on the initial active frame.
+                -- Ordinary neutral/deadzone does not reset the save budget.
                 -- Never apply an earlier direction after reversal/release.
                 if direction~=speed_direction then speed_pending=0;speed_direction=direction end
                 -- Drop excess at the callback bound; never replay it later.

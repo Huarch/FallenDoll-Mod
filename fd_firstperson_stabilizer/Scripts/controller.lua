@@ -76,11 +76,36 @@ function M.open(math3d,config,log)
                 and math3d.close(ctx.read_scene(),state.written)
         end,
         step=function(ctx)
-            if not ctx then return end
-            if ctx.in_dance==true and ctx.in_pov==true then return end
+            if not ctx then
+                if state and state.from_free==true then state=nil end
+                return
+            end
+            if ctx.menu_only==true then
+                -- Free VR can exist before a local HManager is owned. Capture
+                -- only its proven pre-entry origin, without any camera writes.
+                if ctx.baseline_ready~=true or type(ctx.origin_identity)~='string'
+                    or type(ctx.read_scene)~='function' then
+                    if state and state.from_free==true then state=nil end
+                    return
+                end
+                if state and state.from_free~=true then return end
+                local okay,baseline=pcall(function()return math3d.transform(ctx.read_scene())end)
+                if not okay then state=nil;report('WAIT: free origin snapshot unavailable');return end
+                state={key=ctx.key,origin_identity=ctx.origin_identity,from_free=true,
+                    in_pov=false,baseline=baseline,calibrated=false}
+                return
+            end
+            if ctx.in_dance==true then
+                if state and state.from_free==true then state=nil end
+                return
+            end
             if not state or state.key~=ctx.key then
-                state={key=ctx.key,in_pov=ctx.in_pov,baseline=nil,calibrated=false}
-                if ctx.in_pov then report('WAIT: Mod attached during POV; exit once to capture the original origin') end
+                local baseline=state and state.from_free==true and state.in_pov==false
+                    and type(ctx.origin_identity)=='string' and ctx.origin_identity==state.origin_identity
+                    and state.baseline or nil
+                state={key=ctx.key,in_pov=ctx.in_pov,baseline=baseline,calibrated=false}
+                if baseline then state.in_pov=false end
+                if ctx.in_pov and not baseline then report('WAIT: Mod attached during POV; exit once to capture the original origin') end
             end
             if not ctx.in_pov then
                 if state.in_pov and state.baseline and state.written then

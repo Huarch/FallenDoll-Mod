@@ -35,7 +35,9 @@
 
 `verify_menu_adapter.py` 执行实际 adapter Lua，包含左右主手、没有另一手对象、首次隐藏碰撞、动画保护、原生回调签名/顺序、初始 held、释放配对、反射缺失、追踪/消费丢失、对象替换和地图丢弃。完整 Grip/collision fixture 也验证了隐藏菜单清理后可通过实际移动回调做高度平移。
 
-`menu-adapter-verification.json` 记录 26 个独立测试组通过，`grip-adapter-verification.json` 记录 15 组通过。离线反射和消费 mock 没有证明真实 Quest 射线命中、物理同键消费或菜单点击效果；下一次头显检查应先确认首次 A 可独立打开，再验证 Trigger 点选、保持拖动、松开和左手原生菜单。
+`menu-adapter-verification.json` 记录 31 个独立测试组通过，`grip-adapter-verification.json` 记录 15 组通过。离线反射和消费 mock 没有证明真实 Quest 射线命中、物理同键消费或菜单点击效果；下一次头显检查应先确认首次 A 可独立打开，再验证 Trigger 点选、保持拖动、松开和左手原生菜单。
+
+v0.6.4 在任何实际点击回调前标记状态可能变化，主循环随即重观察并保留输入消费门槛。未知 UI 查询暂停新增转向与 POV 组合；轻扣 Trigger 的指针按下所有权可暂停 Grip，防止 .2 点击阈值与 .25 移动暂停阈值之间发生双操作。浮动 UI 丢失悬停仍会释放指针，可能提前终止拖动；完整捕获生命周期尚未实现。
 
 ## v0.6.3：待机 Grip 与部署 UI
 
