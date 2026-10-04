@@ -76,7 +76,7 @@
       "name": "H_scope_primary_axis_Trigger_keys_and_native_pass_through_gates",
       "passed": true,
       "details": {
-        "primary_Left_and_Right_axis_X_Y_and_plain_Trigger_consumers_are_Axis1D": true,
+        "primary_Left_and_Right_X_Y_actions_Axis1D_plain_Trigger_remains_off_outside_UI": true,
         "combined_Thumbstick_2D_Axis2D_matches_original_Default_physical_key": true,
         "no_secondary_axis_or_Trigger_and_no_B_Y_consumption_or_polling": true,
         "strict_scopes_disable_scalar_Down_to_1_1_and_2D_Down_to_1_5": [
@@ -101,7 +101,7 @@
       "name": "H_scope_camera_fire_menu_and_primary_release_reentry",
       "passed": true,
       "details": {
-        "camera_recenter_and_cycle_keep_plain_Trigger_consumption_during_held_transition": true,
+        "camera_recenter_and_cycle_keep_H_axes_but_do_not_consume_plain_Trigger": true,
         "menu_fire_immediately_disables_H_consumption_for_native_UI_Trigger": true,
         "initial_hold_and_menu_mode_reentry_cannot_fire_combo_until_primary_release": true,
         "H_protection_can_resume_without_firing_the_still_held_combo": true
@@ -159,20 +159,29 @@
       }
     },
     {
-      "name": "idle_rotation_and_floating_UI_priority",
+      "name": "idle_native_and_H_Grip_stick_consumption",
       "passed": true,
       "details": {
-        "idle_rotation_consumes_only_primary_Trigger_not_native_stick": true,
-        "visible_floating_UI_can_click_without_MainMenu_visibility": true,
-        "UI_hover_has_priority_over_rotation_and_POV_chord": true,
-        "rotation_scope_requires_positive_consumer_confirmation": true
+        "idle_X_Y_2D_and_plain_Trigger_all_native_even_when_deflected": true,
+        "H_Grip_horizontal_dominance_only_consumes_X_and_combined_2D": true,
+        "pure_Y_diagonal_Y_priority_neutral_and_held_Trigger_do_not_enable_turn_axes": true,
+        "owned_UI_click_scope_alone_enables_plain_Trigger": true
+      }
+    },
+    {
+      "name": "turn_axes_positive_echo_and_lifecycle",
+      "passed": true,
+      "details": {
+        "new_fifth_scope_requires_positive_axis_readback": true,
+        "stable_turn_axis_scope_never_rebuilds_context": true,
+        "unknown_native_preview_scope_keeps_turn_axes_off": true
       }
     },
     {
       "name": "unknown_hover_camera_scope_fail_closed_menu_available",
       "passed": true,
       "details": {
-        "unknown_hover_blocks_primary_POV_combo_H_and_rotation_consumption": true,
+        "unknown_hover_blocks_primary_POV_combo_H_pose_but_stick_permission_is_separate": true,
         "known_false_recovery_requires_release_and_first_A_X_menu_remains_available": true
       }
     },
@@ -186,7 +195,7 @@
     }
   ],
   "source_sha256": {
-    "singlehand.lua": "21c5f6885ef015833cf99d33b7c0ec2068a8cbc7d9f0ca0a616b2a13b61887f8"
+    "singlehand.lua": "de0204f0fec2e00112400768d34798aaab264ecfe2934240d26f9007b2cd4bfb"
   },
   "source_unchanged_during_verification": true,
   "limits": "Reflection and factory mocks check contract/state logic only. They do not prove real Enhanced Input consumption, original native Trigger dispatch, game or headset behavior."

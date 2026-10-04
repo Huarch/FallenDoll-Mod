@@ -30,17 +30,19 @@ f.config.singlehand.consumer_factory=function(actual_pc,profile_name,profile)
  f.creates=f.creates+1
  return {profile='touch',hand=profile.hand,prepared=f.prepared,
    ready=function()f.ready_calls=(f.ready_calls or 0)+1;return f.ready end,close=function()f.closes=f.closes+1 end,
-   set_scope=function(enabled,h_enabled,menu_enabled,view_enabled)
+   set_scope=function(enabled,h_enabled,menu_enabled,view_enabled,turn_axes_active)
     f.scope=enabled;f.scope_calls=f.scope_calls+1
     if f.legacy_scope then return f.scope_failure~=true end
     f.h_scope=h_enabled
     if f.bad_h_echo then return f.scope_failure~=true,not h_enabled end
-    return f.scope_failure~=true,h_enabled,menu_enabled,view_enabled
+    local axes_echo=turn_axes_active
+    if f.bad_axes_echo then axes_echo=not turn_axes_active end
+    return f.scope_failure~=true,h_enabled,menu_enabled,view_enabled,axes_echo
    end}
 end
 f.ctx={pc=pc,pawn=pawn,key='world:pc:pawn',singlehand_identity='one',singlehand_mode='pov:closed',
  singlehand_allowed=true,singlehand_tracked=true,in_pov=true,in_h_mode=true,
- tracking=true,menu_open=false,in_dance=false,menu_allowed=true,menu_ready=true,grip_allowed=true,ui_trigger_hover=false}
+ tracking=true,menu_open=false,in_dance=false,menu_allowed=true,menu_ready=true,grip_allowed=true,ui_trigger_hover=false,native_trigger_priority=false}
 function f.callback(ctx,action)assert(ctx==f.ctx);f.actions[#f.actions+1]=action;return true end
 local subsystem=object('Subsystem');local library=object('SubsystemLibrary')
 function subsystem:AddMappingContext(context,priority,options)
@@ -148,7 +150,7 @@ def selected_hand_and_native_buttons():
     f,m,_=fixture('Left');tick(f,m)
     f.down[akey('Left')]=True;tick(f,m);release(f,m,'Left');combo(f,m,'Left')
     assert actions(f)==['menu','recenter']
-    assert set(f.queries.keys())=={akey('Left'),key('Left','Thumbstick_Click'),key('Left','Grip_Axis'),key('Left','Trigger_Axis')}
+    assert set(f.queries.keys())=={akey('Left'),key('Left','Thumbstick_Click'),key('Left','Grip_Axis'),key('Left','Trigger_Axis'),key('Left','Thumbstick_X'),key('Left','Thumbstick_Y')}
     f.down[key('Left','Y_Click')]=True;f.down[key('Right','A_Click')]=True
     f.analog[key('Right','Grip_Axis')]=1;f.analog[key('Right','Trigger_Axis')]=1
     tick(f,m);assert actions(f)==['menu','recenter']
@@ -302,7 +304,7 @@ def h_scope_native_keys_and_pass_through_gates():
         f,m,_=fixture(hand,native=True)
         f.ctx.h_controls_scope_ready=True;tick(f,m)
         protected=h_mappings(f,hand)
-        assert all(abs(v.Action.Triggers[1].ActuationThreshold-.01)<1e-6 for v in protected)
+        assert all(abs(v.Action.Triggers[1].ActuationThreshold-(h_off_threshold(v) if v.Key.KeyName.text.endswith('Trigger_Axis') else .01))<1e-6 for v in protected)
         assert m.readiness().h_controls_scope is True
         names={f.mappings[i].Key.KeyName.text for i in range(1,len(f.mappings)+1)}
         opposite='Left' if hand=='Right' else 'Right'
@@ -311,7 +313,7 @@ def h_scope_native_keys_and_pass_through_gates():
         assert key(opposite,'Trigger_Axis') not in names
         assert key(opposite,'Grip_Axis') not in names
         assert key(hand,'B_Click' if hand=='Right' else 'Y_Click') not in names
-        assert set(f.queries.keys())=={akey(hand),key(hand,'Thumbstick_Click'),key(hand,'Grip_Axis'),key(hand,'Trigger_Axis')}
+        assert set(f.queries.keys())=={akey(hand),key(hand,'Thumbstick_Click'),key(hand,'Grip_Axis'),key(hand,'Trigger_Axis'),key(hand,'Thumbstick_X'),key(hand,'Thumbstick_Y')}
     for gate in ('menu_open','menu_visible','nonH','dance','unknown_dance','tracking','hand_tracking',
                  'singlehand_allowed','scope_missing','scope_false','scope_not_bool'):
         f,m,_=fixture(native=True);f.ctx.h_controls_scope_ready=True;tick(f,m)
@@ -332,7 +334,7 @@ def h_scope_native_keys_and_pass_through_gates():
         assert axis2d.Action.Triggers[1].ActuationThreshold>math.hypot(1.01,1.01)
         assert m.readiness().h_controls_scope is False and f.adds==1 and f.removes==0,gate
         rejected.append(gate)
-    return {'primary_Left_and_Right_axis_X_Y_and_plain_Trigger_consumers_are_Axis1D':True,
+    return {'primary_Left_and_Right_X_Y_actions_Axis1D_plain_Trigger_remains_off_outside_UI':True,
             'combined_Thumbstick_2D_Axis2D_matches_original_Default_physical_key':True,
             'no_secondary_axis_or_Trigger_and_no_B_Y_consumption_or_polling':True,
             'strict_scopes_disable_scalar_Down_to_1_1_and_2D_Down_to_1_5':rejected,
@@ -348,7 +350,7 @@ def h_scope_fire_release_and_reentry():
         elif action=='cycle':f.down[key('Right','Thumbstick_Click')]=True;tick(f,m)
         else:f.down[akey('Right')]=True;tick(f,m)
         assert actions(f)==[action]
-        assert all(abs(v.Action.Triggers[1].ActuationThreshold-(h_off_threshold(v) if action=='menu' else .01))<1e-6
+        assert all(abs(v.Action.Triggers[1].ActuationThreshold-(h_off_threshold(v) if action=='menu' or v.Key.KeyName.text.endswith('Trigger_Axis') else .01))<1e-6
                    for v in h_mappings(f,'Right'))
         assert m.readiness().h_controls_scope==(action!='menu')
     f,m,_=fixture(native=True)
@@ -361,7 +363,7 @@ def h_scope_fire_release_and_reentry():
     f.ctx.menu_open=False;f.ctx.singlehand_mode='H:closed';tick(f,m);tick(f,m)
     assert actions(f)==['recenter'] and m.readiness().h_controls_scope is True
     release(f,m);combo(f,m);assert actions(f)==['recenter','recenter']
-    return {'camera_recenter_and_cycle_keep_plain_Trigger_consumption_during_held_transition':True,
+    return {'camera_recenter_and_cycle_keep_H_axes_but_do_not_consume_plain_Trigger':True,
             'menu_fire_immediately_disables_H_consumption_for_native_UI_Trigger':True,
             'initial_hold_and_menu_mode_reentry_cannot_fire_combo_until_primary_release':True,
             'H_protection_can_resume_without_firing_the_still_held_combo':True}
@@ -493,30 +495,47 @@ def menu_trigger_scope_and_shared_frame_budget():
 
 
 def idle_rotation_does_not_consume_stick_and_ui_has_priority():
-    f,m,_=fixture(native=True);f.ctx.in_h_mode=False
-    f.ctx.view_rotation_allowed=True;f.ctx.view_movement_allowed=True
-    tick(f,m)
-    assert m.readiness().view_rotation_scope and not m.readiness().h_controls_scope
-    entries=h_mappings(f,'Right')
-    for entry in entries:
-        off=1.5 if entry.Action.ValueType==2 else 1.1
-        expected=.01 if entry.Key.KeyName.text.endswith('Trigger_Axis') else off
-        assert abs(entry.Action.Triggers[1].ActuationThreshold-expected)<1e-6
-    f.ctx.ui_trigger_hover=True;f.ctx.menu_click_route_ready=True
-    f.ctx.menu_visible=False;f.ctx.menu_open=False
-    tick(f,m)
-    assert m.readiness().menu_click_scope and not m.readiness().view_rotation_scope
-    f.ctx.in_h_mode=True;f.analog[key('Right','Grip_Axis')]=1
-    f.analog[key('Right','Trigger_Axis')]=1;tick(f,m)
-    assert actions(f)==[] # deployed-card UI cannot also fire POV chord
-    f,m,_=fixture();f.legacy_scope=True;f.ctx.in_h_mode=False
-    f.ctx.view_rotation_allowed=True;f.ctx.view_movement_allowed=True
-    result=tick(f,m)
-    assert result.error is not None and not m.readiness().view_rotation_scope
-    return {'idle_rotation_consumes_only_primary_Trigger_not_native_stick':True,
-            'visible_floating_UI_can_click_without_MainMenu_visibility':True,
-            'UI_hover_has_priority_over_rotation_and_POV_chord':True,
-            'rotation_scope_requires_positive_consumer_confirmation':True}
+    for hand in ('Right','Left'):
+        f,m,_=fixture(hand,native=True)
+        f.ctx.in_h_mode=False;f.ctx.view_rotation_allowed=True;f.ctx.view_movement_allowed=True
+        for x,y in ((0,1),(1,0),(1,1),(0,0)):
+            f.analog[key(hand,'Thumbstick_X')]=x;f.analog[key(hand,'Thumbstick_Y')]=y;tick(f,m)
+            assert not m.readiness().view_rotation_scope and not m.readiness().turn_axes_scope
+            assert all(abs(v.Action.Triggers[1].ActuationThreshold-h_off_threshold(v))<1e-6 for v in h_mappings(f,hand))
+        f.ctx.in_h_mode=True;tick(f,m)
+        assert m.readiness().view_rotation_scope and not m.readiness().turn_axes_scope
+        f.analog[key(hand,'Grip_Axis')]=1
+        for x,y,on in ((0,1,False),(1,1,False),(.7,.9,False),(.9,.2,True),(0,0,False)):
+            f.analog[key(hand,'Thumbstick_X')]=x;f.analog[key(hand,'Thumbstick_Y')]=y;tick(f,m)
+            assert m.readiness().turn_axes_scope==on
+            for v in h_mappings(f,hand):
+                eligible=v.Key.KeyName.text.endswith('Thumbstick_X') or v.Key.KeyName.text.endswith('Thumbstick_2D')
+                expected=.01 if eligible and on else h_off_threshold(v)
+                assert abs(v.Action.Triggers[1].ActuationThreshold-expected)<1e-6
+        f.analog[key(hand,'Thumbstick_X')]=1;f.analog[key(hand,'Trigger_Axis')]=.3;tick(f,m)
+        assert not m.readiness().turn_axes_scope
+        f.ctx.menu_click_route_ready=True;f.ctx.menu_pointer_pressed=True;f.ctx.ui_trigger_hover=True;tick(f,m)
+        assert m.readiness().menu_click_scope and not m.readiness().view_rotation_scope
+        for v in h_mappings(f,hand):
+            expected=.01 if v.Key.KeyName.text.endswith('Trigger_Axis') else h_off_threshold(v)
+            assert abs(v.Action.Triggers[1].ActuationThreshold-expected)<1e-6
+    return {'idle_X_Y_2D_and_plain_Trigger_all_native_even_when_deflected':True,
+            'H_Grip_horizontal_dominance_only_consumes_X_and_combined_2D':True,
+            'pure_Y_diagonal_Y_priority_neutral_and_held_Trigger_do_not_enable_turn_axes':True,
+            'owned_UI_click_scope_alone_enables_plain_Trigger':True}
+
+
+def turn_axes_positive_echo_and_lifecycle():
+    f,m,_=fixture();f.ctx.view_rotation_allowed=True;f.ctx.view_movement_allowed=True;tick(f,m)
+    f.bad_axes_echo=True;f.analog[key('Right','Grip_Axis')]=1;f.analog[key('Right','Thumbstick_X')]=1
+    r=tick(f,m);assert r.error and f.closes==1 and not m.readiness().turn_axes_scope
+    f,m,_=fixture(native=True);f.ctx.view_rotation_allowed=True;f.ctx.view_movement_allowed=True
+    f.analog[key('Right','Grip_Axis')]=1;f.analog[key('Right','Thumbstick_X')]=1;tick(f,m)
+    creates=f.creates;adds=f.adds
+    for _ in range(20):tick(f,m)
+    assert f.creates==creates and f.adds==adds and m.readiness().turn_axes_scope
+    f.ctx.native_trigger_priority=None;tick(f,m);assert not m.readiness().view_rotation_scope and not m.readiness().turn_axes_scope
+    return {'new_fifth_scope_requires_positive_axis_readback':True,'stable_turn_axis_scope_never_rebuilds_context':True,'unknown_native_preview_scope_keeps_turn_axes_off':True}
 
 
 def unknown_ui_blocks_camera_scopes_but_keeps_menu_access():
@@ -526,14 +545,14 @@ def unknown_ui_blocks_camera_scopes_but_keeps_menu_access():
         f.ctx.ui_trigger_hover=None
         release(f,m,hand);combo(f,m,hand)
         assert actions(f)==[] and not m.readiness().armed
-        assert not m.readiness().h_controls_scope and not m.readiness().view_rotation_scope
+        assert not m.readiness().h_controls_scope and m.readiness().view_rotation_scope
         f.ctx.ui_trigger_hover=False;tick(f,m)
         assert actions(f)==[] # Held on recovery cannot become a new POV command.
         release(f,m,hand);combo(f,m,hand)
         assert actions(f)==['recenter']
         release(f,m,hand);f.ctx.ui_trigger_hover=None;f.down[akey(hand)]=True
         tick(f,m);assert actions(f)==['recenter','menu']
-    return {'unknown_hover_blocks_primary_POV_combo_H_and_rotation_consumption':True,
+    return {'unknown_hover_blocks_primary_POV_combo_H_pose_but_stick_permission_is_separate':True,
             'known_false_recovery_requires_release_and_first_A_X_menu_remains_available':True}
 
 
@@ -578,7 +597,8 @@ for name,fn in [('Demo_A_combo_stick_press_edges',Demo_edges_and_repeat),
                 ('reflected_interface_with_TrivialObject_members',reflected_interface_contract),
                 ('opposite_native_Grip_pass_through_and_camera_owner_guard',opposite_native_controls_and_camera_owner_guard),
                 ('menu_Trigger_scope_and_shared_frame_budget',menu_trigger_scope_and_shared_frame_budget),
-                ('idle_rotation_and_floating_UI_priority',idle_rotation_does_not_consume_stick_and_ui_has_priority),
+                ('idle_native_and_H_Grip_stick_consumption',idle_rotation_does_not_consume_stick_and_ui_has_priority),
+                ('turn_axes_positive_echo_and_lifecycle',turn_axes_positive_echo_and_lifecycle),
                 ('unknown_hover_camera_scope_fail_closed_menu_available',unknown_ui_blocks_camera_scopes_but_keeps_menu_access),
                 ('existing_owned_UI_capture_retains_Trigger_consumption',existing_pointer_capture_retains_ui_consumption_without_new_camera_actions)]:
     try:cases.append({'name':name,'passed':True,'details':fn()})

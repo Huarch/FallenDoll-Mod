@@ -1,9 +1,9 @@
 {
   "passed": true,
-  "archive": "FallenDoll-BetterVR-Playtest-v0.6.5-candidate.zip",
-  "sha256": "a5fb14384bde5c0f4b294cbc3d0ae51dfa46c4078f9866d8843a7474944506e8",
-  "files": 61,
-  "bytes": 217957,
+  "archive": "FallenDoll-BetterVR-Playtest-v0.6.6-candidate.zip",
+  "sha256": "a459a531024db8bdfc0c4e82d86328b0a202d9b4a1dac8bc303617ba5c72ba8d",
+  "files": 63,
+  "bytes": 229877,
   "source_scripts": 18,
   "payload_hashes_verified": true,
   "archive_readback_verified": true,

@@ -52,11 +52,42 @@
       }
     },
     {
-      "name": "blocking_bone_point_radius_validation",
+      "name": "optional_bone_sphere_center_radius_validation",
       "passed": true,
       "details": {
-        "strict_blocking_hit_exact_known_bone_finite_point_radius_and_distance_checks": true,
+        "strict_finite_query_sphere_center_and_radius_checks": true,
+        "unused_native_surface_outputs_never_used_as_contact_position": true,
         "unknown_bone_can_have_contact_haptics_but_never_guessed_reaction": true
+      }
+    },
+    {
+      "name": "native_nonblocking_overlap_no_surface_outputs",
+      "passed": true,
+      "details": {
+        "actual_native_shape_three_out_refs_untouched_and_nonblocking_true_overlap_produces_bounded_haptic": true,
+        "sample_position_is_validated_sphere_center_not_surface_contact_point": true,
+        "None_empty_or_absent_HitResult_bone_allows_haptics_but_no_reaction_or_BoneOut_guess": true,
+        "false_overlap_remains_no_contact_on_both_selected_hand_presets": true
+      }
+    },
+    {
+      "name": "native_overlap_component_weakref_identity",
+      "passed": true,
+      "details": {
+        "OutHit_Component_uses_documented_FWeakObjectPtr_Get_with_actual_body_receiver_match": true,
+        "missing_foreign_invalid_unreadable_or_changed_owner_world_is_rejected_without_outputs": true,
+        "weak_reference_query_failure_retries_reads_and_requires_no_contact_before_haptic_recovery": true
+      }
+    },
+    {
+      "name": "bounded_touch_context_target_dispatch_diagnostics",
+      "passed": true,
+      "details": {
+        "specific_context_block_reasons_deduplicated_and_at_most_once_per_second": true,
+        "zero_vs_nonzero_target_scan_counts_only_on_change": true,
+        "first_native_finite_haptic_dispatch_per_lifecycle_logged_without_claiming_hardware_response": true,
+        "diagnostic_clock_is_independent_of_native_touch_time_and_has_no_input_side_effect": true,
+        "discovered_body_vs_hidden_unknown_hidden_or_collision_disabled_query_counts_distinguished": true
       }
     },
     {
@@ -136,7 +167,7 @@
     }
   ],
   "source_sha256": {
-    "touch_adapter.lua": "0722e9263a4b5817108511c89f6f0e7d5427977cf246f699a644060312a95210"
+    "touch_adapter.lua": "d24d654e7656e6fa39bcf4edc371c0363c43c67816596c0dc604c29f8f92603d"
   },
   "source_unchanged_during_verification": true,
   "limits": "Fixtures verify argument shape, reflected readback and guard logic only; no real SphereOverlap out marshalling, engine physics, buffer dispatch, body-part skeleton data, PlayTouch execution or headset comfort was tested."

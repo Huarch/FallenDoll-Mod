@@ -1,8 +1,28 @@
 {
   "passed": true,
   "offline_only": true,
-  "count": 37,
+  "count": 42,
   "cases": [
+    {
+      "name": "Native deployment preview reserves Trigger even without Widget hover",
+      "passed": true
+    },
+    {
+      "name": "Deployment floating UI uses original Trigger callbacks without custom double dispatch",
+      "passed": true
+    },
+    {
+      "name": "Preview foreign identities fail closed while missing native objects are inactive",
+      "passed": true
+    },
+    {
+      "name": "Late native timeline and animation readiness retry without first A menu workaround",
+      "passed": true
+    },
+    {
+      "name": "Closed native MainMenu stale hover ignores unavailable Actor bitfield without allowing foreign UI",
+      "passed": true
+    },
     {
       "name": "Right first menu binds local WIC and Aim with no left controller reads",
       "passed": true
@@ -153,7 +173,7 @@
     }
   ],
   "source_sha256": {
-    "adapter.lua": "7d8f311346afafb68ec4a19a149aeac522426f808a70e21adb9ef05eca0ef5de",
+    "adapter.lua": "b556804b907c7d0d4ef30df2dbedc060b7e4ff693df399e10e6fbbb520c38356",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,

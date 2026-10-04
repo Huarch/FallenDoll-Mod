@@ -15,7 +15,6 @@ local function vec(v)
     assert(v and finite(v.X) and finite(v.Y) and finite(v.Z),'non-finite contact position')
     return {X=v.X,Y=v.Y,Z=v.Z}
 end
-local function distance(a,b)return math.sqrt((a.X-b.X)^2+(a.Y-b.Y)^2+(a.Z-b.Z)^2)end
 local function name(v)
     if type(v)=='string'then return v end
     local ok,s=pcall(function()return v:ToString()end)
@@ -34,6 +33,7 @@ end
 function M.open(config,log)
     local options=config.touch_feedback or {}
     local state,last_error
+    local diagnostics={}
     local reflected={}
     local bone_parts={}
     for bone,part in pairs(options.bone_parts or {})do
@@ -47,6 +47,21 @@ function M.open(config,log)
         idle='/Script/Angelscript.U_AC_CharacterIdleManager',suit='/Script/Angelscript.U_AC_Suit',
         mesh='/Script/Engine.SkeletalMeshComponent'}
     local function report(s)if s~=last_error then last_error=s;log('TOUCH '..s)end end
+    local function diagnose(kind,message,limited)
+        local previous=diagnostics[kind] or {seen={}};diagnostics[kind]=previous
+        if previous.message==message then return end
+        if limited then
+            -- CPU clock is only for log throttling; all touch timing remains
+            -- the independently validated native real-time clock.
+            local okay,now=pcall(function()return os.clock()end)
+            if okay and finite(now) then
+                if previous.at and now-previous.at<1 then return end
+                previous.at=now
+            elseif previous.seen[message] then return end
+        end
+        previous.message=message;previous.seen[message]=true
+        log('TOUCH '..message)
+    end
     local function find(path)
         if not valid(reflected[path])then reflected[path]=StaticFindObject(path)end
         assert(valid(reflected[path]),'reflection unavailable: '..path);return reflected[path]
@@ -75,13 +90,18 @@ function M.open(config,log)
         assert(exact(pawn,paths.pawn) and exact(pc,paths.pc) and pc:IsLocalController()==true
             and same(pc.VRPawn,pawn) and same(pawn:GetOwner(),pc)
             and same(pc:GetWorld(),pawn:GetWorld()) and same(pc:GetViewTarget(),pawn),'local VR owner/view changed')
-        assert(pawn.bVRReady==true and ctx.tracking==true and ctx.menu_open==false
-            and ctx.ui_trigger_hover==false and ctx.menu_click_route_ready==false
-            and ctx.grip_active~=true and ctx.singlehand_suppress_grip~=true
-            and pawn.bHBlending==false,'touch feedback is not ready')
+        assert(pawn.bVRReady==true,'native VR pawn not ready')
+        assert(ctx.tracking==true,'HMD tracking unavailable')
+        assert(ctx.menu_open==false,'menu open or state unknown')
+        assert(ctx.ui_trigger_hover==false,'selected hand UI hover active or unknown')
+        assert(ctx.menu_click_route_ready==false,'UI click route active or unknown')
+        assert(ctx.grip_active~=true,'view Grip adjustment active')
+        assert(ctx.singlehand_suppress_grip~=true,'selected Trigger gesture active')
+        assert(pawn.bHBlending==false,'native H blend active or unknown')
         assert(ctx.in_pov~=true or (ctx.calibrated==true and ctx.tracking_ready==true),'POV hand not calibrated')
         assert(valid(mc) and valid(sphere) and same(mc:GetOwner(),pawn) and same(sphere:GetOwner(),pawn)
-            and same(sphere:GetAttachParent(),mc) and mc:IsTracked()==true,'selected hand collision hierarchy changed')
+            and same(sphere:GetAttachParent(),mc),'selected hand collision hierarchy changed')
+        assert(mc:IsTracked()==true,'selected hand tracking unavailable')
         if hand=='Right'then assert(same(pawn.R_MC_Hand,mc) and same(pawn.R_CollisionSphere,sphere),'right hand replaced')
         else assert(same(pawn.L_MC_Hand,mc) and same(pawn.L_CollisionSphere,sphere),'left hand replaced')end
         assert(sphere:GetCollisionEnabled()~=0,'hand collision disabled')
@@ -147,10 +167,13 @@ function M.open(config,log)
                 end
             end
         end
+        diagnose('targets','target scan: local female actors='..tostring(count)
+            ..'; eligible body meshes='..tostring(#state.targets))
         discover_idles(world)
     end
     local function part(bone)
         -- Exact native touch categories only. No substring or nearest-bone guesses.
+        if type(bone)~='string' then return nil end
         local value=bone_parts[bone:lower()]
         if value==nil then return nil end
         assert(value==0 or value==1 or value==2,'invalid native touch part mapping')
@@ -164,29 +187,50 @@ function M.open(config,log)
         local radius=sphere:GetScaledSphereRadius()
         assert(finite(radius) and radius>0 and radius<=25,'unsupported hand sphere radius')
         local found
+        local queried,positive,hidden,unknown,disabled,stale=0,0,0,0,0,0
+        local function query_diagnostic(ambiguous)
+            diagnose('query',string.format('query candidates: cached=%d queried=%d positive=%d hidden=%d hidden_unknown=%d collision_disabled=%d stale=%d ambiguous=%s',
+                #state.targets,queried,positive,hidden,unknown,disabled,stale,tostring(ambiguous==true)),true)
+        end
         for _,target in ipairs(state.targets)do
             local actor,body=target.actor,target.body
-            if exact(actor,paths.female) and same(actor:GetWorld(),ctx.pawn:GetWorld())
+            local candidate=exact(actor,paths.female) and same(actor:GetWorld(),ctx.pawn:GetWorld())
                 and same(main_body(actor),body) and same(body:GetOwner(),actor)
-                and actor.bHidden==false and body:GetCollisionEnabled()~=0 then
+            local allowed=false
+            if not candidate then stale=stale+1
+            elseif actor.bHidden==true then hidden=hidden+1
+            elseif actor.bHidden~=false then unknown=unknown+1
+            elseif body:GetCollisionEnabled()==0 then disabled=disabled+1
+            else allowed=true end
+            if allowed then
+                queried=queried+1
                 -- UE4SS requires a Lua table for every mutable Out parameter,
                 -- including FName&. BoneName comes from the returned HitResult.
                 local point,normal,bone,hit={},{},{},{}
                 local yes=body:K2_SphereOverlapComponent(center,radius,false,false,false,point,normal,bone,hit)
                 assert(type(yes)=='boolean','mesh overlap did not return a boolean')
                 if yes then
-                    assert(hit.bBlockingHit==true,'mesh overlap has no blocking hit')
+                    positive=positive+1
+                    local resolved,hit_component=pcall(function()return hit.Component:Get()end)
+                    assert(resolved and same(hit_component,body) and same(body:GetOwner(),actor)
+                        and same(body:GetWorld(),ctx.pawn:GetWorld())
+                        and same(actor:GetWorld(),ctx.pawn:GetWorld()) and same(main_body(actor),body),
+                        'mesh overlap component identity unavailable or changed')
+                    -- Current native overlap fills OutHit but never writes the
+                    -- separate point/normal/bone outputs. A successful overlap
+                    -- is contact even when its overlap response is nonblocking.
                     local bone_name=name(hit.BoneName)
-                    assert(bone_name and bone_name~='' and bone_name~='None','mesh contact bone unavailable')
-                    local location=vec(point)
-                    assert(distance(location,center)<=radius+1,'mesh contact outside hand sphere')
-                    if found then return {contact=false,position=center,hand_position=hand_position}end
+                    if bone_name=='' or (bone_name and bone_name:lower()=='none')then bone_name=nil end
+                    if found then query_diagnostic(true);return {contact=false,position=center,hand_position=hand_position}end
                     found={contact=true,target_key=key..':'..target.id,part=part(bone_name),
-                        position=location,hand_position=hand_position,bone=bone_name,
+                        -- This is the query sphere center, not a skin-surface
+                        -- point. Never infer a reaction bone from its proximity.
+                        position=center,hand_position=hand_position,bone=bone_name,
                         actor=actor,body=body,token=state}
                 end
             end
         end
+        query_diagnostic(false)
         return found or {contact=false,position=center,hand_position=hand_position}
     end
     local function pulse(ctx,hand,mc,sphere,key,amplitude,duration)
@@ -223,11 +267,15 @@ function M.open(config,log)
         -- Duration is carried by the finite native buffer. No stop callback,
         -- indefinite SetHapticsByValue, or old-world write is needed on reset.
         ctx.pc:PlayHapticEffect(state.effect,hand=='Right' and 1 or 0,amplitude,false)
+        if not state.haptic_dispatched then
+            state.haptic_dispatched=true
+            diagnose('haptic','finite haptic dispatched: '..hand..'; headset response unverified')
+        end
         return true
     end
     local function react(ctx,hand,mc,sphere,key,contact)
         authorize(ctx,hand,mc,sphere)
-        if not state or state.key~=key or contact.token~=state or ctx.in_pov==true
+        if not state or state.key~=key or contact.token~=state or contact.part==nil or type(contact.bone)~='string' or ctx.in_pov==true
             or ctx.in_h_mode~=false or ctx.in_dance==true or ctx.pawn.bOperateDisabled~=false then return false end
         local actor,body=contact.actor,contact.body
         if not exact(actor,paths.female) or not same(main_body(actor),body)then return false end
@@ -236,7 +284,8 @@ function M.open(config,log)
         local current=sample(ctx,hand,mc,sphere,key,ctx.touch_time)
         if current.contact~=true or current.target_key~=contact.target_key
             or not same(current.actor,actor) or not same(current.body,body)
-            or current.bone:lower()~=contact.bone:lower() or current.part~=contact.part then return false end
+            or type(current.bone)~='string' or current.bone:lower()~=contact.bone:lower()
+            or current.part~=contact.part then return false end
         local idle,owner
         for _,target in ipairs(state.targets)do
             if same(target.actor,actor) and same(target.body,body)then idle=target.idle;owner=target.idle_owner;break end
@@ -287,7 +336,7 @@ function M.open(config,log)
     local function context(ctx)
         if not ctx then return nil end
         ctx.touch_ready=false
-        if options.enabled~=true then return ctx end
+        if options.enabled~=true then diagnose('context','disabled by configuration',true);return ctx end
         local ok,problem=pcall(function()
             assert(config.singlehand and config.singlehand.enabled==true,'touch feedback requires selected-hand controls')
             local hand=config.singlehand.hand or 'Right';assert(hand=='Right' or hand=='Left','invalid selected hand')
@@ -307,10 +356,11 @@ function M.open(config,log)
             ctx.touch_haptic=function(a,d)return pulse(ctx,hand,mc,sphere,key,a,d)end
             ctx.touch_react=function(c)return react(ctx,hand,mc,sphere,key,c)end
         end)
-        if not ok then report('WAIT: '..tostring(problem))end
+        if not ok then diagnose('context','WAIT: '..tostring(problem),true)
+        else diagnose('context','context ready; selected '..tostring(config.singlehand.hand or 'Right'),true)end
         return ctx
     end
-    return {context=context,reset=function()state=nil;last_error=nil end,
-        discard=function()state=nil;last_error=nil end}
+    return {context=context,reset=function()state=nil;last_error=nil;diagnostics={} end,
+        discard=function()state=nil;last_error=nil;diagnostics={} end}
 end
 return M

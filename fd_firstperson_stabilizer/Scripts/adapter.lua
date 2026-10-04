@@ -50,6 +50,22 @@ function M.open(math3d,config,log)
     local function report(message)
         if message~=last_error then last_error=message;log(message) end
     end
+    local function native_trigger_priority(ctx)
+        local okay,result=pcall(function()
+            assert(ctx and local_vr_owner(ctx.pc,ctx.pawn),'native preview local owner changed')
+            local manager=ctx.pc.hPreviewManager
+            if not valid(manager) then return false end
+            assert(exact(manager,'/Script/Angelscript.A_VR_HPreviewManager')
+                and same(manager:GetWorld(),ctx.pawn:GetWorld()),'native preview manager is foreign')
+            local group=manager.preview
+            if not valid(group) then return false end
+            assert(exact(group,'/Script/Angelscript.A_VR_PreviewGroup')
+                and same(group:GetWorld(),ctx.pawn:GetWorld()),'native preview group is foreign')
+            return true
+        end)
+        if okay then return result end
+        report('Native preview Trigger priority unavailable: '..tostring(result));return nil
+    end
     local function input_event(ctx,name)
         assert(ctx and local_vr_owner(ctx.pc,ctx.pawn),'local VR input owner changed')
         local fn=StaticFindObject(paths.pawn..':'..name)
@@ -103,6 +119,11 @@ function M.open(math3d,config,log)
             if not valid(widget) then return false end
             assert(exact(widget,'/Script/UMG.WidgetComponent') and same(widget:GetWorld(),ctx.pawn:GetWorld()),'hovered UI component is foreign')
             local owner=widget:GetOwner()
+            -- Native hidden MainMenu can remain in the WIC result. Its own
+            -- closed state and cleared collision establish an inactive hit
+            -- without relying on UE4SS's cooked Actor bitfield conversion.
+            if same(owner,menu) and menu.bVisible==false and menu.bLeftDrag==false and menu.bRightDrag==false
+                and same(widget,menu.Widget) and widget:GetCollisionEnabled()==0 then return false end
             assert(valid(owner) and same(owner:GetWorld(),ctx.pawn:GetWorld()) and type(owner.bHidden)=='boolean','hovered UI owner is unknown')
             if owner.bHidden then return false end
             local visible=widget:IsVisible()
@@ -120,20 +141,25 @@ function M.open(math3d,config,log)
             or not same(menu:GetWorld(),ctx.pawn:GetWorld()) then return end
         local state=menu_hidden_initialization
         if not state or not same(state.menu,menu) then state={menu=menu};menu_hidden_initialization=state end
-        if state.done or state.attempted then return end
-        if menu.bVisible~=false or menu.bHidden~=true or menu.bLeftDrag~=false or menu.bRightDrag~=false then return end
-        state.attempted=true -- No repeated unsupported reflection calls per frame.
+        if state.done or state.blocked then return end
+        if state.wait and state.wait>0 then state.wait=state.wait-1;return end
+        if menu.bVisible~=false or menu.bLeftDrag~=false or menu.bRightDrag~=false then return end
+        state.wait=30 -- Retry delayed construction/active animation on a bounded observation budget.
         local okay,problem=pcall(function()
             local widget,timeline=menu.Widget,menu.OpenMenuAnimationTimeline
+            if not valid(widget) then return end
             assert(exact(widget,'/Script/UMG.WidgetComponent') and same(widget:GetOwner(),menu)
-                and same(widget:GetWorld(),ctx.pawn:GetWorld()),'initial hidden native menu Widget is unavailable or foreign')
+                and same(widget:GetWorld(),ctx.pawn:GetWorld()),'initial hidden native menu Widget is foreign')
             if widget:GetCollisionEnabled()==0 then state.done=true;return end
+            if not valid(timeline) then return end
             assert(exact(timeline,'/Script/Engine.TimelineComponent') and same(timeline:GetOwner(),menu)
                 and same(timeline:GetWorld(),ctx.pawn:GetWorld()),'initial hidden menu timeline is unavailable or foreign')
             local playing=StaticFindObject('/Script/Engine.TimelineComponent:IsPlaying')
             local position=StaticFindObject('/Script/Engine.TimelineComponent:GetPlaybackPosition')
             local collision=StaticFindObject('/Script/Engine.PrimitiveComponent:SetCollisionEnabled')
-            assert(valid(playing) and valid(position) and valid(collision),'initial hidden menu native timeline/collision reflection unavailable')
+            if not valid(playing) or not valid(position) or not valid(collision) then
+                state.blocked=true;error('initial hidden menu native timeline/collision reflection unavailable')
+            end
             if playing(timeline)~=false then return end
             local at=position(timeline)
             if not math3d.finite(at) or math.abs(at)>1e-6 then return end
@@ -144,7 +170,7 @@ function M.open(math3d,config,log)
             assert(widget:GetCollisionEnabled()==0,'initial hidden menu collision did not retain NoCollision')
             state.done=true;report('MENU INPUT: initialized hidden idle menu collision; native animations retained')
         end)
-        if not okay then report('MENU INPUT: initial hidden collision remains protected: '..tostring(problem)) end
+        if not okay then state.blocked=true;report('MENU INPUT: initial hidden collision remains protected: '..tostring(problem)) end
     end
     local menu_click_release
     local function menu_command(ctx,right)
@@ -206,7 +232,7 @@ function M.open(math3d,config,log)
                 and ctx.tracking==true and ctx.singlehand_tracked==true and ctx.menu_click_consumer_ready==true
                 and exact(menu,paths.menu) and same(menu:GetWorld(),ctx.pawn:GetWorld())
                 and (menu_capture_owner(ctx,state) or (menu.bVisible==true and menu.bActiveMenuHandRight==right)
-                    or (menu.bVisible==false and visible_ui_hover(ctx,hand)==true))
+                    or (menu.bVisible==false and native_trigger_priority(ctx)==false and visible_ui_hover(ctx,hand)==true))
             if not active then
                 menu_click_release(ctx,result);menu_click_state=nil;return
             end
@@ -779,10 +805,8 @@ function M.open(math3d,config,log)
             ctx.grip_allowed=ctx.view_movement_allowed
             ctx.view_turn=function(degrees)
                 current()
-                assert(ctx.ui_trigger_hover==false,'interactive UI owns Trigger rotation or hover is unknown')
-                for _,name in ipairs(primary and {primary} or {'Left','Right'}) do
-                    assert(visible_ui_hover(ctx,name)==false,'interactive UI acquired Trigger or hover became unknown before rotation write')
-                end
+                assert(native_trigger_priority(ctx)==false and not menu_capture_owner(ctx,menu_click_state),
+                    'native preview or owned UI press blocks stick rotation')
                 assert(math3d.finite(degrees) and math.abs(degrees)<=90,'invalid snap turn')
                 local setter=StaticFindObject('/Script/Engine.Actor:K2_SetActorTransform')
                 assert(valid(setter),'native Actor transform setter reflection unavailable')
@@ -817,26 +841,11 @@ function M.open(math3d,config,log)
             local mc
             if hand=='Right' then mc=ctx.pawn.R_MC_Hand else mc=ctx.pawn.L_MC_Hand end
             assert(valid(mc) and same(mc:GetOwner(),ctx.pawn),'selected rotation controller unavailable')
-            local library=StaticFindObject('/Script/Engine.Default__GameplayStatics')
-            local clock=StaticFindObject('/Script/Engine.GameplayStatics:GetRealTimeSeconds')
-            assert(valid(library) and valid(clock),'native view rotation clock unavailable')
-            local now=clock(library,ctx.pawn)
-            assert(math3d.finite(now) and now>=0,'invalid view rotation clock')
-            ctx.view_rotation_time=now
-            ctx.view_rotation_allowed=ctx.view_movement_allowed==true and ctx.in_dance~=true
-                and ctx.ui_trigger_hover==false and ctx.menu_click_route_ready~=true
+            assert(mc:IsTracked()==true,'selected stick controller tracking unavailable')
+            ctx.view_rotation_allowed=ctx.in_h_mode==true and ctx.view_movement_allowed==true and ctx.in_dance~=true
+                and ctx.native_trigger_priority==false and ctx.menu_pointer_pressed~=true
             ctx.view_rotation_reason=ctx.view_movement_reason
-                or ((ctx.ui_trigger_hover~=false or ctx.menu_click_route_ready==true) and 'interactive UI owns Trigger or hover is unknown' or nil)
-            ctx.view_rotation_sample=function()
-                assert(local_vr_owner(ctx.pc,ctx.pawn),'local VR view owner changed')
-                local current
-                if hand=='Right' then current=ctx.pawn.R_MC_Hand else current=ctx.pawn.L_MC_Hand end
-                assert(same(current,mc) and same(mc:GetOwner(),ctx.pawn),'selected rotation controller changed')
-                local yaw=mc.RelativeRotation.Yaw
-                local pawn_yaw=ctx.pawn:K2_GetActorRotation().Yaw
-                assert(math3d.finite(yaw) and math3d.finite(pawn_yaw),'non-finite native view yaw')
-                return {yaw=yaw,pawn_yaw=pawn_yaw,tracked=mc:IsTracked()==true}
-            end
+                or ((ctx.native_trigger_priority~=false or ctx.menu_pointer_pressed==true) and 'native preview or owned UI press blocks stick rotation' or nil)
         end)
         if not okay then ctx.view_rotation_allowed=false;ctx.view_rotation_reason=tostring(problem) end
     end
@@ -859,7 +868,7 @@ function M.open(math3d,config,log)
             ctx.singlehand_tracked=component:IsTracked()==true
             ctx.singlehand_allowed=ctx.grip_mode_known==true and ctx.grip_mode~=nil and ctx.tracking==true
                 and pawn.bVRReady==true and pawn.bHBlending==false and ctx.singlehand_tracked
-            ctx.singlehand_camera_allowed=ctx.singlehand_allowed and pawn.GrabIndex==0
+            ctx.singlehand_camera_allowed=ctx.singlehand_allowed and pawn.GrabIndex==0 and ctx.native_trigger_priority==false
             -- Menu access does not require permission to move the camera.
             -- The native menu wrapper retains its own mode/blend guards.
             ctx.singlehand_menu_allowed=ctx.tracking==true and pawn.bVRReady==true and ctx.singlehand_tracked
@@ -890,6 +899,7 @@ function M.open(math3d,config,log)
             ctx.menu_command=function(right)return menu_command(ctx,right)end
             ctx.stop_grab=function()return stop_grab(ctx)end
             ctx.in_h_mode=room_state(ctx.pawn)
+            ctx.native_trigger_priority=native_trigger_priority(ctx)
             ctx.menu_open=nil
             ctx.menu_visible=nil
             ctx.menu_toggle_ready=false;ctx.menu_primary_active=false;ctx.menu_click_route_ready=false;ctx.ui_trigger_hover=nil
@@ -912,7 +922,7 @@ function M.open(math3d,config,log)
                     if not invalid_press and (menu.bVisible==true or ctx.ui_trigger_hover==true or ctx.menu_pointer_pressed) then
                         local bound=menu_hand_binding(ctx,hand=='Right')
                         ctx.menu_click_route_ready=(ctx.menu_primary_active or ctx.menu_pointer_pressed
-                            or (menu.bVisible==false and ctx.ui_trigger_hover==true)) and bound
+                            or (menu.bVisible==false and ctx.native_trigger_priority==false and ctx.ui_trigger_hover==true)) and bound
                     end
                 else
                     local left,right=visible_ui_hover(ctx,'Left'),visible_ui_hover(ctx,'Right')

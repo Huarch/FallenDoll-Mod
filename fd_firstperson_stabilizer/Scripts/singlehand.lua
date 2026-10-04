@@ -18,7 +18,8 @@ function M.open(config,log)
     local h_controls_scope=false
     local menu_click_scope=false
     local view_rotation_scope=false
-    local applied_scope,applied_h,applied_menu,applied_view
+    local applied_scope,applied_h,applied_menu,applied_view,applied_turn_axes
+    local turn_axes_scope=false
     local logic={}
     local function report(v)if reason~=v then reason=v;log('SINGLE HAND: '..v)end end
     local function clear(mode)
@@ -34,17 +35,19 @@ function M.open(config,log)
         consumer_ready=false
         h_controls_scope=false
         menu_click_scope=false;view_rotation_scope=false
-        applied_scope=nil;applied_h=nil;applied_menu=nil;applied_view=nil
+        applied_scope=nil;applied_h=nil;applied_menu=nil;applied_view=nil;applied_turn_axes=nil;turn_axes_scope=false
     end
-    local function scope(enabled,h_enabled,menu_enabled,view_enabled)
+    local function scope(enabled,h_enabled,menu_enabled,view_enabled,turn_axes_active)
         if not binding then return false end
         h_enabled=h_enabled==true
         menu_enabled=menu_enabled==true
         view_enabled=view_enabled==true
+        turn_axes_active=view_enabled and turn_axes_active==true
         -- Native ready() has already checked the retained thresholds this frame.
         -- Do not rewrite the same reflected trigger properties on every tick.
-        if applied_scope==enabled and applied_h==h_enabled and applied_menu==menu_enabled and applied_view==view_enabled then return true end
-        local ok,v,h_retained,menu_retained,view_retained=pcall(binding.set_scope,enabled,h_enabled,menu_enabled,view_enabled)
+        if applied_scope==enabled and applied_h==h_enabled and applied_menu==menu_enabled and applied_view==view_enabled
+            and applied_turn_axes==turn_axes_active then return true end
+        local ok,v,h_retained,menu_retained,view_retained,axes_retained=pcall(binding.set_scope,enabled,h_enabled,menu_enabled,view_enabled,turn_axes_active)
         -- Legacy consumers can still provide the original chord-only scope.
         -- A new H-control request must positively confirm its separate gate.
         if not ok or v~=true or (h_enabled and h_retained~=true)
@@ -52,11 +55,15 @@ function M.open(config,log)
             or (menu_enabled and menu_retained~=true)
             or (menu_retained~=nil and menu_retained~=menu_enabled)
             or (view_enabled and view_retained~=true)
-            or (view_retained~=nil and view_retained~=view_enabled) then
+            or (view_retained~=nil and view_retained~=view_enabled)
+            or (turn_axes_active and axes_retained~=true)
+            or (axes_retained~=nil and axes_retained~=turn_axes_active) then
             close_binding();error('single-hand scope did not retain the requested chord/H-control gate threshold')
         end
         h_controls_scope=h_enabled;menu_click_scope=menu_enabled;view_rotation_scope=view_enabled
-        applied_scope=enabled;applied_h=h_enabled;applied_menu=menu_enabled;applied_view=view_enabled;return true
+        turn_axes_scope=turn_axes_active
+        applied_scope=enabled;applied_h=h_enabled;applied_menu=menu_enabled;applied_view=view_enabled
+        applied_turn_axes=turn_axes_active;return true
     end
     local function key(name)
         local okay,value=pcall(function()
@@ -127,7 +134,7 @@ function M.open(config,log)
             local v=context:MapKey(a,k);assert(v and same(v.Action,a),'single-hand MapKey did not retain the expected action')
         end
         local gate,gate_down,chord,trigger_down;local threshold=1.1
-        local h_downs={};local h_active=false;local menu_active=false;local view_active=false
+        local h_downs={};local h_active=false;local menu_active=false;local view_active=false;local turn_axes=false
         local ok,problem=pcall(function()
             local item;gate,item=action(1,false)
             gate_down=construct(c.down,gate);gate_down.ActuationThreshold=threshold
@@ -143,8 +150,8 @@ function M.open(config,log)
             assert(finite(trigger_down.ActuationThreshold) and math.abs(trigger_down.ActuationThreshold-0.01)<1e-5,'Trigger threshold write failed')
             set_triggers(trigger,ti,{chord,trigger_down});map(trigger,keys.trigger)
             map(action(0,true),keys.a);map(action(0,true),keys.stick)
-            for _,entry in ipairs({{key=keys.x,kind=1,off=1.1},{key=keys.y,kind=1,off=1.1},
-                {key=keys.trigger,kind=1,off=1.1,menu=true},{key=keys.xy,kind=2,off=1.5}})do
+            for _,entry in ipairs({{key=keys.x,kind=1,off=1.1,view=true},{key=keys.y,kind=1,off=1.1},
+                {key=keys.trigger,kind=1,off=1.1,menu=true},{key=keys.xy,kind=2,off=1.5,view=true}})do
                 -- Default input uses the combined 2D key. Its inactive gate
                 -- must exceed sqrt(2), including full diagonal axis values.
                 local h_action,hi=action(entry.kind,true)
@@ -152,7 +159,7 @@ function M.open(config,log)
                 assert(finite(down.ActuationThreshold) and math.abs(down.ActuationThreshold-entry.off)<1e-5,
                     'H-control threshold initialization failed')
                 set_triggers(h_action,hi,{down});map(h_action,entry.key)
-                h_downs[#h_downs+1]={trigger=down,off=entry.off,menu=entry.menu==true}
+                h_downs[#h_downs+1]={trigger=down,off=entry.off,menu=entry.menu==true,view=entry.view==true}
             end
             added=true -- roll back even if Add throws after its engine-side effect
             add_context(subsystem,context,priority,{bIgnoreAllPressedKeysUntilRelease=true,bForceImmediately=true,bNotifyUserSettings=false})
@@ -160,23 +167,25 @@ function M.open(config,log)
         end)
         if not ok then pcall(remove);error('single-hand consumer preparation failed: '..tostring(problem))end
         return {profile='touch',hand=hand,prepared=true,objects=objects,context=context,
-            set_scope=function(enabled,h_enabled,menu_enabled,view_enabled)
+            set_scope=function(enabled,h_enabled,menu_enabled,view_enabled,turn_axes_active)
                 assert(type(enabled)=='boolean' and valid(gate_down),'invalid chord scope/gate')
                 assert(type(h_enabled)=='boolean','invalid H-control scope')
                 assert(type(menu_enabled)=='boolean','invalid menu-click scope')
                 assert(type(view_enabled)=='boolean','invalid view rotation scope')
+                assert(type(turn_axes_active)=='boolean','invalid turn axis scope')
                 local requested=enabled and 0.8 or 1.1;gate_down.ActuationThreshold=requested
                 assert(finite(gate_down.ActuationThreshold) and math.abs(gate_down.ActuationThreshold-requested)<1e-5,'chord gate threshold write did not retain value')
                 for _,entry in ipairs(h_downs)do
                     local down=entry.trigger
-                    local requested_h=(h_enabled or ((menu_enabled or view_enabled) and entry.menu)) and 0.01 or entry.off
+                    local requested_h=((entry.menu and menu_enabled)
+                        or (not entry.menu and (h_enabled or (entry.view and view_enabled and turn_axes_active)))) and 0.01 or entry.off
                     assert(valid(down),'H-control trigger was replaced')
                     down.ActuationThreshold=requested_h
                     assert(finite(down.ActuationThreshold) and math.abs(down.ActuationThreshold-requested_h)<1e-5,
                         'H-control threshold write did not retain value')
                 end
-                threshold=requested;h_active=h_enabled;menu_active=menu_enabled;view_active=view_enabled
-                return true,h_enabled,menu_enabled,view_enabled
+                threshold=requested;h_active=h_enabled;menu_active=menu_enabled;view_active=view_enabled;turn_axes=turn_axes_active
+                return true,h_enabled,menu_enabled,view_enabled,turn_axes_active
             end,
             ready=function()
                 if not added or not valid(controller) or not valid(subsystem) or not valid(context)
@@ -187,7 +196,8 @@ function M.open(config,log)
                 end
                 for _,entry in ipairs(h_downs)do
                     local down=entry.trigger
-                    local expected_threshold=(h_active or ((menu_active or view_active) and entry.menu)) and 0.01 or entry.off
+                    local expected_threshold=((entry.menu and menu_active)
+                        or (not entry.menu and (h_active or (entry.view and view_active and turn_axes)))) and 0.01 or entry.off
                     if not valid(down) or not finite(down.ActuationThreshold)
                         or math.abs(down.ActuationThreshold-expected_threshold)>=1e-5 then return false end
                 end
@@ -258,6 +268,13 @@ function M.open(config,log)
         logic.a=a;logic.stick=stick;logic.grip=logic.grip and grip>release or grip>=press
         logic.trigger=logic.trigger and trigger>release or trigger>=press
         logic.holding=grip>release or trigger>release;logic.suppress_grip=trigger>release
+        local x=ctx.pc:GetInputAnalogKeyState(keys.x);local y=ctx.pc:GetInputAnalogKeyState(keys.y)
+        assert(finite(x) and finite(y) and math.abs(x)<=1.01 and math.abs(y)<=1.01,'invalid selected stick sample')
+        ctx.view_axis_x=x;ctx.view_axis_y=y;ctx.view_axis_grip=grip
+        local turn_dead=(config.view_rotation and config.view_rotation.deadzone) or .6
+        assert(finite(turn_dead) and turn_dead>0 and turn_dead<=1,'invalid view stick deadzone')
+        local horizontal=math.abs(x)>=turn_dead and math.abs(x)>math.abs(y)
+            and trigger<=release and (ctx.in_h_mode~=true or logic.grip)
         local closed=ctx.menu_open==false and ctx.menu_visible~=true
         local camera_permission=ctx.singlehand_allowed==true
         if ctx.singlehand_camera_allowed~=nil then camera_permission=ctx.singlehand_camera_allowed==true end
@@ -265,8 +282,8 @@ function M.open(config,log)
             and ctx.ui_trigger_hover==false and ctx.menu_click_route_ready~=true
         scope(camera_ready,camera_ready and ctx.in_dance==false and ctx.h_controls_scope_ready==true,
             ctx.menu_click_route_ready==true,
-            camera_permission and ctx.view_rotation_allowed==true and ctx.view_movement_allowed==true
-                and ctx.ui_trigger_hover==false and ctx.menu_click_route_ready~=true and closed)
+            camera_permission and ctx.in_h_mode==true and ctx.view_rotation_allowed==true and ctx.view_movement_allowed==true
+                and ctx.native_trigger_priority==false and ctx.menu_pointer_pressed~=true and closed,horizontal)
         local buttons_armed=logic.button_armed
         if not a and not stick then logic.button_armed=true end
         if grip<=release and trigger<=release then logic.combo_armed=true end
@@ -316,6 +333,7 @@ function M.open(config,log)
                 h_controls_scope=h_controls_scope,
                 menu_click_scope=menu_click_scope,
                 view_rotation_scope=view_rotation_scope,
+                turn_axes_scope=turn_axes_scope,
                 armed=logic.combo_armed,button_armed=logic.button_armed,holding=logic.holding==true,
                 suppress_grip=logic.suppress_grip==true,experimental=options.experimental_native_mapping==true}
         end,

@@ -399,11 +399,11 @@ function w:GetHoveredWidgetComponent()if KIND=='background'then return nil end;r
             close(current.grip_move(old,proposed), {'X':proposed.X,'Y':proposed.Y,'Z':proposed.Z})
             if kind == 'visible':
                 current.ui_trigger_hover=False # UI became visible after the context sample.
-                rejected(lambda: current.view_turn(15))
-                assert f.transform_calls == 0, 'live visible UI must block a stale rotation context'
-        assert f.move_calls == 4 and f.transform_calls == 0, mode
+                assert current.view_turn(15) is True
+                assert f.transform_calls == 1, 'hover alone must not claim native Trigger ownership'
+        assert f.move_calls == 4 and f.transform_calls == 1, mode
     return {'idle_Hfree_POV_background_hidden_visible_unknown_hover_preserve_Grip_XYZ': True,
-            'live_visible_UI_blocks_rotation_even_when_context_hover_is_stale_false': True,
+            'live_visible_UI_hover_alone_does_not_block_rotation': True,
             'actual_menu_visibility_drag_collision_gates_remain_covered_separately': True}
 
 

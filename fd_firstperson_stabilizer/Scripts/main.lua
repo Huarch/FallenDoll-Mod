@@ -99,9 +99,15 @@ local function prepared(ctx)
         ctx.view_rotation_allowed=false;ctx.view_rotation_reason='view rotation module disabled'
     end
     ctx=pose_adapter.context(ctx)
+    if ctx.native_trigger_priority~=false then
+        ctx.pose_allowed=false;ctx.pose_reason='native preview owns interaction or preview state is unknown'
+    end
     ctx.h_controls_scope_ready=ctx.in_h_mode==true and ctx.pose_allowed==true
     -- H stick axes now belong to animation controls. Never also snap-turn POV.
     ctx.pose_stick_owned=ctx.h_controls_scope_ready==true
+    ctx.stick_view_owned=ctx.in_h_mode==true and rotation_available
+        and config.singlehand and config.singlehand.enabled==true
+        and not (config.view_rotation and config.view_rotation.enabled==false)
     ctx.grip_active=grip.readiness().grabbing==true
     ctx.singlehand_suppress_grip=singlehand.readiness().suppress_grip==true
     ctx.before_menu=function()grip.reset(ctx);rotation.reset();pose.reset() end
@@ -114,6 +120,7 @@ local function consumed(ctx)
     -- Re-observation must never grant a control whose native input gate is off.
     if readiness.h_controls_scope~=true then ctx.pose_allowed=false;ctx.pose_stick_owned=false end
     if readiness.view_rotation_scope~=true then ctx.view_rotation_allowed=false end
+    ctx.stick_axes_consumed=readiness.turn_axes_scope==true or readiness.h_controls_scope==true
     if ctx.menu_pointer_pressed==true then ctx.singlehand_suppress_grip=true end
     return ctx
 end
@@ -166,6 +173,7 @@ LoopInGameThreadAfterFrames(1,function()
             grip.reset(ctx)
             ctx=consumed(prepared(adapter.observe()))
         end
+        if ctx and turned.grip_suppressed==true then ctx.singlehand_suppress_grip=true end
         pose.tick(ctx)
         local result=controls.tick(ctx)
         if touch and (result.moved or result.menu_requested)then touch.reset()end
@@ -228,4 +236,4 @@ if config.shortcuts then
     bind(config.toggle_key,'toggle');bind(config.cycle_key,'cycle');bind(config.recenter_key,'recenter')
     bind(config.menu_key,'menu')
 end
-log('v0.6.5 candidate loaded. Native Playtest VR: retained UI pointer drag, guarded free-origin restore, touch recovery and isolated optional initialization. Left native controls and B/Y exit retained. No keyboard required. Headset/input consumption unverified.')
+log('v0.6.6 candidate loaded. Native Playtest VR: native preview Trigger priority, startup menu recovery, stick view turn (H: Grip+stick) and corrected overlap haptics. Trigger hand-yaw removed. Left native controls and B/Y exit retained. No keyboard required. Headset dispatch unverified; character reaction entry unavailable in this build.')

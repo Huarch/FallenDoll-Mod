@@ -123,9 +123,16 @@ function f.female(world)
   f.queries[#f.queries+1]={body=self,center=center,radius=radius,point=point,normal=normal,bone=bone,hit=hit}
   if self.throw_query then error('overlap query exception')end
   if self.overlap==true then
-   local p=self.point or center;point.X=p.X;point.Y=p.Y;point.Z=p.Z
-   normal.X=1;normal.Y=0;normal.Z=0;bone[1]=make_fname(self.bone_out or self.bone)
-   hit.bBlockingHit=self.blocking;hit.BoneName=make_fname(self.bone)
+   -- Current native implementation leaves these three output refs untouched.
+   if self.write_unused_outs then
+    local p=self.point or center;point.X=p.X;point.Y=p.Y;point.Z=p.Z
+    normal.X=1;normal.Y=0;normal.Z=0;bone[1]=make_fname(self.bone_out or self.bone)
+   end
+   hit.bBlockingHit=self.blocking
+   if not self.no_hit_component then
+    hit.Component={Get=function()return self.hit_component or self end}
+   end
+   if not self.no_hit_bone then hit.BoneName=make_fname(self.bone)end
   end
   return self.overlap
  end
@@ -262,7 +269,7 @@ def mutable_out_tables_and_hit_bone_source():
     for hand in ('Right', 'Left'):
         f, module, _ = fixture(hand)
         before=f.name_input_calls or 0
-        f.actor.body.bone_out='hip'
+        f.actor.body.bone_out='hip';f.actor.body.write_unused_outs=True
         hit=contact(f,module,bone='head')
         assert hit.bone=='head' and hit.part==0
         assert (f.name_input_calls or 0)==before
@@ -418,24 +425,19 @@ def floating_ui_and_foreign_view_pause_contact_until_clear():
             'stale_world_during_read_recovers_only_after_explicit_no_contact':True}
 
 
-def blocking_bone_point_and_radius_validation():
-    for mutate in [lambda f: setattr(f.actor.body, 'blocking', False),
-                   lambda f: setattr(f.actor.body, 'blocking', 1),
-                   lambda f: setattr(f.actor.body, 'bone', 'None'),
-                   lambda f: setattr(f.actor.body, 'bone', ''),
-                   lambda f: setattr(f.R_sphere, 'radius', 0),
+def optional_bone_sphere_center_and_radius_validation():
+    for mutate in [lambda f: setattr(f.R_sphere, 'radius', 0),
                    lambda f: setattr(f.R_sphere, 'radius', 25.01),
                    lambda f: setattr(f.R_sphere, 'radius', float('nan')),
                    lambda f: setattr(f.R_sphere.position, 'X', float('inf'))]:
         f, module, _ = fixture();f.actor.body.overlap = True;mutate(f)
         raises(lambda: context(f, module).touch_sample())
         assert len(f.plays) == 0 and len(f.reactions) == 0
-    f, module, lua = fixture();f.actor.body.overlap = True
-    f.actor.body.point = lua.table_from({'X': 24, 'Y': 0, 'Z': 0})
-    raises(lambda: context(f, module).touch_sample())
-    f, module, lua = fixture();f.actor.body.overlap = True
-    f.actor.body.point = lua.table_from({'X': 10, 'Y': float('nan'), 'Z': 0})
-    raises(lambda: context(f, module).touch_sample())
+    for point in ({'X':24,'Y':0,'Z':0},{'X':10,'Y':float('nan'),'Z':0}):
+        f, module, lua=fixture();f.actor.body.overlap=True;f.actor.body.write_unused_outs=True
+        f.actor.body.point=lua.table_from(point)
+        hit=context(f,module).touch_sample()
+        assert hit.contact is True and hit.position.X==f.R_sphere.position.X and hit.position.Y==0
     f, module, _ = fixture()
     hit = contact(f, module, bone='unknownBone')
     assert hit.part is None
@@ -444,8 +446,132 @@ def blocking_bone_point_and_radius_validation():
     assert contact(f, module).contact is True
     f, module, lua = fixture();f.config.touch_feedback.bone_parts.head = 3
     raises(lambda: lua.execute(SOURCE.decode('utf-8')).open(f.config, f.log))
-    return {'strict_blocking_hit_exact_known_bone_finite_point_radius_and_distance_checks': True,
+    return {'strict_finite_query_sphere_center_and_radius_checks': True,
+            'unused_native_surface_outputs_never_used_as_contact_position':True,
             'unknown_bone_can_have_contact_haptics_but_never_guessed_reaction': True}
+
+
+def native_nonblocking_overlap_without_surface_outputs():
+    for hand in ('Right','Left'):
+        for bone in ('head','None','',None):
+            f,module,lua=fixture(hand)
+            feedback=lua.execute((ROOT/'fd_firstperson_stabilizer/Scripts/touch_feedback.lua').read_text(encoding='utf-8')).open(f.config,f.log)
+            feedback.tick(context(f,module,0));assert feedback.readiness().armed
+            f.actor.body.blocking=False;f.actor.body.overlap=True
+            f.actor.body.bone='head' if bone is None else bone;f.actor.body.no_hit_bone=bone is None
+            result=feedback.tick(context(f,module,.04))
+            assert result.haptic is True and len(f.plays)==1 and f.forbidden==0
+            query=f.queries[len(f.queries)]
+            assert query.point.X is None and query.normal.X is None and query.bone[1] is None
+            sample=f.ctx.touch_sample()
+            sphere=f.R_sphere if hand=='Right' else f.L_sphere
+            assert sample.contact is True and sample.position.X==sphere.position.X
+            if bone!='head':
+                assert sample.part is None and sample.bone is None
+                assert f.ctx.touch_react(sample) is False
+                result=feedback.tick(context(f,module,.35))
+                assert result.reaction_attempted is False and len(f.reactions)==0
+            f.actor.body.overlap=False
+            miss=context(f,module,.4).touch_sample();assert miss.contact is False
+    return {'actual_native_shape_three_out_refs_untouched_and_nonblocking_true_overlap_produces_bounded_haptic':True,
+            'sample_position_is_validated_sphere_center_not_surface_contact_point':True,
+            'None_empty_or_absent_HitResult_bone_allows_haptics_but_no_reaction_or_BoneOut_guess':True,
+            'false_overlap_remains_no_contact_on_both_selected_hand_presets':True}
+
+
+def native_overlap_component_weakref_identity():
+    for kind in ('missing','foreign_mesh','foreign_owner','foreign_world','invalid','unreadable'):
+        f,module,lua=fixture();f.actor.body.overlap=True
+        if kind=='missing':f.actor.body.no_hit_component=True
+        elif kind=='foreign_mesh':f.actor.body.hit_component=f.female().body
+        elif kind=='foreign_owner':
+            f.actor.body.K2_SphereOverlapComponent=lua.eval('''function(original,f)
+                return function(self,...)
+                    local yes=original(self,...);self.owner=f.pawn;return yes
+                end
+            end''')(f.actor.body.K2_SphereOverlapComponent,f)
+        elif kind=='foreign_world':
+            f.actor.body.K2_SphereOverlapComponent=lua.eval('''function(original,f)
+                return function(self,...)
+                    local yes=original(self,...);self.world=f.other_world;return yes
+                end
+            end''')(f.actor.body.K2_SphereOverlapComponent,f)
+        elif kind=='invalid':
+            invalid=f.female().body;invalid.valid=False;f.actor.body.hit_component=invalid
+        else:
+            f.actor.body.K2_SphereOverlapComponent=lua.eval('''function(original)
+                return function(self,center,radius,a,b,c,point,normal,bone,hit)
+                    local yes=original(self,center,radius,a,b,c,point,normal,bone,hit)
+                    hit.Component={Get=function()error('stale weak component')end};return yes
+                end
+            end''')(f.actor.body.K2_SphereOverlapComponent)
+        raises(lambda:context(f,module).touch_sample())
+        assert len(f.plays)==0 and len(f.reactions)==0,kind
+    f,module,lua=fixture()
+    feedback=lua.execute((ROOT/'fd_firstperson_stabilizer/Scripts/touch_feedback.lua').read_text(encoding='utf-8')).open(f.config,f.log)
+    feedback.tick(context(f,module,0));assert feedback.readiness().armed
+    f.actor.body.overlap=True;f.actor.body.no_hit_component=True
+    result=feedback.tick(context(f,module,.04))
+    assert result.query_error is not None and result.error is None
+    assert not feedback.readiness().armed and len(f.plays)==0
+    f.actor.body.no_hit_component=False
+    result=feedback.tick(context(f,module,.08))
+    assert result.error is None and not result.haptic
+    f.actor.body.overlap=False;feedback.tick(context(f,module,.12))
+    assert feedback.readiness().armed
+    f.actor.body.overlap=True;result=feedback.tick(context(f,module,.16))
+    assert result.haptic is True and len(f.plays)==1
+    return {'OutHit_Component_uses_documented_FWeakObjectPtr_Get_with_actual_body_receiver_match':True,
+            'missing_foreign_invalid_unreadable_or_changed_owner_world_is_rejected_without_outputs':True,
+            'weak_reference_query_failure_retries_reads_and_requires_no_contact_before_haptic_recovery':True}
+
+
+def bounded_touch_diagnostics():
+    gates=[('tracking',False,'HMD tracking unavailable'),('menu_open',True,'menu open or state unknown'),
+           ('ui_trigger_hover',True,'selected hand UI hover active or unknown'),
+           ('menu_click_route_ready',True,'UI click route active or unknown'),
+           ('grip_active',True,'view Grip adjustment active'),
+           ('singlehand_suppress_grip',True,'selected Trigger gesture active')]
+    for field,value,reason in gates:
+        f,module,lua=fixture();lua.execute('os.clock=function()return diagnostic_time end')
+        lua.globals().diagnostic_time=0;f.ctx[field]=value
+        assert module.context(f.ctx).touch_ready is False
+        assert len(f.logs)==1 and reason in f.logs[1]
+        for _ in range(100):module.context(f.ctx)
+        assert len(f.logs)==1 and len(f.queries)==0 and len(f.plays)==0
+        f.ctx[field]=False if field not in ('tracking',) else True
+        for _ in range(100):module.context(f.ctx)
+        assert len(f.logs)==1
+        lua.globals().diagnostic_time=1
+        assert module.context(f.ctx).touch_ready is True and len(f.logs)==2
+    for mutate,reason in [(lambda f:setattr(f.R_mc,'tracked',False),'selected hand tracking unavailable'),
+                          (lambda f:setattr(f.pawn,'bHBlending',True),'native H blend active or unknown')]:
+        f,module,_=fixture();mutate(f);module.context(f.ctx)
+        assert reason in f.logs[1]
+    f,module,lua=fixture();f.actors=lua.table_from([])
+    context(f,module,0).touch_sample()
+    target_logs=lambda:[v for _,v in f.logs.items() if 'target scan:' in v]
+    assert len(target_logs())==1 and 'eligible body meshes=0' in target_logs()[0]
+    for now in (.1,.3,.8):context(f,module,now).touch_sample()
+    assert len(target_logs())==1
+    f.actors=lua.table_from([f.actor]);context(f,module,1).touch_sample()
+    assert len(target_logs())==2 and 'eligible body meshes=1' in target_logs()[1]
+    context(f,module,2).touch_sample();assert len(target_logs())==2
+    for _ in range(5):assert f.ctx.touch_haptic(.16,.04) is True
+    pulses=[v for _,v in f.logs.items() if 'finite haptic dispatched:' in v]
+    assert len(pulses)==1 and 'Right' in pulses[0] and 'unverified' in pulses[0]
+    for mutation,field in [(lambda f:setattr(f.actor,'bHidden',True),'hidden=1'),
+                           (lambda f:setattr(f.actor,'bHidden',None),'hidden_unknown=1'),
+                           (lambda f:setattr(f.actor.body,'collision',0),'collision_disabled=1')]:
+        f,module,lua=fixture();mutation(f);context(f,module,0).touch_sample()
+        messages=[v for _,v in f.logs.items() if 'query candidates:' in v]
+        assert len(messages)==1 and 'cached=1 queried=0' in messages[0] and field in messages[0]
+        assert len(f.queries)==0 and len(f.plays)==0
+    return {'specific_context_block_reasons_deduplicated_and_at_most_once_per_second':True,
+            'zero_vs_nonzero_target_scan_counts_only_on_change':True,
+            'first_native_finite_haptic_dispatch_per_lifecycle_logged_without_claiming_hardware_response':True,
+            'diagnostic_clock_is_independent_of_native_touch_time_and_has_no_input_side_effect':True,
+            'discovered_body_vs_hidden_unknown_hidden_or_collision_disabled_query_counts_distinguished':True}
 
 
 def finite_native_haptic_buffer_and_failures():
@@ -691,7 +817,10 @@ def run():
             ('scan_cache_target_identity_ambiguity', scan_cache_target_identity_and_ambiguity),
             ('local_owner_tracking_menu_collision_guards', owner_tracking_menu_and_collision_guards),
             ('floating_ui_foreign_view_contact_pause', floating_ui_and_foreign_view_pause_contact_until_clear),
-            ('blocking_bone_point_radius_validation', blocking_bone_point_and_radius_validation),
+            ('optional_bone_sphere_center_radius_validation', optional_bone_sphere_center_and_radius_validation),
+            ('native_nonblocking_overlap_no_surface_outputs',native_nonblocking_overlap_without_surface_outputs),
+            ('native_overlap_component_weakref_identity',native_overlap_component_weakref_identity),
+            ('bounded_touch_context_target_dispatch_diagnostics',bounded_touch_diagnostics),
             ('finite_native_haptic_buffer_failure', finite_native_haptic_buffer_and_failures),
             ('native_reaction_permission_part_contract', native_reaction_permissions_and_exact_parts),
             ('native_reaction_fresh_contact_world_name', reaction_fresh_contact_world_and_name_equivalence),

@@ -64,3 +64,17 @@ v0.6.4 在任何实际点击回调前标记状态可能变化，主循环随即�
 追踪/消费失效或原生菜单关闭时终止拥有权；显式打开/关闭菜单都先配对释放，避免从浮动 UI 延续到主菜单。另一手原生打开 MainMenu 同样结束浮动主手按下，保留另一手 Aim。换主手只清理旧的本地已拥有按下，不读取旧手 raw 输入；外来 WIC/owner/world、替换对象和地图 discard 不向旧或外来引用发回调。重观察检测到外来 Ref 时也不先修复它来复活旧按下。未知 hover 只允许延续已验证拥有权，不允许新增 Start。
 
 新增离线组验证了悬停丢失及重新命中期间只有一次 Started、直到物理释放才 Completed；未知 query 的延续/新增区别；菜单开关、追踪失效、换手、外来 Ref 和另一手菜单的终止；以及共享 context 保持 Trigger 消费且不消费 H 摇杆、不重复添加映射。真实 Quest 指针、Slate 捕获和原生输入消费仍需现场验证。
+
+## 19:08 场次后的部署与首次启动修复
+
+19:10:55 日志出现 `native menu visibility, drag or collision is active`；19:11:11 首次 A 打开再关闭菜单后，19:11:12 才出现 Grip ready/translation owned。共享输入 consumer 已在 gate 判断之前建立，日志没有 consumer 初始化失败。源码中的首次碰撞修复却在 Timeline 尚未创建、仍播放或位置非零时提前置 attempted，之后永不重试。这可解释需要先开关一次菜单的启动问题。现在只对本地原生菜单 `bVisible=false`、双手 drag=false、所属 Timeline 停止且位置零的情况清理所属 Widget 碰撞；未就绪或播放中每 31 次观察重试一次，成功只执行一次，反射缺失/写异常仍隔离。不改变时间轴或伪造 Finished，不再依赖实机读出未知的 Actor `bHidden`。
+
+部署确认不是 Widget 射线悬停的同义词。`A_ClientHPreviewManager.SetupEnhancedInputBindings @6954508` 明确绑定左右 Trigger Started（TriggerEvent=2）；Right `InpActEvt_IA_Click_Trigger_Right_K2Node_EnhancedInputActionEvent_1 @6953246` 的函数体只调用 `PlaceH`，Left 为 Event_0 @6952852。该函数还绑定左右 B/MenuClose 去 CleanUp。此处没有 A、摇杆或 Grip 手柄绑定。`PlaceH @7003268` 自己检查 bVRClickUI、preview 有效性和 IsPostAble，然后发原生部署请求；Mod 不代替这些条件、不调用 PlaceH 内部 helper。
+
+活动证据来自本地 Room 的 `hPreviewManager`（`UpdatePreviewPosition @17905395` VM176/195/215），exact `A_VR_HPreviewManager` 及其同 world 的 `preview`，exact `A_VR_PreviewGroup`。`CreatePreview @6995560` VM362–371 创建该 VR group 并写 preview；基类字段偏移 0x2f0。代码只通过反射字段取值，不使用这些偏移。`ctx.native_trigger_priority` 在该活动成立时为 true；缺少 manager/group 为 false；外来类、world 或读取异常为 unknown，禁止新增自定义 Trigger 所有权。
+
+原先只有 WIC hover gate，部署射线没有命中 Widget 时自定义 Trigger 转向仍可消费 Trigger，原生部署 Started 因此没有等价代理。现在有效预览使新相机组合/旋转和浮动 UI 点击代理让出 Trigger，原生确认和原生 UI 路径自行分发。可见主菜单及本 Mod 已派发 Started 的有效按下仍保留所有权和配对释放，避免在同一次持续按住期间突然把 Trigger 交给部署。A 主菜单开关、B 原生退出、左手原生路径不被新部署逻辑重绑。用户后来要求取消 Trigger 转向，摇杆转向由独立模块处理；本处的预览保护仍适用。
+
+另对已关闭的本地 MainMenu stale hover，只在 owner==Menu、widget==Menu.Widget、bVisible=false、双 drag=false、NoCollision 都成立时确定它是非活动命中，无需访问不可用的 Actor bitfield。一般浮动 UI owner 的未知 bHidden 不被宽放，仍暂停新增点击。19:12:53 的 `hovered UI owner is unknown` 证明读取问题，但日志没有记录命中的具体 actor，因此不能据此声称所有未知命中都是隐藏菜单。
+
+`verify_menu_adapter.py` 当前 42 组真实 Lua 离线检查通过，新增预览无 hover/有 hover、外来身份和读取异常、原生部署与自定义点击不双派发、延迟初始化与动画重试、未知 bitfield 的本地隐藏菜单过滤。它验证候选代码和 mock 反射契约，尚未证明实机物理按键消费、真实部署成功或头显内转向效果。

@@ -1,107 +1,97 @@
 {
-  "scope": "Actual Lua state machine and adapter callbacks; reflected native-clock, local-owner, motion-controller and transform fixtures",
+  "scope": "Actual stick snap-turn Lua and adapter ownership/Actor eye-pivot fixtures",
   "passed": true,
   "cases": [
     {
-      "name": "release_hysteresis_baseline",
+      "name": "snap_center_rearm_and_native_Y_priority",
       "passed": true,
       "details": {
-        "legacy_config_defaults_enabled": true,
-        "initial_hold_requires_release": true,
-        "Trigger_hysteresis_and_first_baseline_do_not_jump": true
+        "initial_held_stick_requires_center": true,
+        "one_signed_30_degree_turn_per_centered_gesture": true,
+        "vertical_or_diagonal_Y_dominance_keeps_native_route": true
       }
     },
     {
-      "name": "yaw_wrap_clamp_and_discontinuity",
+      "name": "H_Grip_and_translation_ownership",
       "passed": true,
       "details": {
-        "shortest_signed_yaw_wrap": true,
-        "gain_two_and_max_fifteen_degrees": true,
-        "clamp_discards_debt_and_tracking_jump_requires_release": true
+        "H_requires_Grip_press_and_recentered_stick": true,
+        "H_Grip_plus_stick_owns_translation_until_Grip_release": true,
+        "Grip_hysteresis_retains_owner_at_point_four_releases_at_point_two": true
       }
     },
     {
-      "name": "mode_menu_tracking_Grip_lifecycle",
+      "name": "context_interruptions_and_release",
       "passed": true,
       "details": {
-        "menu_tracking_dance_H_scope_permission_and_mode_restore_require_release": true,
-        "any_primary_Grip_down_blocks_rotation_combo_priority_preserved": true,
-        "pose_tracking_recovery_requires_release": true
+        "menu_tracking_preview_unknown_native_scope_Trigger_and_pointer_pause_require_center": true,
+        "mode_and_world_change_do_not_use_old_armed_state": true
       }
     },
     {
-      "name": "clock_external_yaw_binding",
+      "name": "primary_input_snapshot_and_cleanup",
       "passed": true,
       "details": {
-        "stalled_reverse_or_large_gap_no_accumulated_compensation": true,
-        "external_Pawn_yaw_and_world_binding_change_require_release": true
+        "only_primary_X_Y_Grip_no_Trigger_or_pose_reads": true,
+        "same_frame_snapshot_avoids_duplicate_polling": true,
+        "reset_discard_disabled_no_old_writes": true
       }
     },
     {
-      "name": "primary_hand_and_cleanup",
+      "name": "malformed_config_native_failure_and_consumer_gate",
       "passed": true,
       "details": {
-        "Right_and_Left_read_only_selected_Trigger_and_Grip": true,
-        "reset_discard_no_write_and_disabled_no_input_poll": true
+        "config_and_NaN_refused": true,
+        "no_turn_without_confirmed_axis_consumption": true,
+        "native_refusal_or_postwrite_throw_preserves_moved_for_reobserve": true
       }
     },
     {
-      "name": "malformed_config_and_native_failure",
+      "name": "actual_adapter_full_eye_pivot",
       "passed": true,
       "details": {
-        "invalid_config_NaN_pose_missing_clock_and_API_fail_closed": true,
-        "callback_throw_after_write_preserves_moved_for_main_reobserve": true,
-        "noncallable_FName_no_fake_string_keys": true
+        "actual_reflected_GetTransform_and_setter": true,
+        "Hfree_POV_Left_Right_full_eye_pivot_preserves_scene_HMD_scale": true,
+        "no_controller_yaw_or_clock_dependency": true
       }
     },
     {
-      "name": "actual_adapter_relative_sample_full_eye_pivot",
+      "name": "actual_adapter_live_safety",
       "passed": true,
       "details": {
-        "native_real_time_UFunction_explicit_receiver": true,
-        "selected_MC_relative_yaw_only_other_hand_absent": true,
-        "H_free_and_POV_rotate_full_Pawn_transform_around_eye_without_world_eye_drift": true,
-        "Scene_HMD_operation_flag_scale_and_native_POV_wrapper_preserved": true
+        "live_owner_world_ViewTarget_menu_dance_tracking_blend_other_hand_grab_guard": true,
+        "unknown_or_visible_hover_alone_does_not_block_stick": true
       }
     },
     {
-      "name": "actual_adapter_live_guards_clock_isolation",
+      "name": "actual_transform_reflection_failures",
       "passed": true,
       "details": {
-        "live_native_ownership_world_ViewTarget_menu_dance_tracking_blend_grab_UI_guard_before_write": true,
-        "idle_Grip_and_Trigger_rotation_available_missing_clock_only_disables_rotation": true
-      }
-    },
-    {
-      "name": "actual_Actor_transform_reflection_failure_scope",
-      "passed": true,
-      "details": {
-        "actual_state_and_adapter_use_reflected_GetTransform_not_either_Actor_script_alias": true,
-        "missing_reflection_bad_return_native_failure_no_transform_mutation": true
+        "missing_real_reflection_bad_transform_setter_failure_no_fake_script_alias": true
       }
     },
     {
       "name": "actual_module_with_adapter",
       "passed": true,
       "details": {
-        "actual_module_plus_actual_adapter_Hfree_and_POV": true,
-        "own_turn_readback_not_misidentified_as_external_change": true
+        "actual_stick_module_plus_actual_adapter_Hfree_POV": true,
+        "held_stick_does_not_repeat_and_H_Grip_latch_preserved": true
       }
     },
     {
-      "name": "unknown_UI_hover_state_and_live_adapter_fail_closed",
+      "name": "idle_native_stick_boundary",
       "passed": true,
       "details": {
-        "unknown_UI_disarms_rotation_recovery_requires_release": true,
-        "actual_adapter_unknown_getter_blocks_fresh_and_stale_rotation_but_not_Grip": true
+        "idle_and_unknown_H_state_do_not_poll_or_turn": true,
+        "idle_adapter_keeps_Grip_but_denies_custom_stick_turn": true
       }
     }
   ],
   "source_sha256": {
-    "view_rotation.lua": "6650b1f7061311259c1e765d4310db8d3a4201fbbefb83fd941e570cc83f1584",
-    "adapter.lua": "7d8f311346afafb68ec4a19a149aeac522426f808a70e21adb9ef05eca0ef5de",
+    "view_rotation.lua": "35eee5aeaf6c2cfd167baeacf38681d935aaa598a728426efae3471471f68d13",
+    "adapter.lua": "b556804b907c7d0d4ef30df2dbedc060b7e4ff693df399e10e6fbbb520c38356",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,
-  "limits": "Offline behavior and callback contracts only; no game, headset, hardware, native Enhanced Input consumption or comfort outcome verified."
+  "limits": "Offline contracts only; original Enhanced Input Y pass-through/consumption, headset comfort and real-game outcomes remain unverified."
 }

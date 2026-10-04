@@ -13,7 +13,7 @@ local f={events={},logs={},keys={},revision=0,calibrated=true,tracking_ok=true,g
          controls_result={moved=false,menu_requested=false},fail_step=false,noctx=false,drag=false,
          menu_fallback=false,in_dance=false,dance_allowed=true,grip_drag=false,
          grip_result={moved=false,grabbing=false},grip_failure=false,consumer_ready=true,
-         consumer_prepared=true,grip_mode='free',turns=0,input_time=10,single_fired=false}
+         consumer_prepared=true,grip_mode='free',turns=0,input_time=10,single_fired=false,native_trigger_priority=false}
 local function event(name,ctx)
  f.events[#f.events+1]={name=name,revision=ctx and ctx.revision or -1,
  calibrated=ctx and ctx.calibrated,tracking_ready=ctx and ctx.tracking_ready,in_pov=ctx and ctx.in_pov,
@@ -191,7 +191,10 @@ f.config.singlehand.consumer_factory=function(actual_pc,profile_name,profile)
  return {profile='touch',hand=profile.hand,prepared=f.consumer_prepared,
          ready=function()return f.consumer_ready end,
          close=function()event('single.consumer.close');f.single_closes=(f.single_closes or 0)+1 end,
-         set_scope=function(enabled)f.single_scope=enabled;return true end}
+         set_scope=function(enabled,h_enabled,menu_enabled,view_enabled,turn_axes_active)
+          f.single_scope=enabled;f.single_h_scope=h_enabled;f.single_view_scope=view_enabled
+          f.single_turn_axes_scope=turn_axes_active
+          return true,h_enabled,menu_enabled,view_enabled,turn_axes_active end}
 end
 f.config.grip_controls.consumer_factory=function(actual_pc,profile_name,profile)
  assert(actual_pc==pc and profile_name=='touch','Grip consumer local input scope mismatch')
@@ -230,7 +233,8 @@ end
 local function context()
  if f.noctx then return nil end
  return {key='world:pc:pawn:scene',revision=f.revision,pawn=pawn,pc=pc,scene=scene,in_pov=manager.bInPOV,
- target_key='participant',in_h_mode=room.customManager.InHMode,tracking=true,menu_open=false,default_input_active=false}
+ target_key='participant',in_h_mode=room.customManager.InHMode,tracking=true,menu_open=false,default_input_active=false,
+ native_trigger_priority=f.native_trigger_priority}
 end
 local adapter={
  observe=function()local ctx=context();event('adapter.observe',ctx);return ctx end,
@@ -340,7 +344,7 @@ local modules={['config.lua']=f.config,['math3d.lua']={},['adapter.lua']={open=f
  tick=function(ctx)
  if f.new_controls then event('rotation.tick',ctx)end
  if f.rotation_moved then f.revision=f.revision+1 end
- return {moved=f.rotation_moved==true,active=f.rotation_moved==true}end,
+ return {moved=f.rotation_moved==true,active=f.rotation_moved==true,grip_suppressed=f.rotation_grip_suppressed==true}end,
  reset=function()if f.new_controls then event('rotation.reset')end end,
  discard=function()if f.new_controls then event('rotation.discard')end end}end},
  ['pose_controls.lua']={open=function()return {
@@ -819,6 +823,8 @@ def actual_grip_free_POV_modes_and_failures():
 
 def actual_modern_controls_no_legacy_drag_snap_latch():
     f,lua=fixture(actual_controls=True)
+    # Exercise the optional legacy turn path only with the new stick owner disabled.
+    f.config.view_rotation=lua.table_from({'enabled':False})
     # Real controls get the new default settings before their first frame.
     f.config.pov_controls.turn=True;f.config.pov_controls.snap_turn_degrees=30
     f.frame();f.analog.OculusTouch_Left_Grip_Axis=1;f.frame()
@@ -980,6 +986,26 @@ def touch_recenter_failure_and_map_isolation():
             'map_discard_does_not_emit_feedback_or_write_old_objects':True}
 
 
+def preview_and_stick_turn_input_ownership():
+    for priority in (True, None):
+        f,_=fixture();f.new_controls=True;f.mock_pose_allowed=True
+        f.native_trigger_priority=priority;f.frame()
+        assert f.single_ctx.h_controls_scope_ready==False
+        assert f.pose_ctx.pose_allowed==False and f.controls_ctx.pose_stick_owned==False
+    f,_=fixture();f.new_controls=True;f.mock_pose_allowed=True
+    f.config.singlehand.enabled=True
+    f.rotation_moved=True;f.rotation_grip_suppressed=True;f.frame()
+    assert f.grip_ctx.singlehand_suppress_grip==True
+    assert f.controls_ctx.stick_view_owned==True
+    f.rotation_moved=False;f.frame()
+    assert f.grip_ctx.singlehand_suppress_grip==True
+    f.rotation_grip_suppressed=False;f.frame()
+    assert f.grip_ctx.singlehand_suppress_grip==False
+    return {'preview_and_unknown_native_priority_disable_mod_H_axes':True,
+            'stick_turn_suppresses_Grip_after_fresh_observation_until_module_releases':True,
+            'new_stick_owner_blocks_duplicate_legacy_POV_turn':True}
+
+
 def new_h_controls_freshness_and_discard():
     f,_=fixture();f.new_controls=True;f.rotation_moved=True;f.mock_pose_allowed=True
     f.frame()
@@ -1060,6 +1086,7 @@ case('character_visibility_post_commands_failure_and_map_isolation',visibility_a
 case('menu_callback_mutation_reobserve_and_consumption_gates',menu_callback_reobserve_before_controls)
 case('free_snapshot_fallback_tracking_boundary',free_snapshot_fallback_tracking_boundary)
 case('optional_initialization_failure_preserves_core',optional_initialization_failure_preserves_core)
+case('preview_and_stick_turn_input_ownership',preview_and_stick_turn_input_ownership)
 case('H_controls_scope_rotation_fresh_observation_and_discard',new_h_controls_freshness_and_discard)
 case('main_calibrate_tracking_ready_controls_order',main_order)
 case('post_controls_fresh_observation_before_gesture',after_movement_menu_fresh)

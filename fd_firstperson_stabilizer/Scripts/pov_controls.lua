@@ -184,7 +184,7 @@ function M.open(config,log)
         elseif state.owned then
             end_owned(ctx);visibility(ctx,false)
         end
-        if options.turn==true and ctx.pose_stick_owned~=true and ctx.default_input_active==false and not state.owned and ctx.grip_active~=true
+        if options.turn==true and ctx.stick_view_owned~=true and ctx.pose_stick_owned~=true and ctx.default_input_active==false and not state.owned and ctx.grip_active~=true
             and not state.hands.Left.grip and not state.hands.Right.grip
             and ctx.pawn.GrabIndex==0 and tracked(ctx.pawn,primary or 'Right') then
             local x=analog(ctx,keys.turn)

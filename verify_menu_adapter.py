@@ -127,6 +127,67 @@ end
 '''
 
 CASES=[
+('Native deployment preview reserves Trigger even without Widget hover',r'''
+local manager=f.obj('/Script/Angelscript.A_VR_HPreviewManager',f.world)
+local group=f.obj('/Script/Angelscript.A_VR_PreviewGroup',f.world)
+manager.preview=group;f.pc.hPreviewManager=manager
+local c=f.adapter.input_context(f.ctx)
+assert(c.native_trigger_priority==true and not c.singlehand_camera_allowed and not c.view_rotation_allowed)
+f.trigger(0);f.trigger(1);f.trigger(0)
+assert(#f.native_events==0 and f.raw_queries==0)
+manager.preview=nil;c=f.adapter.input_context(f.ctx);assert(c.native_trigger_priority==false)
+''','Right'),
+('Deployment floating UI uses original Trigger callbacks without custom double dispatch',r'''
+f.visible_ui()
+local manager=f.obj('/Script/Angelscript.A_VR_HPreviewManager',f.world)
+manager.preview=f.obj('/Script/Angelscript.A_VR_PreviewGroup',f.world);f.pc.hPreviewManager=manager
+local c=f.adapter.input_context(f.ctx)
+assert(c.ui_trigger_hover==true and c.native_trigger_priority==true and not c.menu_click_route_ready)
+f.trigger(0);f.trigger(1);f.trigger(0)
+assert(#f.native_events==0 and f.raw_queries==0 and f.wic.presses==0)
+-- A native deployment input handler remains untouched; no proxy PlaceH call.
+assert(f.open() and f.menu.bVisible)
+c=f.adapter.input_context(f.ctx);assert(c.menu_click_route_ready)
+f.trigger(0);f.trigger(1);f.trigger(0)
+assert(table.concat(f.native_events,',')=='start,release')
+''','Right'),
+('Preview foreign identities fail closed while missing native objects are inactive',r'''
+for _,kind in ipairs({'managerClass','managerWorld','groupClass','groupWorld','readError'})do
+ local manager=f.obj('/Script/Angelscript.A_VR_HPreviewManager',f.world)
+ local group=f.obj('/Script/Angelscript.A_VR_PreviewGroup',f.world);manager.preview=group;f.pc.hPreviewManager=manager
+ if kind=='managerClass'then manager.class='Wrong'
+ elseif kind=='managerWorld'then manager.world=f.obj('ForeignWorld')
+ elseif kind=='groupClass'then group.class='Wrong'
+ elseif kind=='groupWorld'then group.world=f.obj('ForeignWorld')
+ else manager.preview=nil;setmetatable(manager,{__index=function(_,k)if k=='preview'then error('unreadable preview')end end})end
+ local c=f.adapter.input_context(f.ctx)
+ assert(c.native_trigger_priority==nil and not c.singlehand_camera_allowed and not c.menu_click_route_ready,kind)
+ f.trigger(0);f.trigger(1);assert(#f.native_events==0 and f.raw_queries==0,kind)
+end
+f.pc.hPreviewManager=nil;assert(f.adapter.input_context(f.ctx).native_trigger_priority==false)
+''','Right'),
+('Late native timeline and animation readiness retry without first A menu workaround',r'''
+local timeline=f.menu.OpenMenuAnimationTimeline;f.menu.OpenMenuAnimationTimeline=nil
+f.menu.Widget.collision=1;f.menu.bHidden=nil
+assert(f.adapter.input_context(f.ctx).menu_open==true and f.collision_writes==0)
+f.menu.OpenMenuAnimationTimeline=timeline;f.timeline_playing=true
+for i=1,31 do f.adapter.input_context(f.ctx)end
+assert(f.collision_writes==0)
+f.timeline_playing=false
+for i=1,31 do f.adapter.input_context(f.ctx)end
+assert(f.collision_writes==1 and f.adapter.input_context(f.ctx).menu_open==false)
+for i=1,100 do f.adapter.input_context(f.ctx)end
+assert(f.collision_writes==1 and not f.native_menu)
+''','Right'),
+('Closed native MainMenu stale hover ignores unavailable Actor bitfield without allowing foreign UI',r'''
+f.menu.bHidden=nil;f.hover=true;f.hover_widget=f.menu.Widget
+function f.menu.Widget:IsVisible()return true end
+local c=f.adapter.input_context(f.ctx)
+assert(c.menu_open==false and c.ui_trigger_hover==false and not c.menu_click_route_ready)
+local widget,owner=f.visible_ui();owner.bHidden=nil
+c=f.adapter.input_context(f.ctx)
+assert(c.ui_trigger_hover==nil and not c.menu_click_route_ready)
+''','Right'),
 ('Right first menu binds local WIC and Aim with no left controller reads',r'''
 assert(f.open() and f.native_menu==1 and f.menu.WidgetInteractionRefRight==f.wic)
 assert(f.menu.MotionControllerAimRef==f.aim and f.menu.bActiveMenuHandRight)
