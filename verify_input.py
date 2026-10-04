@@ -9,10 +9,11 @@ lua.globals().INPUT_SOURCE=source.decode('utf-8')
 result=lua.execute(r'''
 local M=assert(load(INPUT_SOURCE))()
 local checks={};local function check(name,fn)fn();checks[#checks+1]=name end
-FName=function(name)return name end
+local function make_name(value)return {text=value,ToString=function(self)return self.text end}end
+FName=setmetatable({},{__call=function(_,value)return make_name(value)end})
 local values={};local reads,closed,installed,fired=0,0,0,0
-local pc={GetInputAnalogKeyState=function(_,key)reads=reads+1;return values[key.KeyName] or 0 end,
- IsInputKeyDown=function(_,key)reads=reads+1;return values[key.KeyName]==1 end}
+local pc={GetInputAnalogKeyState=function(_,key)reads=reads+1;return values[key.KeyName:ToString()] or 0 end,
+ IsInputKeyDown=function(_,key)reads=reads+1;return values[key.KeyName:ToString()]==1 end}
 local ctx={pc=pc,key='world:pawn:scene',in_h_mode=true,menu_open=false,in_pov=false}
 local cb=function()fired=fired+1 end
 local function consumer(_,profile)
@@ -103,7 +104,7 @@ StaticConstructObject=function(class,outer)
  if class.path:find('InputMappingContext',1,true) then
   o.MapKey=function(_,action,k)
    if native_fail=='map_key' then error('fixture MapKey unsupported')end
-   assert(k.KeyName:find('OculusTouch_',1,true));return {Action=action}
+   assert(k.KeyName:ToString():find('OculusTouch_',1,true));return {Action=action}
   end
  end
  return o
@@ -148,6 +149,31 @@ check('Native ForEach with zero-based callback index validates storage order',fu
  end
  values={};local input=fresh(native_options);input.tick(ctx,cb);assert(input.readiness().active);input.reset()
  StaticConstructObject=construct
+end)
+check('Callable FName and ordinary function constructors work; invalid Names fail before consumer installation',function()
+ local saved=FName;values={}
+ FName=function(value)return make_name(value)end
+ local input=fresh({enabled=true,profile='touch',consumer_factory=consumer});local before=reads
+ input.tick(ctx,cb);assert(input.readiness().active and reads>before);input.reset()
+ FName=setmetatable({},{__call=function(_,value)return make_name(value:lower())end})
+ local canonical=fresh({enabled=true,profile='touch',consumer_factory=consumer})
+ canonical.tick(ctx,cb);assert(canonical.readiness().active);canonical.reset()
+ local rejected={
+  function()FName=nil end,function()FName={} end,
+  function()FName=function()return nil end end,function()FName=function()return false end end,
+  function()FName=function(value)return value end end,function()FName=function()return {} end end,
+  function()FName=function()return {ToString=function()return 'WrongName' end}end end,
+  function()FName=function()error('constructor failed')end end,
+ }
+ for _,set in ipairs(rejected)do
+  set();local prior_reads,prior_installed,prior_fired,prior_construct=reads,installed,fired,construct_count
+  local invalid=fresh({enabled=true,profile='touch',consumer_factory=consumer})
+  invalid.tick(ctx,cb);assert(not invalid.readiness().active)
+  fresh(native_options).tick(ctx,cb)
+  assert(reads==prior_reads and installed==prior_installed and fired==prior_fired and construct_count==prior_construct)
+  assert(next(contexts)==nil)
+ end
+ FName=saved;values={}
 end)
 return checks
 ''')

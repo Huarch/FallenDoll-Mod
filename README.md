@@ -1,8 +1,10 @@
-# Fallen Doll BetterVR — Playtest v0.5.1 测试候选
+# Fallen Doll BetterVR — Playtest v0.5.2 测试候选
 
-当前构建的 Playtest 原生单人 VR 独立 Mod，默认 Quest/Oculus Touch 右手操作。按用户确认的 Demo 操作对齐，VR 全程不需要键盘。v0.5.0 增加主手触碰反馈，v0.5.1 修复 VR 对象识别，旧候选包保留。
+当前构建的 Playtest 原生单人 VR 独立 Mod，默认 Quest/Oculus Touch 右手操作。按用户确认的 Demo 操作对齐，VR 全程不需要键盘。v0.5.0 增加主手触碰反馈，v0.5.1 修复 VR 对象识别，v0.5.2 修复可调用 FName 构造器兼容，旧候选包保留。
 
-## v0.5.1 加载修复
+## VR 加载与构造器修复
+
+v0.5.1 实机日志确认普通 VR 的控制器所属关系已识别，但又因 `FName/FKey constructor unavailable` 拒绝输入准备。当前 UE4SS 将 FName 暴露为可调用类型对象，旧版误要求它必须是普通 function。v0.5.2 改为调用并验证返回的 FName，覆盖单手、Grip、POV、旧组合及 POV 手部挂接，不使用字符串替代原生 FName。修复后的按键和头显效果仍需实际确认。
 
 实际单人 VR 日志显示 v0.5.0 已加载但一直等待 VR 控制对象。原游戏将 VRPawn 设置为本地控制器的所属视角对象，没有直接 Possess 它；旧版错误要求 VRPawn 必须是控制器正在操控的 Pawn，导致菜单、移动和触碰功能均无法建立上下文。v0.5.1 改为核对本地 VR 控制器、`pc.VRPawn`、VRPawn 的 Owner 和同世界关系，不修改原游戏的操控或相机归属。详见 [修复说明](docs/vr-operations/VR-HELPER-BINDING.md)。修复后的头显操作尚需重新启动测试。
 

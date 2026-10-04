@@ -1,3 +1,12 @@
+# v0.5.2-candidate · 修复 UE4SS FName 构造器兼容
+
+- v0.5.1 实机日志已确认普通 VR 的本地 Owner／VRPawn 绑定可用，但单手和 Grip 初始化被 `FName/FKey constructor unavailable` 拒绝。
+- 修复对 FName 构造器类型的错误要求：接受真实可调用的类型对象及普通函数，调用后验证返回 FName；不使用字符串替代。
+- 同步修复单手按键、Grip、POV 操作、旧组合入口和 POV 手部挂接的同类检查。
+- 回归使用可调用类型对象及真实 Name 形状，覆盖不可调用或无效返回值在输入／挂接写入前被拒绝。
+
+保留 v0.5.1 的 VR Owner 修复。**实际按键消费、Quest 震动及角色动作尚待头显验证。** 下载 `FallenDoll-BetterVR-Playtest-v0.5.2-candidate.zip`，关闭游戏后备份卸载旧版，再用右手或左手安装按钮更新。
+
 # v0.5.1-candidate · 修复 VR 控制对象识别
 
 - 修复“日志显示已加载、进入单人 VR 后全部操作仍无效”：原游戏拥有并使用 VRPawn 作为视角对象，没有直接 Possess 它；旧版错误用直接操控关系筛选，始终找不到上下文。

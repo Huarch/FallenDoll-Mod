@@ -7,7 +7,9 @@ lua=LuaRuntime(unpack_returned_tuples=True)
 source=(ROOT/'fd_firstperson_stabilizer/Scripts/pov_controls.lua').read_bytes()
 lua.globals().SOURCE=source.decode('utf-8')
 result=lua.execute(r'''
-local M=assert(load(SOURCE))();FName=function(s)return s end
+local M=assert(load(SOURCE))()
+local function make_name(value)return {text=value,ToString=function(self)return self.text end}end
+FName=setmetatable({},{__call=function(_,value)return make_name(value)end})
 local checks={};local function check(label,f)f();checks[#checks+1]=label end
 local values,read_keys={},{};local events={};local reads=0
 local visibility_events={}
@@ -20,8 +22,8 @@ pawn.Grabing=function(self,index)assert(index==self.GrabIndex);events[#events+1]
 pawn.GrabEnd=function(self)events[#events+1]='end'..self.GrabIndex;self.GrabIndex=0 end
 pawn.PawnRotate=function(_,left)events[#events+1]=left and 'turnleft' or 'turnright' end
 pawn.ToggleMenu=function(_,right)events[#events+1]=right and 'menuright' or 'menuleft' end
-local pc=obj({GetInputAnalogKeyState=function(_,key)reads=reads+1;read_keys[key.KeyName]=true;return values[key.KeyName] or 0 end,
- IsInputKeyDown=function(_,key)reads=reads+1;read_keys[key.KeyName]=true;return values[key.KeyName]==1 end})
+local pc=obj({GetInputAnalogKeyState=function(_,key)local name=key.KeyName:ToString();reads=reads+1;read_keys[name]=true;return values[name] or 0 end,
+ IsInputKeyDown=function(_,key)local name=key.KeyName:ToString();reads=reads+1;read_keys[name]=true;return values[name]==1 end})
 local ctx={key='localWorld:PC:Pawn:Scene',pc=pc,pawn=pawn,in_pov=true,in_h_mode=true,tracking=true,menu_open=false,target_key='participant1',calibrated=true,tracking_ready=true,default_input_active=false}
 local input=M.open({pov_controls={turn=true}},function()end)
 local function v(hand,part,x)values['OculusTouch_'..hand..'_'..part]=x end
@@ -166,12 +168,14 @@ check('Selected-hand POV turn and no duplicate menu work with unused controller 
   local prefix='OculusTouch_'..primary..'_';local samples={};local turns={}
   local singlepc=obj({
    GetInputAnalogKeyState=function(_,k)
-    assert(k.KeyName:sub(1,#prefix)==prefix,'read unused hand analog input')
-    return samples[k.KeyName] or 0
+    local name=k.KeyName:ToString()
+    assert(name:sub(1,#prefix)==prefix,'read unused hand analog input')
+    return samples[name] or 0
    end,
    IsInputKeyDown=function(_,k)
-    assert(k.KeyName:sub(1,#prefix)==prefix,'read unused hand button')
-    return samples[k.KeyName]==1
+    local name=k.KeyName:ToString()
+    assert(name:sub(1,#prefix)==prefix,'read unused hand button')
+    return samples[name]==1
    end})
   local singlepawn=obj({GrabIndex=0,bOperateDisabled=false,bHidden=true})
   singlepawn[primary=='Right' and 'R_MC_Hand' or 'L_MC_Hand']=hand
@@ -186,6 +190,29 @@ check('Selected-hand POV turn and no duplicate menu work with unused controller 
   assert(dedicated.tick(single_ctx).moved and turns[1]==30)
   dedicated.tick(single_ctx);assert(#turns==1)
  end
+end)
+check('Callable FName and function constructors retain Name objects; malformed constructors never poll or act',function()
+ local saved=FName;values={};ctx.menu_open=false;ctx.in_pov=true;ctx.grip_active=false;pawn.GrabIndex=0
+ FName=function(value)return make_name(value)end
+ local valid=M.open({pov_controls={turn=true}},function()end);local before=reads
+ valid.tick(ctx);assert(valid.readiness().active and reads>before);valid.reset(ctx)
+ FName=setmetatable({},{__call=function(_,value)return make_name(value:lower())end})
+ local canonical=M.open({},function()end);canonical.tick(ctx);assert(canonical.readiness().active);canonical.reset(ctx)
+ local rejected={
+  function()FName=nil end,function()FName={} end,
+  function()FName=function()return nil end end,function()FName=function()return false end end,
+  function()FName=function(value)return value end end,function()FName=function()return {} end end,
+  function()FName=function()return {ToString=function()return 'WrongName' end}end end,
+  function()FName=function()error('constructor failed')end end,
+ }
+ for _,set in ipairs(rejected)do
+  set();local invalid=M.open({pov_controls={turn=true}},function()end)
+  local count,actions,visibility=reads,#events,#visibility_events
+  local result=invalid.tick(ctx)
+  assert(result.error and reads==count and #events==actions and #visibility_events==visibility)
+  assert(not invalid.readiness().active)
+ end
+ FName=saved;values={}
 end)
 return checks
 ''')

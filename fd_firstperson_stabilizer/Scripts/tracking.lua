@@ -18,6 +18,17 @@ end
 local function no_socket(component)
     return component:GetAttachSocketName():ToString()=='None'
 end
+local function none_name()
+    -- UE4SS exposes FName as a callable usertype table on this runtime.
+    -- Validate the actual constructed name; never pass a fallback string.
+    local okay,name=pcall(function()
+        local value=FName('None')
+        assert(value~=nil and value:ToString()=='None','FName constructor did not return None')
+        return value
+    end)
+    assert(okay,'FName None constructor unavailable: '..tostring(name))
+    return name
+end
 function M.open(config,log)
     log=log or function() end
     local state,last_message
@@ -42,7 +53,7 @@ function M.open(config,log)
             and relative_flags(entry.component) and no_socket(entry.component)
     end
     local function attach(component,parent)
-        local result=component:K2_AttachToComponent(parent,FName('None'),0,0,0,false)
+        local result=component:K2_AttachToComponent(parent,none_name(),0,0,0,false)
         assert(result==true and same(component:GetAttachParent(),parent) and no_socket(component),'attachment did not retain the requested parent/socket')
     end
     local function restore(s,reason,next_ctx)
@@ -68,7 +79,8 @@ function M.open(config,log)
         report(string.format('%s: restored=%d skipped=%d; latest tracking-local pose retained',reason,restored,skipped))
     end
     local function start(ctx,names,selected)
-        assert(type(StaticFindObject)=='function' and type(FName)=='function','reflection/FName API unavailable')
+        assert(type(StaticFindObject)=='function','reflection API unavailable')
+        none_name() -- Preflight before any attachment; attach constructs afresh.
         local function_object=StaticFindObject('/Script/Engine.SceneComponent:K2_AttachToComponent')
         assert(valid(function_object),'K2_AttachToComponent reflection contract unavailable')
         assert(valid(StaticFindObject('/Script/Engine.SceneComponent:GetAttachSocketName')),'GetAttachSocketName reflection contract unavailable')

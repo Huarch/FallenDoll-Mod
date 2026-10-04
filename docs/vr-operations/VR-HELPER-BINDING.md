@@ -1,4 +1,4 @@
-# v0.5.1：修复 Playtest VR 对象识别
+# v0.5.1／v0.5.2：修复 Playtest VR 对象识别与 FName 兼容
 
 ## 实际故障
 
@@ -28,3 +28,9 @@
 原生脚本提取证据和运行日志保留在本机，包中只包含自写代码、说明及离线验证报告。
 
 `IsLocalController` 是已核对本机反射及原生注册的 `/Script/Engine.Controller:IsLocalController`。引擎接口说明见 [Epic Controller 文档](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/GameFramework/AController?application_version=5.5)。
+
+## v0.5.2：实际输入准备的第二个阻塞点
+
+v0.5.1 实机日志在 Room_SingleVRMain 报告 `managers=0; menu_binding=true`，说明普通 VR 所属关系已匹配。随后单手及 Grip 都报告 `FName/FKey constructor unavailable`：代码用 `type(FName)=='function'` 预判构造器，但 UE4SS 的 FName 是可调用的类型对象。
+
+v0.5.2 移除这个类型假设，直接在保护调用中构造并验证返回值的 `ToString()`；保留原 FName 对象用于 FKey／socket 参数，不使用字符串回退。所有五条输入／手部挂接路径同步修正，模拟默认采用具有 `__call` 的类型对象。

@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "source_sha256": "12c25b8fcad2133dbdd0d90a81daa6a8892c906d1f740e5dbb8be315b0c95c54",
+  "source_sha256": "c552fb7a208600822d1a08d2525979c8bc2e79cb47a12bcd9fb7b3a68cd0008d",
   "source_unchanged_during_verification": true,
   "offline_only": true,
   "checks": [
@@ -29,8 +29,9 @@
     "Shortcut reset restores owned visibility before forgetting menu session",
     "New Grip module delegates movement and exposes POV hands without native Grab calls",
     "POV snap turn is explicit 30 degrees once until stick returns to neutral",
-    "Selected-hand POV turn and no duplicate menu work with unused controller unavailable"
+    "Selected-hand POV turn and no duplicate menu work with unused controller unavailable",
+    "Callable FName and function constructors retain Name objects; malformed constructors never poll or act"
   ],
-  "count": 26,
+  "count": 27,
   "headset_verified": false
 }

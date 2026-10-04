@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "source_sha256": "ed9e52c02c6986f247792b3729662e4a6111ce7f1d1d1615d215b83552e12586",
+  "source_sha256": "935e866941c14c8edf0bead97430f891fbe5ca04958dcbb47e230b6e1af21035",
   "source_unchanged_during_verification": true,
   "offline_only": true,
   "checks": [
@@ -20,9 +20,10 @@
     "Missing chord reflection causes no input reads or mapping mutation",
     "MapKey failure leaves native game input contexts untouched and no polling",
     "Failure after native add removes only the new transient context",
-    "Native ForEach with zero-based callback index validates storage order"
+    "Native ForEach with zero-based callback index validates storage order",
+    "Callable FName and ordinary function constructors work; invalid Names fail before consumer installation"
   ],
-  "count": 17,
+  "count": 18,
   "native_consumer_implemented": true,
   "enabled_by_default": false,
   "headset_verified": false,

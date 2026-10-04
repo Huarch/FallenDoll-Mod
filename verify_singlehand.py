@@ -19,9 +19,10 @@ local function object(kind)
  return o
 end
 local pc=object('PC');local pawn=object('Pawn')
-function pc:IsInputKeyDown(key)f.queries[key.KeyName]=true;return f.down[key.KeyName] or false end
-function pc:GetInputAnalogKeyState(key)f.queries[key.KeyName]=true;return f.analog[key.KeyName] or 0 end
-function FName(value)return value end
+function pc:IsInputKeyDown(key)local name=key.KeyName:ToString();f.queries[name]=true;return f.down[name] or false end
+function pc:GetInputAnalogKeyState(key)local name=key.KeyName:ToString();f.queries[name]=true;return f.analog[name] or 0 end
+function f.name(value)return {text=value,ToString=function(self)return self.text end}end
+FName=setmetatable({},{__call=function(_,value)return f.name(value)end})
 f.config={singlehand={enabled=true,hand='Right',profile='touch',experimental_native_mapping=true,mapping_priority=30000}}
 f.config.singlehand.consumer_factory=function(actual_pc,profile_name,profile)
  assert(actual_pc==pc and profile_name=='touch' and profile.hand==f.config.singlehand.hand)
@@ -188,20 +189,20 @@ def native_context_shape_and_gate():
     f,m,_=fixture(native=True);tick(f,m)
     assert len(f.mappings)==6 and f.adds==1
     mapped=[f.mappings[i] for i in range(1,7)]
-    assert mapped[0].Key.KeyName==key('Right','Grip_Axis')
+    assert mapped[0].Key.KeyName.text==key('Right','Grip_Axis')
     assert mapped[0].Action.bConsumeInput==False and mapped[0].Action.ValueType==1
     gate_action=mapped[0].Action;assert len(gate_action.Triggers)==1
     gate_down=gate_action.Triggers[1]
-    consumed_grips=[entry for entry in mapped if entry.Key.KeyName.endswith('Grip_Axis') and entry.Action.bConsumeInput==True]
-    assert {entry.Key.KeyName for entry in consumed_grips}=={key('Left','Grip_Axis'),key('Right','Grip_Axis')}
+    consumed_grips=[entry for entry in mapped if entry.Key.KeyName.text.endswith('Grip_Axis') and entry.Action.bConsumeInput==True]
+    assert {entry.Key.KeyName.text for entry in consumed_grips}=={key('Left','Grip_Axis'),key('Right','Grip_Axis')}
     assert all(entry.Action.ValueType==1 and len(entry.Action.Triggers)==0 for entry in consumed_grips)
-    trigger=next(entry.Action for entry in mapped if entry.Key.KeyName==key('Right','Trigger_Axis'))
+    trigger=next(entry.Action for entry in mapped if entry.Key.KeyName.text==key('Right','Trigger_Axis'))
     assert trigger.bConsumeInput==True and trigger.ValueType==1 and len(trigger.Triggers)==2
     chord=next(trigger.Triggers[i] for i in (1,2) if trigger.Triggers[i].ChordAction is not None)
     down=next(trigger.Triggers[i] for i in (1,2) if trigger.Triggers[i].ActuationThreshold is not None)
     assert chord.ChordAction.address==gate_action.address and abs(down.ActuationThreshold-0.01)<1e-6
     bools=[entry for entry in mapped if entry.Action.ValueType==0]
-    assert {entry.Key.KeyName for entry in bools}=={akey('Right'),key('Right','Thumbstick_Click')}
+    assert {entry.Key.KeyName.text for entry in bools}=={akey('Right'),key('Right','Thumbstick_Click')}
     assert all(entry.Action.bConsumeInput==True and len(entry.Action.Triggers)==0 for entry in bools)
     assert abs(gate_down.ActuationThreshold-0.8)<1e-6
     f.ctx.menu_open=True;f.ctx.singlehand_mode='pov:open';tick(f,m)
@@ -230,6 +231,30 @@ def native_construction_failure_rollback():
             'only_owned_context_rolled_back_and_no_per_frame_reallocation':True}
 
 
+def callable_FName_contract():
+    f,m,lua=fixture(native=True)
+    lua.globals().constructor_fixture=f
+    lua.execute('FName=function(value)return constructor_fixture.name(value)end')
+    tick(f,m);combo(f,m)
+    assert f.adds==1 and actions(f)==['recenter']
+    f,m,lua=fixture(native=True)
+    lua.globals().constructor_fixture=f
+    lua.execute('FName=setmetatable({},{__call=function(_,value)return constructor_fixture.name(value:lower())end})')
+    tick(f,m);assert f.adds==1 and m.readiness().consumer_ready==True
+    rejected=('nil','{}','function()return nil end','function()return false end',
+              'function(value)return value end','function()return {} end',
+              'function()return {ToString=function()return "WrongName" end}end',
+              'function()error("constructor failed")end')
+    for constructor in rejected:
+        f,m,lua=fixture(native=True);lua.execute('FName='+constructor)
+        result=tick(f,m);combo(f,m)
+        assert result.error is not None and not m.readiness().consumer_ready,constructor
+        assert f.creates==0 and f.adds==0 and not list(f.queries.keys()) and actions(f)==[],constructor
+    return {'default_callable_table_and_ordinary_function_supported':True,
+            'case_insensitive_Name_semantics_keep_original_object':True,
+            'uncallable_or_invalid_Name_rejected_before_mapping_polling_and_actions':True}
+
+
 cases=[]
 for name,fn in [('Demo_A_combo_stick_press_edges',Demo_edges_and_repeat),
                 ('selected_hand_and_B_Y_native_preservation',selected_hand_and_native_buttons),
@@ -237,7 +262,8 @@ for name,fn in [('Demo_A_combo_stick_press_edges',Demo_edges_and_repeat),
                 ('initial_hold_failure_and_callback_exception',initial_hold_failure_and_exception),
                 ('reset_shared_Grip_consumer_and_discard',reset_shared_consumer_and_discard),
                 ('actual_native_six_mapping_Chord_constructor',native_context_shape_and_gate),
-                ('actual_native_constructor_failure_rollback',native_construction_failure_rollback)]:
+                ('actual_native_constructor_failure_rollback',native_construction_failure_rollback),
+                ('callable_FName_and_invalid_constructor_contract',callable_FName_contract)]:
     try:cases.append({'name':name,'passed':True,'details':fn()})
     except Exception as exc:
         cases.append({'name':name,'passed':False,'error':str(exc),'traceback':traceback.format_exc()})

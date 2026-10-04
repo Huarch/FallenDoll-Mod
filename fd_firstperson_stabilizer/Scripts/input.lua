@@ -30,8 +30,13 @@ function M.open(config,log)
         state.active=false;state.armed=false;state.key=nil;state.pc=nil
     end
     local function key(name)
-        assert(type(FName)=='function','FName reflection constructor unavailable')
-        return {KeyName=FName(name)} -- /Script/InputCore.Key.KeyName = NameProperty
+        local okay,value=pcall(function()
+            local result=FName(name)
+            assert(result~=nil and result:ToString():lower()==name:lower(),'invalid FName result')
+            return result
+        end)
+        assert(okay,'FName reflection constructor unavailable: '..tostring(value))
+        return {KeyName=value} -- /Script/InputCore.Key.KeyName = NameProperty
     end
     local function valid(object) return object and object:IsValid() end
     local function same(a,b) return valid(a) and valid(b) and a:GetAddress()==b:GetAddress() end
@@ -154,6 +159,14 @@ function M.open(config,log)
     local function activate(ctx)
         local profile=profiles[options.profile]
         if not profile then report('choose an explicit supported controller profile');return false end
+        local keys={}
+        local built,problem=pcall(function()
+            for _,hand in ipairs({'Left','Right'}) do
+                keys[hand]={grip=key(profile.prefix..'_'..hand..'_'..profile.grip),
+                    trigger=key(profile.prefix..'_'..hand..'_Trigger_Axis')}
+            end
+        end)
+        if not built then report('input key reflection unavailable: '..tostring(problem));return false end
         local factory=options.consumer_factory
         if type(factory)~='function' and options.experimental_native_mapping==true then factory=native_consumer end
         if type(factory)~='function' then
@@ -171,14 +184,7 @@ function M.open(config,log)
             return false
         end
         binding=result
-        local built,problem=pcall(function()
-            binding.keys={}
-            for _,hand in ipairs({'Left','Right'}) do
-                binding.keys[hand]={grip=key(profile.prefix..'_'..hand..'_'..profile.grip),
-                    trigger=key(profile.prefix..'_'..hand..'_Trigger_Axis')}
-            end
-        end)
-        if not built then close_binding();report('input key reflection unavailable: '..tostring(problem));return false end
+        binding.keys=keys
         state.key=ctx.key;state.pc=ctx.pc;state.active=true;state.armed=false
         state.hands={Left={grip=false,trigger=false},Right={grip=false,trigger=false}}
         report('waiting for all grip and trigger controls to release')

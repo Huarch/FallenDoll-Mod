@@ -19,10 +19,12 @@ local function object(props)
 end
 f.pc=object({GetInputAnalogKeyState=function(_,k)
     f.reads=f.reads+1
-    if f.forbidden_key==k.KeyName then error('unused hand raw input must never be read')end
-    return f.values[k.KeyName] or 0
+    local name=k.KeyName:ToString()
+    if f.forbidden_key==name then error('unused hand raw input must never be read')end
+    return f.values[name] or 0
 end})
-function FName(name)return name end
+function f.name(value)return {text=value,ToString=function(self)return self.text end}end
+FName=setmetatable({},{__call=function(_,value)return f.name(value)end})
 f.subsystem=object({
     AddMappingContext=function(_,c,priority,opts)
         assert(priority==20000,'unexpected mapping priority')
@@ -69,7 +71,7 @@ function StaticConstructObject(class,outer)
     if class.path=='/Script/EnhancedInput.InputMappingContext' then
         function o:MapKey(action,k)
             if f.fail=='map_key' then error('fixture mapping failure')end
-            f.maps[#f.maps+1]={action=action,key=k.KeyName,context=self}
+            f.maps[#f.maps+1]={action=action,key=k.KeyName:ToString(),context=self}
             return {Action=action,Key=k}
         end
     end
@@ -130,6 +132,31 @@ return f
 '''
 
 CASES = [
+('Callable FName and function constructors work; invalid results fail before input mutation', r'''
+local saved=FName
+FName=function(value)return f.name(value)end
+f.tick();assert(f.adds==1 and f.mod.readiness().consumer_ready and f.reads>0)
+f.mod.discard()
+FName=setmetatable({},{__call=function(_,value)return f.name(value:lower())end})
+f.new();f.tick();assert(f.adds==2 and f.mod.readiness().consumer_ready)
+f.mod.discard()
+local rejected={
+ function()FName=nil end,function()FName={} end,
+ function()FName=function()return nil end end,function()FName=function()return false end end,
+ function()FName=function(value)return value end end,function()FName=function()return {} end end,
+ function()FName=function()return {ToString=function()return 'WrongName' end}end end,
+ function()FName=function()error('constructor failed')end end,
+}
+for _,set in ipairs(rejected)do
+ set();f.new();local adds,reads,moves,clenches=f.adds,f.reads,#f.moves,#f.clenches
+ local result=f.tick();f.down('Right',1);f.tick();f.down('Right',0)
+ assert(result.error and not f.mod.readiness().consumer_ready)
+ assert(f.adds==adds and f.reads==reads and #f.moves==moves and #f.clenches==clenches)
+ f.mod.discard()
+end
+FName=saved
+return 'Actual callable-table defaults, ordinary functions, case-insensitive Name objects; nil/plain-table/invalid results never install mappings, poll input, move or clench.'
+'''),
 ('Native construction reserves only the two Grip axes and leaves other keys untouched', r'''
 f.tick();assert(f.adds==1 and #f.maps==2)
 local expected={OculusTouch_Left_Grip_Axis=true,OculusTouch_Right_Grip_Axis=true}

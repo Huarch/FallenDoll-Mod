@@ -48,8 +48,13 @@ function M.open(math3d,config,log)
         consumer_ready=false
     end
     local function key(name)
-        assert(type(FName)=='function','FName/FKey constructor unavailable')
-        return {KeyName=FName(name)}
+        local okay,value=pcall(function()
+            local result=FName(name)
+            assert(result~=nil and result:ToString():lower()==name:lower(),'invalid FName result')
+            return result
+        end)
+        assert(okay,'FName/FKey constructor unavailable: '..tostring(value))
+        return {KeyName=value}
     end
     local function native_consumer(controller)
         assert(options.experimental_native_mapping==true,'native Grip consumption is an unverified experiment')

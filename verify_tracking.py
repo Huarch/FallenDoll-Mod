@@ -10,7 +10,7 @@ SOURCE=SCRIPT.read_bytes()
 L=LuaRuntime(unpack_returned_tuples=True)
 MODULE=L.execute(SOURCE.decode('utf-8'))
 FIXTURE=r'''
-local f={calls={},logs={},counter=0,fail_on=nil,fail_after=false,reflection=true,socket_reflection=true}
+local f={calls={},logs={},counter=0,fail_on=nil,fail_after=false,reflection=true,socket_reflection=true,fname_calls=0}
 local function object(name,owner,world)
  f.counter=f.counter+1
  local o={name=name,owner=owner,world=world,address=f.counter,valid=true}
@@ -36,18 +36,27 @@ for i,name in ipairs(f.names) do
  local o=object(name,pawn,world);o.parent=origin
  o.pose={X=i*10,Y=-i,Z=150+i}
  function o:K2_AttachToComponent(parent,socket,lr,rr,sr,weld)
-  assert(socket=='None' and lr==0 and rr==0 and sr==0 and weld==false,'not full KeepRelative attachment')
-  f.calls[#f.calls+1]={component=self,target=parent,pose={X=self.pose.X,Y=self.pose.Y,Z=self.pose.Z}}
+  assert(type(socket)=='table' and socket.fname==true and socket:ToString()=='None','not a real None FName object')
+  assert(lr==0 and rr==0 and sr==0 and weld==false,'not full KeepRelative attachment')
+  f.calls[#f.calls+1]={component=self,target=parent,socket=socket,pose={X=self.pose.X,Y=self.pose.Y,Z=self.pose.Z}}
   if f.fail_on==#f.calls then
    if f.fail_after then self.parent=parent end
    return false
   end
-  self.parent=parent;self.socket=socket;return true
+  self.parent=parent;self.socket=socket:ToString();return true
  end
  pawn[name]=o;f.components[i]=o
 end
 f.ctx={key='worldA:pc:pawn:scene',pawn=pawn,scene=scene,in_pov=true,calibrated=true}
-function FName(value) return value end
+local function make_fname(value)
+ f.fname_calls=f.fname_calls+1
+ if f.fail_fname_on==f.fname_calls then error('FName constructor failed')end
+ local o={fname=true,value=value,serial=f.fname_calls}
+ function o:ToString()return self.value end
+ return o
+end
+f.make_fname=make_fname
+FName=setmetatable({},{__call=function(_,value)return make_fname(value)end})
 function StaticFindObject(path)
  if path=='/Script/Engine.SceneComponent:GetAttachSocketName'then
   if f.socket_reflection then return reflection end
@@ -209,6 +218,45 @@ def exact_socket_contract():
     return {'custom_original_socket_or_unknown_getter_preflight_rejected':True,
             'external_same_parent_socket_change_not_ready_and_not_stolen_on_exit':True}
 
+def callable_fname_contract():
+    for kind in ('callable_table','ordinary_function'):
+        f,m=fixture()
+        if kind=='ordinary_function':L.globals().FName=f.make_fname
+        m.tick(f.ctx);assert_calls(f,4);assert m.ready(f.ctx)==True
+        f.ctx.in_pov=False;m.tick(f.ctx);assert_calls(f,8);assert parent_is(f,f.origin)
+        serials=[f.calls[i].socket.serial for i in range(1,9)]
+        assert len(set(serials))==8 and serials==list(range(2,10)),serials
+        assert f.fname_calls==9
+    for constructor in ('nil','not_callable','wrong_name','string_return','missing_ToString','throwing_ToString'):
+        f,m=fixture()
+        L.execute({
+            'nil':'FName=nil',
+            'not_callable':'FName={}',
+            'wrong_name':"FName=setmetatable({},{__call=function()return {ToString=function()return 'OtherSocket'end}end})",
+            'string_return':"FName=function()return 'None'end",
+            'missing_ToString':'FName=function()return {}end',
+            'throwing_ToString':"FName=function()return {ToString=function()error('invalid FName')end}end",
+        }[constructor])
+        m.tick(f.ctx);assert_calls(f,0);assert m.ready(f.ctx)==False and parent_is(f,f.origin)
+        assert any('FName None constructor unavailable' in msg for msg in f.logs.values())
+    return {'callable_usertype_table_and_function_supported':True,
+            'fresh_verified_None_object_for_each_entry_and_restore_attachment':True,
+            'nil_noncallable_wrongname_string_or_invalid_object_fail_before_first_write':True}
+
+def fname_failure_transaction_rollback():
+    f,m=fixture();f.fail_fname_on=4 # preflight, first, second succeed; third constructor fails
+    m.tick(f.ctx);assert_calls(f,4);assert parent_is(f,f.origin) and m.ready(f.ctx)==False
+    assert [f.calls[i].socket.serial for i in range(1,5)]==[2,3,5,6]
+    for _ in range(10):m.tick(f.ctx)
+    assert_calls(f,4)
+    f.ctx.in_pov=False;m.tick(f.ctx);f.ctx.in_pov=True;f.fail_fname_on=None
+    m.tick(f.ctx);assert_calls(f,8);assert m.ready(f.ctx)==True
+    f.ctx.in_pov=False;L.globals().FName=None;m.tick(f.ctx)
+    assert_calls(f,8);assert parent_is(f,f.scene) and m.ready(f.ctx)==False
+    return {'midtransaction_constructor_failure_rolls_back_successful_siblings':True,
+            'blocked_binding_not_retried_until_exit':True,
+            'restore_constructor_failure_never_passes_string_or_bad_socket':True}
+
 def selected_fixture(hand='Right'):
     f,m=fixture()
     f.options.singlehand=L.table_from({'enabled':True,'hand':hand})
@@ -341,6 +389,8 @@ case('unreadable_replacement_world_no_mutation',unreadable_replacement_world)
 case('ready_read_only_complete_binding_contract',ready_contract)
 case('map_reset_requires_current_world_or_discards',map_reset_contract)
 case('exact_native_None_socket_contract',exact_socket_contract)
+case('callable_FName_preflight_and_fresh_object_contract',callable_fname_contract)
+case('FName_constructor_failure_keeps_atomic_rollback',fname_failure_transaction_rollback)
 case('singlehand_no_dependency_on_unused_controller',singlehand_no_unused_dependency)
 case('singlehand_selection_switch_and_dual_compatibility',singlehand_selection_transition)
 case('singlehand_unknown_config_fails_before_write',singlehand_unknown_configuration)
@@ -352,7 +402,7 @@ result={'scope':'actual candidate tracking.lua executed through Lupa with strict
         'passed':all(c['passed'] for c in cases) and unchanged,'cases':cases,
         'count':len(cases),'offline_only':True,'headset_verified':False,'off_device_behavior_verified':False,
         'source_sha256':hashlib.sha256(SOURCE).hexdigest(),'source_unchanged_during_verification':unchanged,
-        'limits':'Mocks verify transaction, identity, flags, latest-pose retention and no repeated writes. Single-hand checks prove the module never reads or reparents unused controller objects, even when absent or throwing. Real UE4SS UFunction callability, live attachment, headset behavior with the unused controller powered off, and stereo/controller appearance remain unverified.'}
+        'limits':'Mocks verify transaction, identity, flags, latest-pose retention, callable-table/function FName construction with validated None objects, and no repeated writes. Single-hand checks prove the module never reads or reparents unused controller objects, even when absent or throwing. Real UE4SS UFunction callability, live attachment, headset behavior with the unused controller powered off, and stereo/controller appearance remain unverified.'}
 (ROOT/'offline-tracking-verification.json').write_text(json.dumps(result,indent=2,ensure_ascii=False),encoding='utf-8')
 print(json.dumps(result,indent=2,ensure_ascii=False))
 raise SystemExit(0 if result['passed'] else 1)

@@ -2,8 +2,13 @@
   "passed": true,
   "offline_only": true,
   "actual_lua_executed": true,
-  "count": 31,
+  "count": 32,
   "groups": [
+    {
+      "name": "Callable FName and function constructors work; invalid results fail before input mutation",
+      "passed": true,
+      "details": "Actual callable-table defaults, ordinary functions, case-insensitive Name objects; nil/plain-table/invalid results never install mappings, poll input, move or clench."
+    },
     {
       "name": "Native construction reserves only the two Grip axes and leaves other keys untouched",
       "passed": true,
@@ -161,7 +166,7 @@
     }
   ],
   "source_sha256": {
-    "grip_controls.lua": "68c2f0985eb99d997e5c9e75115c5b7123ea0bdbdb48f7736f35de12f2ba0bc0",
+    "grip_controls.lua": "ee02f003dfbd2033e7e21d8460717de53a0c17d14e8745967862324bd334d1a6",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,

@@ -60,8 +60,13 @@ function M.open(config,log)
         end
     end
     local function key(name)
-        assert(type(FName)=='function','FKey/FName constructor unavailable')
-        return {KeyName=FName(name)}
+        local okay,value=pcall(function()
+            local result=FName(name)
+            assert(result~=nil and result:ToString():lower()==name:lower(),'invalid FName result')
+            return result
+        end)
+        assert(okay,'FKey/FName constructor unavailable: '..tostring(value))
+        return {KeyName=value}
     end
     local keys
     local function prepare_keys()

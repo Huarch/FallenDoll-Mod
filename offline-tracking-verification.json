@@ -115,6 +115,24 @@
       }
     },
     {
+      "name": "callable_FName_preflight_and_fresh_object_contract",
+      "passed": true,
+      "details": {
+        "callable_usertype_table_and_function_supported": true,
+        "fresh_verified_None_object_for_each_entry_and_restore_attachment": true,
+        "nil_noncallable_wrongname_string_or_invalid_object_fail_before_first_write": true
+      }
+    },
+    {
+      "name": "FName_constructor_failure_keeps_atomic_rollback",
+      "passed": true,
+      "details": {
+        "midtransaction_constructor_failure_rolls_back_successful_siblings": true,
+        "blocked_binding_not_retried_until_exit": true,
+        "restore_constructor_failure_never_passes_string_or_bad_socket": true
+      }
+    },
+    {
       "name": "singlehand_no_dependency_on_unused_controller",
       "passed": true,
       "details": {
@@ -171,11 +189,11 @@
       }
     }
   ],
-  "count": 19,
+  "count": 21,
   "offline_only": true,
   "headset_verified": false,
   "off_device_behavior_verified": false,
-  "source_sha256": "fe34c71bf014d6631840cddc3375e7a9c35761ca6b9cbe7e2435ec9b1aeb9507",
+  "source_sha256": "cb608d1e66b9b5d4dd582d3616fc009d2369486c5e1210e4462cd77edb8e243e",
   "source_unchanged_during_verification": true,
-  "limits": "Mocks verify transaction, identity, flags, latest-pose retention and no repeated writes. Single-hand checks prove the module never reads or reparents unused controller objects, even when absent or throwing. Real UE4SS UFunction callability, live attachment, headset behavior with the unused controller powered off, and stereo/controller appearance remain unverified."
+  "limits": "Mocks verify transaction, identity, flags, latest-pose retention, callable-table/function FName construction with validated None objects, and no repeated writes. Single-hand checks prove the module never reads or reparents unused controller objects, even when absent or throwing. Real UE4SS UFunction callability, live attachment, headset behavior with the unused controller powered off, and stereo/controller appearance remain unverified."
 }

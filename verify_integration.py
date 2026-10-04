@@ -82,8 +82,8 @@ function manager:VR_POV_Leave()event('native.leave');self.bInPOV=false end
 function manager:VR_POV_Enter()event('native.enter');self.bInPOV=true end
 function manager:VR_POV_Change()event('native.cycle')end
 f.analog={};f.down={}
-function pc:GetInputAnalogKeyState(key)return f.analog[key.KeyName] or 0 end
-function pc:IsInputKeyDown(key)return f.down[key.KeyName] or false end
+function pc:GetInputAnalogKeyState(key)return f.analog[key.KeyName:ToString()] or 0 end
+function pc:IsInputKeyDown(key)return f.down[key.KeyName:ToString()] or false end
 for _,name in ipairs({'L_MC_Hand','R_MC_Hand'})do
  local mc=object('MC',world);pawn[name]=mc;mc.parent=parent
  mc.RelativeLocation={X=0,Y=0,Z=1};mc.RelativeRotation={Pitch=0,Yaw=0,Roll=0};mc.RelativeScale3D={X=1,Y=1,Z=1}
@@ -133,7 +133,7 @@ function FindAllOf(name)
  if name=='A_VR_Actor_MainMenu'then return {menu}end
  error('unexpected class scan '..name)
 end
-function FName(value)return value end
+FName=setmetatable({},{__call=function(_,value)return {ToString=function()return value end}end})
 f.pawn=pawn;f.pc=pc;f.manager=manager;f.room=room;f.world=world;f.menu=menu
 f.camera=camera;f.scene=scene;f.parent=parent;f.identity=identity
 f.config={enabled=true,require_valid_tracking=true,shortcuts=true,toggle_key='F7',cycle_key='F8',recenter_key='F9',menu_key='F4',
