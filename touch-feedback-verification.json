@@ -1,0 +1,79 @@
+{
+  "scope": "actual touch_feedback.lua via Lupa with strict adapter and finite native-callback fixtures",
+  "passed": true,
+  "cases": [
+    {
+      "name": "contact_entry_hold_stroke_release",
+      "passed": true,
+      "details": {
+        "initial_overlap_requires_no_contact_baseline": true,
+        "entry_pulse_stationary_hold_no_repeated_haptics_and_one_dwell_reaction": true,
+        "moving_contact_has_globally_bounded_four_hz_stroke_pulses": true,
+        "opaque_token_preserved_and_release_clears_contact": true
+      }
+    },
+    {
+      "name": "rapid_reentry_target_change_cooldowns",
+      "passed": true,
+      "details": {
+        "same_target_reentry_haptic_cooldown_at_least_half_second": true,
+        "target_changes_cannot_flood_global_haptic_budget": true,
+        "per_target_reactions_spaced_at_least_four_seconds": true
+      }
+    },
+    {
+      "name": "discontinuity_nil_stable_body_part",
+      "passed": true,
+      "details": {
+        "hand_jump_over_thirty_cm_never_emits_false_contact_feedback": true,
+        "nil_query_requires_explicit_clear_contact_before_rearming": true,
+        "unknown_or_changing_body_part_requires_stable_known_part_dwell": true,
+        "sampling_pause_disarms_instead_of_finishing_stale_dwell": true
+      }
+    },
+    {
+      "name": "binding_menu_tracking_clock_cleanup",
+      "passed": true,
+      "details": {
+        "menu_untracked_or_not_ready_disarms_before_sampling_throttle": true,
+        "binding_changes_reset_without_using_old_native_references": true,
+        "reset_discard_and_no_context_never_write_native_cleanup": true,
+        "clock_reversal_after_missing_context_requires_release_then_recovers": true
+      }
+    },
+    {
+      "name": "sampling_throttle_native_haptic_failure",
+      "passed": true,
+      "details": {
+        "actual_sampling_at_most_thirty_hz_and_logs_only_state_changes": true,
+        "finite_haptic_false_throw_or_non_boolean_disables_only_touch_module": true,
+        "after_write_native_failure_never_retries_even_after_reset": true
+      }
+    },
+    {
+      "name": "reaction_refusal_independent_features",
+      "passed": true,
+      "details": {
+        "native_reaction_refusal_never_retries_within_same_contact": true,
+        "reaction_after_write_throw_or_non_boolean_self_disables": true,
+        "reaction_only_and_haptic_only_do_not_require_disabled_feature_callback": true,
+        "unknown_part_does_not_require_reaction_api_or_guess_body_region": true
+      }
+    },
+    {
+      "name": "strict_configuration_sample_api_validation",
+      "passed": true,
+      "details": {
+        "strict_boolean_finite_config_caps_and_cooldowns_enforced": true,
+        "malformed_ambiguous_nan_samples_rejected_before_native_outputs": true,
+        "missing_apis_invalid_identity_or_time_fail_closed_without_throwing": true,
+        "disabled_configuration_performs_no_sampling_or_native_writes": true
+      }
+    }
+  ],
+  "source_sha256": {
+    "touch_feedback.lua": "151d997ef516de4e075be94a7452fc4ddcfb7255216da52e54dc395dd4b74216"
+  },
+  "source_unchanged_during_verification": true,
+  "limits": "Offline state/callback tests do not verify real collision queries, character reaction permissions, finite haptic construction, game/headset dispatch, or comfort."
+}

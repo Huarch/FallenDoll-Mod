@@ -1,0 +1,102 @@
+{
+  "scope": "actual touch_adapter.lua via Lupa with strict native-class/world/selected-hand collision and finite haptic/reaction mocks",
+  "passed": true,
+  "cases": [
+    {
+      "name": "selected_hand_exact_overlap_query",
+      "passed": true,
+      "details": {
+        "Right_and_Left_use_only_selected_controller_and_sphere": true,
+        "actual_scaled_sphere_center_radius_and_three_booleans_four_out_args_checked": true,
+        "false_is_explicit_no_contact_and_nil_overlap_is_rejected": true
+      }
+    },
+    {
+      "name": "scan_cache_target_identity_ambiguity",
+      "passed": true,
+      "details": {
+        "native_actor_existing_idle_scan_at_most_once_per_second": true,
+        "cached_body_replacement_wrong_world_and_ambiguous_contacts_fail_closed": true,
+        "sixteen_target_cap_and_haptics_independent_of_Desktop_preview_count": true
+      }
+    },
+    {
+      "name": "local_owner_tracking_menu_collision_guards",
+      "passed": true,
+      "details": {
+        "strict_native_local_owner_world_tracking_and_collision_hierarchy": true,
+        "menu_unknown_tracking_grab_blending_or_uncalibrated_POV_reject_context": true,
+        "native_clock_reflection_and_current_owner_rechecked_before_outputs": true
+      }
+    },
+    {
+      "name": "blocking_bone_point_radius_validation",
+      "passed": true,
+      "details": {
+        "strict_blocking_hit_exact_known_bone_finite_point_radius_and_distance_checks": true,
+        "unknown_bone_can_have_contact_haptics_but_never_guessed_reaction": true
+      }
+    },
+    {
+      "name": "finite_native_haptic_buffer_failure",
+      "passed": true,
+      "details": {
+        "finite_320_hz_native_buffer_byte_envelope_loop_false_scale_and_duration_bounds": true,
+        "native_buffer_reused_only_for_same_sample_count": true,
+        "buffer_readback_or_constructor_failures_never_fall_back_to_indefinite_haptics": true,
+        "cached_buffer_external_rate_length_or_envelope_mutation_rejected_before_replay": true
+      }
+    },
+    {
+      "name": "native_reaction_permission_part_contract",
+      "passed": true,
+      "details": {
+        "only_existing_idle_PlayTouch_false_after_identity_state_data_and_bone_checks": true,
+        "nonidle_H_POV_dance_disabled_mismatched_characters_or_empty_montages_reject": true,
+        "exact_Head_Breast_Hip_categories_without_Desktop_preview_flags_or_TouchParts": true,
+        "reset_invalidates_old_tokens_without_native_cleanup_or_account_calls": true
+      }
+    },
+    {
+      "name": "native_reaction_fresh_contact_world_name",
+      "passed": true,
+      "details": {
+        "native_reaction_requeries_contact_and_rejects_stale_world_hidden_part_target_or_bone": true,
+        "FName_case_equivalence_preserves_exact_native_bone_categories": true,
+        "all_new_rejections_happen_before_any_animation_state_write": true
+      }
+    },
+    {
+      "name": "existing_idle_discovery_routes_stale_identity",
+      "passed": true,
+      "details": {
+        "actor_owned_and_manager_owned_existing_idle_routes_conditionally_reachable": true,
+        "missing_or_ambiguous_idle_preserves_haptics_without_creating_components": true,
+        "three_matching_components_keep_ambiguity_sentinel_rejected": true,
+        "existing_component_discovery_is_cached_one_second_and_revalidates_identity_owner_world": true,
+        "stale_replaced_invalid_foreign_world_or_empty_data_idle_never_reacts": true
+      }
+    },
+    {
+      "name": "shipped_configuration_exact_native_bones",
+      "passed": true,
+      "details": {
+        "actual_current_config_exact_Head_Breast_Hip_maps_work_with_existing_idle_data": true,
+        "read_only_component_lookup_does_not_create_or_enable_role_or_preview_flags": true
+      }
+    },
+    {
+      "name": "native_reaction_failure_CAS_restore",
+      "passed": true,
+      "details": {
+        "failed_native_reaction_restores_AnimType_only_while_state_one_and_written_value_owned": true,
+        "never_force_restores_idle_state_or_overwrites_external_animation_owner": true
+      }
+    }
+  ],
+  "source_sha256": {
+    "touch_adapter.lua": "49b209af6a6d186439806b066bc068b27687333c866d283dd18dad9107cd3920"
+  },
+  "source_unchanged_during_verification": true,
+  "limits": "Fixtures verify argument shape, reflected readback and guard logic only; no real SphereOverlap out marshalling, engine physics, buffer dispatch, body-part skeleton data, PlayTouch execution or headset comfort was tested."
+}

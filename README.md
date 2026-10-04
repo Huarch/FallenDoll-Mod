@@ -1,6 +1,16 @@
-# Fallen Doll BetterVR — Playtest v0.4.0 测试候选
+# Fallen Doll BetterVR — Playtest v0.5.0 测试候选
 
-当前构建的 Playtest 原生单人 VR 独立 Mod，默认 Quest/Oculus Touch 右手操作。按用户确认的 Demo 操作对齐，VR 全程不需要键盘。旧 v0.2.0／v0.3.0 发布包保留。
+当前构建的 Playtest 原生单人 VR 独立 Mod，默认 Quest/Oculus Touch 右手操作。按用户确认的 Demo 操作对齐，VR 全程不需要键盘。v0.5.0 增加主手触碰反馈，旧候选包保留。
+
+## 新增触碰反馈
+
+- 有效接触轻震；持续移动接触时发较弱短脉冲，静止不持续震动。无需新增按键，左手预设同步使用左手反馈。
+- 菜单、失去追踪、Grip 调视角和重新居中时暂停反馈；恢复后先离开，再触碰。
+- 角色具有可用的原生待机组件且正常待机时，复用已有头、胸、臀反应动作；缺少组件或动作数据时只震动。同角色最多每四秒一次；H／POV／钢管舞中的触碰只提供震动，不切换角色动作。
+- 反应沿用原动画及其道具清理，不修改账号好感。没有新增独立表情或配音系统，动画自带面部效果需实测。
+- `config.lua` 中的 `touch_feedback.haptics`／`reactions` 可分别关闭，`enabled=false` 关闭全部新增触碰反馈。修改后重启。
+
+实际 Mesh 命中、Quest 震动、角色动作及头显舒适性尚未验证。详见 [触碰反馈说明](docs/vr-operations/TOUCH-FEEDBACK.md)。
 
 ## 默认右手操作
 
@@ -37,7 +47,7 @@
 | `Install VR Follow Test.cmd` | 右手版＋动画眼位位置跟随实验；建议最后测 |
 | `Uninstall VR.cmd` | 卸载，并将脚本／配置保留到备份 |
 
-依赖已有兼容 UE4SS。默认游戏目录为 `D:\SteamLibrary\steamapps\common\Operation Lovecraft Fallen Doll Playtest`；其他路径用 `Install-Mod.ps1 -GameRoot <游戏根目录>`，主手参数为 `-PrimaryHand Right/Left`。安装器校验 EXE、Pak02、Pak29 和十一脚本的哈希，不启动或结束游戏，不覆盖已有同名 Mod。备份保留在游戏目录 `FDFirstPerson-backups`。本包未部署到实际游戏。
+依赖已有兼容 UE4SS。默认游戏目录为 `D:\SteamLibrary\steamapps\common\Operation Lovecraft Fallen Doll Playtest`；其他路径用 `Install-Mod.ps1 -GameRoot <游戏根目录>`，主手参数为 `-PrimaryHand Right/Left`。安装器校验 EXE、Pak02、Pak29 和十三脚本的哈希，不启动或结束游戏，不覆盖已有同名 Mod。备份保留在游戏目录 `FDFirstPerson-backups`。本包未部署到实际游戏。
 
 ## 输入保护与验证边界
 
@@ -53,7 +63,8 @@
 4. Grip 拖动中按 A，菜单应先停止拖动；Grip＋Trigger不能在菜单里触发进入或重居中。关闭和追踪恢复后松开本手即可恢复，不须操作另一手。
 5. 本人钢管舞中 A 打开服装页、Trigger换装、A关闭；舞蹈继续、衣服更新、原机位恢复。摇杆按压切舞蹈机位，B 仍可原生退出。
 6. 另一手关闭／未追踪，重复前五项；再安装左手版对照。位置跟随实验最后单独测试，有不适回默认版。
+7. 先让主手离开角色，再触碰主体：首次轻震，静止不连续震动，移动接触产生较弱脉冲。打开菜单或握 Grip 调高度时暂停反馈。正常待机且已有 IdleManager 的角色可触发头／胸／臀动作；H、POV、钢管舞不切换动作。
 
-若没有效果，查看游戏 `Paralogue/Binaries/Win64/ue4ss/UE4SS.log` 的 `[FD-VRFirstPerson]`、`SINGLE HAND`、`GRIP CONTROLS`、`TRACKING` 与 `DANCE MENU` 日志。准备成功不等于真实输入消费通过。
+若没有效果，查看游戏 `Paralogue/Binaries/Win64/ue4ss/UE4SS.log` 的 `[FD-VRFirstPerson]`、`SINGLE HAND`、`GRIP CONTROLS`、`TRACKING`、`DANCE MENU` 与 `TOUCH` 日志。准备成功不等于真实输入消费或触碰反馈通过。
 
 当前实现详见 [单手 Demo 控制设计](docs/vr-operations/SINGLEHAND-DEMO-CONTROLS.md)、[Grip 纯平移设计](docs/vr-operations/GRIP-TRANSLATION-DESIGN.md)；其余原生 VR 操作审查见 [清单](VR_OPERATIONS_AUDIT.md) 和 [分析](ANALYSIS.md)。

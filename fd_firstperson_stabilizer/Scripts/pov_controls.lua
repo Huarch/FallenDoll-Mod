@@ -1,6 +1,6 @@
 -- Restore the native Touch view controls that IMC_Default removal drops in POV.
 -- Calls original Pawn methods; never writes Camera/HMD pose or game input maps.
--- Thumbstick click opens the menu; X/A and Y/B remain native cycle/close.
+-- Legacy menu uses stick click. Singlehand owns A/X menu and stick-click cycle.
 local M={}
 local function finite(v) return type(v)=='number' and v==v and math.abs(v)<math.huge end
 local function valid(object)

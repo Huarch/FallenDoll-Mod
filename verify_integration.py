@@ -319,7 +319,7 @@ return f
 '''
 
 def fixture(actual_adapter=False,actual_controls=False,grip_enabled=True,actual_grip=False,no_manager=False,
-            actual_single=False,no_keyboard=False,selected_hand='Right'):
+            actual_single=False,no_keyboard=False,selected_hand='Right',actual_touch=False,touch_open_failure=False):
     lua=LuaRuntime(unpack_returned_tuples=True)
     f=lua.execute(FIXTURE)
     f.config.grip_controls.enabled=grip_enabled
@@ -362,6 +362,46 @@ def fixture(actual_adapter=False,actual_controls=False,grip_enabled=True,actual_
         f.actual_single=instance
         wrapped=f.wrap_single(instance)
         f.modules['singlehand.lua']=lua.table_from({'open':lambda *args, selected_instance=wrapped:selected_instance})
+    if actual_touch:
+        lua.execute(r'''
+        local f=...
+        f.config.touch_feedback={enabled=true,haptics=true,reactions=true}
+        f.touch_hit=false;f.touch_pulses=0;f.touch_samples=0;f.touch_reactions=0
+        f.touch_position={X=0,Y=0,Z=0}
+        f.touch_adapter={
+          context=function(ctx)
+            f.event('touch.context',ctx)
+            if f.touch_adapter_failure then error('isolated native touch interface failed')end
+            if not ctx then return nil end
+            ctx.touch_ready=not f.touch_untracked and ctx.menu_open==false and ctx.grip_active~=true
+            ctx.touch_key='touch:'..tostring(ctx.in_pov);ctx.touch_time=f.input_time
+            ctx.touch_sample=function()
+              f.touch_samples=f.touch_samples+1
+              return {contact=f.touch_hit,target_key='character',part=0,
+                      position=f.touch_position,hand_position=f.touch_position,token=f}
+            end
+            ctx.touch_haptic=function(amplitude,duration)
+              assert(amplitude<=.35 and duration<=.06)
+              f.touch_pulses=f.touch_pulses+1;f.event('touch.haptic',ctx);return true
+            end
+            ctx.touch_react=function(sample)
+              assert(sample.token==f)
+              f.touch_reactions=f.touch_reactions+1;f.event('touch.reaction',ctx);return true
+            end
+            return ctx
+          end,
+          discard=function()f.event('touch.adapter.discard')end,
+        }
+        f.modules['touch_adapter.lua']={open=function()
+          if f.touch_open_failure then error('unsupported touch construction')end
+          return f.touch_adapter
+        end}
+        ''',f)
+        f.touch_open_failure=touch_open_failure
+        module=lua.execute(SOURCES['touch_feedback.lua'].decode())
+        instance=module.open(f.config,lambda _:None)
+        f.actual_touch=instance
+        f.modules['touch_feedback.lua']=lua.table_from({'open':lambda *args, selected_instance=instance:selected_instance})
     lua.execute(SOURCES['main.lua'].decode(),name='@'+str(SCRIPTS/'main.lua'))
     return f,lua
 
@@ -773,6 +813,47 @@ def singlehand_shared_actual_Grip_and_partial_Trigger():
             'partial_Trigger_stops_Grip_before_combo_without_duplicate_context':True,
             'map_discard_closes_unified_context_exactly_once':True}
 
+def touch_after_controls_menu_and_move_gates():
+    f,_=fixture(actual_single=True,no_keyboard=True,actual_touch=True)
+    single_tick(f)
+    assert f.actual_touch.readiness().armed
+    clear(f);f.touch_hit=True;single_tick(f,.05)
+    order=events(f)
+    assert order.index('grip.tick')<order.index('touch.context')<order.index('touch.haptic')
+    assert f.touch_pulses==1
+    f.menu.bVisible=True;single_tick(f,.4)
+    assert not f.actual_touch.readiness().armed and f.touch_pulses==1
+    f.menu.bVisible=False;single_tick(f,.5)
+    assert f.touch_pulses==1 # Held contact cannot re-enter on menu close.
+    f.touch_hit=False;single_tick(f,.05)
+    f.grip_result.grabbing=True;single_tick(f,.05)
+    assert not f.actual_touch.readiness().armed
+    return {'feedback_runs_after_camera_and_Grip_with_fresh_grabbing_state':True,
+            'menu_and_viewpoint_drag_prevent_new_feedback_and_require_separation':True}
+
+
+def touch_recenter_failure_and_map_isolation():
+    f,_=fixture(actual_single=True,no_keyboard=True,actual_touch=True)
+    single_tick(f);f.touch_hit=True;single_tick(f,.05)
+    f.analog.OculusTouch_Right_Grip_Axis=1;f.analog.OculusTouch_Right_Trigger_Axis=1
+    single_tick(f,.05)
+    assert events(f).count('controller.recenter')==1 and not f.actual_touch.readiness().armed
+    f.analog.OculusTouch_Right_Grip_Axis=0;f.analog.OculusTouch_Right_Trigger_Axis=0
+    f.touch_adapter_failure=True;clear(f);single_tick(f,.1)
+    assert 'controller.step' in events(f) and 'grip.tick' in events(f)
+    f.touch_adapter_failure=False;clear(f);single_tick(f,.1)
+    assert 'controller.step' in events(f) and f.touch_pulses==1
+    clear(f);f.pawn.valid=False;f.pc.valid=False;f.map_hook()
+    assert events(f).index('touch.adapter.discard')<events(f).index('adapter.reset')
+    assert not any(x.startswith('native.') or x=='touch.haptic' for x in events(f))
+    broken,_=fixture(actual_touch=True,touch_open_failure=True,no_keyboard=True)
+    broken.frame()
+    assert 'controller.step' in events(broken) and 'grip.tick' in events(broken)
+    return {'same_target_recenter_disarms_touch_without_waiting_for_large_position_jump':True,
+            'touch_native_errors_and_startup_failure_preserve_existing_VR_controls':True,
+            'map_discard_does_not_emit_feedback_or_write_old_objects':True}
+
+
 case('main_calibrate_tracking_ready_controls_order',main_order)
 case('post_controls_fresh_observation_before_gesture',after_movement_menu_fresh)
 case('gesture_stops_owned_drag_before_recenter_or_enter',gesture_owned_drag)
@@ -796,10 +877,12 @@ case('actual_main_singlehand_no_keyboard_globals',singlehand_actual_main_no_keyb
 case('actual_main_singlehand_Demo_combo_recenter_and_stick_cycle',singlehand_Demo_combo_recenter_and_stick_cycle)
 case('actual_main_singlehand_free_dance_menu_and_discard',singlehand_menu_dance_and_map_discard)
 case('actual_main_singlehand_shared_Grip_and_partial_Trigger',singlehand_shared_actual_Grip_and_partial_Trigger)
+case('actual_main_touch_order_menu_and_viewpoint_drag',touch_after_controls_menu_and_move_gates)
+case('actual_main_touch_recenter_failure_and_map_isolation',touch_recenter_failure_and_map_isolation)
 
 unchanged=all((SCRIPTS/name).read_bytes()==data for name,data in SOURCES.items())
 result={'scope':'actual main.lua executed via Lupa; instrumented module order and dance transaction callbacks plus actual adapter, POV controls, pure-translation Grip controller and single-hand button state machine with strict UObject/native input fixtures',
-        'configurations':'Original 19 coverage groups explicitly retain reversible legacy singlehand-disabled configurations; the final 4 exercise default Demo-style selected-hand controls with keyboard APIs absent.',
+        'configurations':'Legacy controls, default Demo-style selected-hand controls with keyboard APIs absent, and actual touch feedback through main with strict adapter callbacks.',
         'passed':all(c['passed'] for c in cases) and unchanged,'cases':cases,
         'source_sha256':{name:hashlib.sha256(data).hexdigest() for name,data in SOURCES.items()},
         'source_unchanged_during_verification':unchanged,

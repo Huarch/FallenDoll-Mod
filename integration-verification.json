@@ -1,6 +1,6 @@
 {
   "scope": "actual main.lua executed via Lupa; instrumented module order and dance transaction callbacks plus actual adapter, POV controls, pure-translation Grip controller and single-hand button state machine with strict UObject/native input fixtures",
-  "configurations": "Original 19 coverage groups explicitly retain reversible legacy singlehand-disabled configurations; the final 4 exercise default Demo-style selected-hand controls with keyboard APIs absent.",
+  "configurations": "Legacy controls, default Demo-style selected-hand controls with keyboard APIs absent, and actual touch feedback through main with strict adapter callbacks.",
   "passed": true,
   "cases": [
     {
@@ -206,19 +206,38 @@
         "partial_Trigger_stops_Grip_before_combo_without_duplicate_context": true,
         "map_discard_closes_unified_context_exactly_once": true
       }
+    },
+    {
+      "name": "actual_main_touch_order_menu_and_viewpoint_drag",
+      "passed": true,
+      "details": {
+        "feedback_runs_after_camera_and_Grip_with_fresh_grabbing_state": true,
+        "menu_and_viewpoint_drag_prevent_new_feedback_and_require_separation": true
+      }
+    },
+    {
+      "name": "actual_main_touch_recenter_failure_and_map_isolation",
+      "passed": true,
+      "details": {
+        "same_target_recenter_disarms_touch_without_waiting_for_large_position_jump": true,
+        "touch_native_errors_and_startup_failure_preserve_existing_VR_controls": true,
+        "map_discard_does_not_emit_feedback_or_write_old_objects": true
+      }
     }
   ],
   "source_sha256": {
     "adapter.lua": "c5384be216e1aa44415b693487c8aa0958b27f377b9e5d9a01d601c1eb45f7ec",
-    "config.lua": "fd8bfdaa988bad7977c0fe7afe4a38439eee80731384997e788e33eb3cd3f092",
+    "config.lua": "f38bc3bb7a68103ccac4585246a765d617929525ea7136875728235bc3d3ed73",
     "controller.lua": "6cf0ea26f82e600d4d163c0fdbef7fc58d1e5fa85983a0eeb78b376602ceb3b4",
     "dance_menu.lua": "1e144b9fd32880ba6ce63d24abda9c0b2fefb5b26a4f5738f9481096239dc06c",
     "grip_controls.lua": "68c2f0985eb99d997e5c9e75115c5b7123ea0bdbdb48f7736f35de12f2ba0bc0",
     "input.lua": "ed9e52c02c6986f247792b3729662e4a6111ce7f1d1d1615d215b83552e12586",
-    "main.lua": "12f9808aeef96dabd841f2b14f4fb4e13276223635029dad54b71a0b928003e7",
+    "main.lua": "0ff40829022e6c542b52d33c7c9d1d0b3aa0f7ade488636cd5b24d22575f25b6",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c",
-    "pov_controls.lua": "c2723f14df0b1670de4e199d730e1a24d404d0193c660bd01f1402c6ddbd43a9",
+    "pov_controls.lua": "12c25b8fcad2133dbdd0d90a81daa6a8892c906d1f740e5dbb8be315b0c95c54",
     "singlehand.lua": "21f4b308b02532b9123d2c9820d54b9d7a6dd1e86f2ad4bd747605dee3f8e2a8",
+    "touch_adapter.lua": "49b209af6a6d186439806b066bc068b27687333c866d283dd18dad9107cd3920",
+    "touch_feedback.lua": "151d997ef516de4e075be94a7452fc4ddcfb7255216da52e54dc395dd4b74216",
     "tracking.lua": "fe34c71bf014d6631840cddc3375e7a9c35761ca6b9cbe7e2435ec9b1aeb9507"
   },
   "source_unchanged_during_verification": true,

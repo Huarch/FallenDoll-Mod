@@ -24,12 +24,21 @@ if config.singlehand and config.singlehand.enabled==true then
 end
 local grip=dofile(directory..'grip_controls.lua').open(math3d,config,log)
 local dance=dofile(directory..'dance_menu.lua').open(config,log)
+local touch,touch_adapter
+if config.touch_feedback and config.touch_feedback.enabled==true then
+    local okay,problem=pcall(function()
+        touch_adapter=dofile(directory..'touch_adapter.lua').open(config,log)
+        touch=dofile(directory..'touch_feedback.lua').open(config,log)
+    end)
+    if not okay then touch=nil;touch_adapter=nil;log('TOUCH DISABLED: '..tostring(problem))end
+end
 local function guarded(action)
     local ok,problem=xpcall(action,debug.traceback)
     if not ok then log('WAIT: '..tostring(problem)) end
 end
 local function reset()
     -- Old-world component pointers are discarded, never restored into a new map.
+    if touch then touch.discard();touch_adapter.discard()end
     singlehand.discard();grip.discard();dance.discard();controls.reset(nil);tracking.discard();input.reset();controller.reset();adapter.reset()
 end
 if type(RegisterLoadMapPostHook)=='function' then RegisterLoadMapPostHook(reset) end
@@ -64,6 +73,7 @@ LoopInGameThreadAfterFrames(1,function()
         dance.tick(ctx)
         local input_changed=false
         singlehand.tick(ctx,function(_,action)
+            if touch then touch.reset()end
             input_changed=true -- re-observe even if an interface fails after mutation
             grip.reset(ctx);controls.reset(ctx)
             local current=prepared(adapter.observe())
@@ -89,11 +99,13 @@ LoopInGameThreadAfterFrames(1,function()
             ctx=prepared(ctx)
         elseif ctx then ctx.singlehand_suppress_grip=singlehand.readiness().suppress_grip==true end
         local result=controls.tick(ctx)
+        if touch and (result.moved or result.menu_requested)then touch.reset()end
         if result.menu_requested then grip.reset(ctx) end
         if result.moved or result.menu_requested then ctx=prepared(adapter.observe()) end
         local movement=grip.tick(ctx)
         if movement.moved then ctx=prepared(adapter.observe()) end
         input.tick(ctx,function()
+            if touch then touch.reset()end
             if ctx then
                 grip.reset(ctx)
                 controls.reset(ctx)
@@ -102,6 +114,15 @@ LoopInGameThreadAfterFrames(1,function()
                 if ctx.in_pov then controller.recenter(ctx) else adapter.command(ctx,'enter') end
             end
         end)
+        if touch then
+            -- Feedback fails independently: an unsupported native query or
+            -- reaction must never disable camera stabilization or VR controls.
+            local okay,problem=pcall(function()
+                if ctx then ctx.grip_active=grip.readiness().grabbing==true end
+                touch.tick(touch_adapter.context(ctx))
+            end)
+            if not okay then touch.discard();log('TOUCH WAIT: '..tostring(problem))end
+        end
     end)
     return false
 end)
@@ -116,6 +137,7 @@ local function bind(key_name,action)
             guarded(function()
                 adapter.refresh()
                 local ctx=adapter.observe()
+                if touch then touch.reset()end
                 ctx=prepared(ctx)
                 grip.reset(ctx)
                 controls.reset(ctx)
@@ -130,4 +152,4 @@ if config.shortcuts then
     bind(config.toggle_key,'toggle');bind(config.cycle_key,'cycle');bind(config.recenter_key,'recenter')
     bind(config.menu_key,'menu')
 end
-log('v0.4.0 candidate loaded. Native Playtest VR: A/X menu, same-hand Grip+Trigger enter/recenter, stick click cycle, Grip translate. B/Y native exit retained. No keyboard required. Headset/input consumption unverified.')
+log('v0.5.0 candidate loaded. Native Playtest VR: Demo single-hand controls plus bounded touch haptics and permitted idle reactions. B/Y native exit retained. No keyboard required. Headset/input consumption unverified.')

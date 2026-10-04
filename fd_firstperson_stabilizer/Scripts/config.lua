@@ -21,6 +21,31 @@ return {
         press_threshold=0.8,
         release_threshold=0.25,
     },
+    touch_feedback={
+        enabled=true,
+        haptics=true,
+        reactions=true, -- existing normal-idle component/data; never active H/dance
+        sample_hz=30,
+        enter_amplitude=0.16,
+        stroke_amplitude=0.08,
+        max_amplitude=0.35,
+        pulse_duration=0.04,
+        stroke_hz=4,
+        stroke_speed_cm_s=3,
+        reentry_cooldown=0.5,
+        reaction_dwell=0.25,
+        reaction_cooldown=4,
+        max_hand_jump_cm=30,
+        -- Exact native Head/Breast/Hip groups; existing idle data is required.
+        bone_parts={
+            M_Head=0,Erika_Hair=0,Head=0,neck_01=0,FACIAL_C_FacialRoot=0,
+            M_Spine4=1,R_Breast=1,L_Breast=1,R_Breast1=1,L_Breast1=1,
+            M_Spine3=1,spine_02=1,spine_03=1,breast_r=1,breast_l=1,
+            M_Spine1=2,M_Spine2=2,R_Buttock1_SR=2,L_Buttock1_SR=2,
+            R_Back_Thigh_ST=2,L_Back_Thigh_ST=2,M_Hips=2,M_AbdomenMiddle2_ST=2,
+            L_Back_Thigh_SRT=2,R_Back_Thigh_SRT=2,pelvis=2,spine_01=2,
+        },
+    },
     grip_controls={
         enabled=true,
         profile='touch',
@@ -37,7 +62,7 @@ return {
     pov_controls={
         enabled=true,
         profile='touch',
-        menu=true, -- either thumbstick click; retains native X/A/Y/B POV actions
+        menu=true, -- legacy only; singlehand owns A/X menu and stick-click cycle
         grip=true, -- legacy fallback only when grip_controls is explicitly disabled
         turn=true,
         snap_turn_degrees=30, -- one turn per neutral-to-deflected stick gesture in POV
