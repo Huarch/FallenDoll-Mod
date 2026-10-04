@@ -69,6 +69,7 @@ f.pawn=object('/Script/Angelscript.A_VR_MainPawn',f.world)
 f.pc=object('/Script/Angelscript.A_VR_RoomManager',f.world)
 function f.pc:GetPawn()error('VR helper is not the possessed pawn; do not query GetPawn')end
 function f.pc:IsLocalController()return self.local_controller~=false end
+function f.pc:GetViewTarget()return self.view_target or f.pawn end
 function f.pc:SetHapticsByValue(...)f.forbidden=f.forbidden+1;error('indefinite haptic forbidden')end
 function f.pc:PlayHapticEffect(effect,hand,scale,loop)
  assert(effect.class=='/Script/Engine.HapticFeedbackEffect_Buffer' and effect.owner==self)
@@ -195,6 +196,7 @@ end
 f.config={singlehand={enabled=true,hand='Right'},touch_feedback={enabled=true,
  bone_parts={head=0,breast=1,hip=2}}}
 f.ctx={pawn=f.pawn,pc=f.pc,tracking=true,menu_open=false,grip_active=false,
+ ui_trigger_hover=false,menu_click_route_ready=false,
  singlehand_suppress_grip=false,in_pov=false,calibrated=false,tracking_ready=false,
  in_h_mode=false,in_dance=false,target_key='targetA'}
 f.logs={};function f.log(s)f.logs[#f.logs+1]=s end
@@ -331,6 +333,8 @@ def scan_cache_target_identity_and_ambiguity():
 
 def owner_tracking_menu_and_collision_guards():
     for field, value in [('tracking', False), ('menu_open', True), ('menu_open', None),
+                         ('ui_trigger_hover', True), ('ui_trigger_hover', None),
+                         ('menu_click_route_ready', True), ('menu_click_route_ready', None),
                          ('grip_active', True), ('singlehand_suppress_grip', True)]:
         f, module, _ = fixture();f.ctx[field] = value
         assert module.context(f.ctx).touch_ready is False, field
@@ -341,6 +345,7 @@ def owner_tracking_menu_and_collision_guards():
                    lambda f: setattr(f.pc, 'VRPawn', f.actor),
                    lambda f: setattr(f.pc, 'world', f.other_world),
                    lambda f: setattr(f.pc, 'local_controller', False),
+                   lambda f: setattr(f.pc, 'view_target', f.actor),
                    lambda f: setattr(f.pawn, 'owner', f.actor),
                    lambda f: setattr(f.pawn, 'bHBlending', True),
                    lambda f: setattr(f.pawn, 'class', '/Script/Engine.Actor')]:
@@ -374,6 +379,43 @@ def owner_tracking_menu_and_collision_guards():
     return {'strict_native_local_owner_world_tracking_and_collision_hierarchy': True,
             'menu_unknown_tracking_grab_blending_or_uncalibrated_POV_reject_context': True,
             'native_clock_reflection_and_current_owner_rechecked_before_outputs': True}
+
+
+def floating_ui_and_foreign_view_pause_contact_until_clear():
+    f, module, lua = fixture()
+    feedback = lua.execute((ROOT/'fd_firstperson_stabilizer/Scripts/touch_feedback.lua').read_text(encoding='utf-8')).open(f.config,f.log)
+    feedback.tick(context(f,module,0))
+    contact(f,module,.04);assert feedback.tick(f.ctx).haptic is True
+    queries, pulses = len(f.queries), len(f.plays)
+    f.ctx.ui_trigger_hover=True;f.ctx.menu_click_route_ready=True
+    assert module.context(f.ctx).touch_ready is False
+    feedback.tick(f.ctx)
+    assert len(f.queries)==queries and len(f.plays)==pulses and not feedback.readiness().armed
+    f.ctx.ui_trigger_hover=False;f.ctx.menu_click_route_ready=False
+    feedback.tick(context(f,module,.4))
+    assert len(f.plays)==pulses and not feedback.readiness().armed
+    f.actor.body.overlap=False;feedback.tick(context(f,module,.45))
+    assert feedback.readiness().armed
+    f.actor.body.overlap=True;assert feedback.tick(context(f,module,.6)).haptic
+    saved_sample=f.ctx.touch_sample;saved_haptic=f.ctx.touch_haptic
+    queries,pulses=len(f.queries),len(f.plays);f.pc.view_target=f.actor
+    assert module.context(f.ctx).touch_ready is False
+    raises(saved_sample);raises(lambda:saved_haptic(.16,.04))
+    feedback.tick(f.ctx)
+    assert len(f.queries)==queries and len(f.plays)==pulses and not feedback.readiness().armed
+    f.pc.view_target=None;context(f,module,1.0)
+    f.pawn.world=f.other_world
+    result=feedback.tick(f.ctx)
+    assert result.query_error and not result.error and feedback.readiness().active
+    assert len(f.queries)==queries and len(f.plays)==pulses
+    f.pawn.world=f.world;feedback.tick(context(f,module,1.04))
+    assert not feedback.readiness().armed and len(f.plays)==pulses
+    f.actor.body.overlap=False;feedback.tick(context(f,module,1.08))
+    assert feedback.readiness().armed
+    return {'actual_adapter_feedback_UI_priority_pause_no_query_or_pulse':True,
+            'UI_release_requires_explicit_no_contact_then_new_contact':True,
+            'foreign_view_refuses_old_read_and_write_callbacks':True,
+            'stale_world_during_read_recovers_only_after_explicit_no_contact':True}
 
 
 def blocking_bone_point_and_radius_validation():
@@ -648,6 +690,7 @@ def run():
             ('mutable_out_tables_and_hit_bone_source', mutable_out_tables_and_hit_bone_source),
             ('scan_cache_target_identity_ambiguity', scan_cache_target_identity_and_ambiguity),
             ('local_owner_tracking_menu_collision_guards', owner_tracking_menu_and_collision_guards),
+            ('floating_ui_foreign_view_contact_pause', floating_ui_and_foreign_view_pause_contact_until_clear),
             ('blocking_bone_point_radius_validation', blocking_bone_point_and_radius_validation),
             ('finite_native_haptic_buffer_failure', finite_native_haptic_buffer_and_failures),
             ('native_reaction_permission_part_contract', native_reaction_permissions_and_exact_parts),

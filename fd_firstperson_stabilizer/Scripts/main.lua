@@ -16,11 +16,31 @@ local adapter=dofile(directory..'adapter.lua').open(math3d,config,log)
 local input=dofile(directory..'input.lua').open(config,log)
 local tracking=dofile(directory..'tracking.lua').open(config,log)
 local controls=dofile(directory..'pov_controls.lua').open(config,log)
-local rotation=dofile(directory..'view_rotation.lua').open(config,log)
-local pose_adapter=dofile(directory..'pose_adapter.lua').open(config,log)
-local pose=dofile(directory..'pose_controls.lua').open(config,log)
-local visibility=dofile(directory..'pov_visibility.lua').open(config,log)
-local visibility_adapter=dofile(directory..'pov_visibility_adapter.lua').open(config,log)
+local function inactive()
+    return {tick=function()return {moved=false,changed=false,active=false}end,
+        reset=function()end,discard=function()end}
+end
+local function optional(label,initialize,fallback)
+    local okay,value=pcall(initialize)
+    if okay and type(value)=='table' then return value,true end
+    log(label..' DISABLED: '..tostring(value));return fallback,false
+end
+local rotation,rotation_available=optional('VIEW ROTATION',function()
+    return dofile(directory..'view_rotation.lua').open(config,log)
+end,inactive())
+local pose_modules=optional('POSE CONTROLS',function()
+    return {adapter=dofile(directory..'pose_adapter.lua').open(config,log),
+        controls=dofile(directory..'pose_controls.lua').open(config,log)}
+end,{adapter={context=function(ctx)
+    if ctx then ctx.pose_allowed=false;ctx.pose_reason='pose module initialization failed' end
+    return ctx
+end,discard=function()end},controls=inactive()})
+local pose_adapter,pose=pose_modules.adapter,pose_modules.controls
+local visibility_modules=optional('POV VISIBILITY',function()
+    return {adapter=dofile(directory..'pov_visibility_adapter.lua').open(config,log),
+        controls=dofile(directory..'pov_visibility.lua').open(config,log)}
+end,{adapter={context=function()return nil end,discard=function()end},controls=inactive()})
+local visibility_adapter,visibility=visibility_modules.adapter,visibility_modules.controls
 local singlehand=dofile(directory..'singlehand.lua').open(config,log)
 if config.singlehand and config.singlehand.enabled==true then
     -- One context owns native Grip blocking and the same-hand Trigger chord.
@@ -75,6 +95,9 @@ local function prepared(ctx)
     ctx.tracking_ready=tracking.ready(ctx)
     ctx=adapter.input_context(ctx)
     if not ctx then return nil end
+    if not rotation_available or (config.view_rotation and config.view_rotation.enabled==false) then
+        ctx.view_rotation_allowed=false;ctx.view_rotation_reason='view rotation module disabled'
+    end
     ctx=pose_adapter.context(ctx)
     ctx.h_controls_scope_ready=ctx.in_h_mode==true and ctx.pose_allowed==true
     -- H stick axes now belong to animation controls. Never also snap-turn POV.
@@ -205,4 +228,4 @@ if config.shortcuts then
     bind(config.toggle_key,'toggle');bind(config.cycle_key,'cycle');bind(config.recenter_key,'recenter')
     bind(config.menu_key,'menu')
 end
-log('v0.6.4 candidate loaded. Native Playtest VR: first-entry origin snapshot, fresh UI callbacks, strict Trigger ownership and bounded pose saves. Left native controls and B/Y exit retained. No keyboard required. Headset/input consumption unverified.')
+log('v0.6.5 candidate loaded. Native Playtest VR: retained UI pointer drag, guarded free-origin restore, touch recovery and isolated optional initialization. Left native controls and B/Y exit retained. No keyboard required. Headset/input consumption unverified.')

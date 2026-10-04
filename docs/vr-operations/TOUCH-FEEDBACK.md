@@ -8,6 +8,7 @@
 - 同角色重新接触至少间隔 0.5 秒；跨角色也受全局频率限制。默认幅度 0.16、摩擦 0.08，约 0.04 秒；硬上限幅度 0.35、时长 0.06 秒。
 - 使用瞬态 `HapticFeedbackEffect_Buffer`，有限样本以零结束，`PlayHapticEffect(..., bLoop=false)` 自动结束。不使用需要后续停振回调的持续 `SetHapticsByValue`。
 - 菜单、手势调整视角、POV 校准未就绪、追踪失效、目标切换、传送/重新居中和明显位置跳变时取消接触状态。恢复后先离开角色，再触碰。
+- 浮动 UI 的 Trigger hover 和菜单点击路由必须明确为 false，未知状态也暂停；实际 ViewTarget 必须是当前本地 VRPawn。相机切到原舞蹈机位或其他对象时，不用旧手柄世界坐标制造触碰反馈。
 
 接触查询使用选中手原生 `CollisionSphere` 的实际球心/半径，对本地女性角色的主体执行 `K2_SphereOverlapComponent`。v0.5.2 实际日志证明内部 `GetMainBodyPart()` 未开放反射；v0.5.3 从角色已有 `U_AC_Suit.MainMesh` 或角色 `BodyParts` 首项获取主体，与内部函数前两个选择分支相同。每次使用检查组件类型、所属和同世界，不任选服装或猜测未确认的标签备用路径。每秒刷新一次最多 16 个角色引用，采样最多 30 Hz。只接受有效主体、明确成功的查询、有效骨名和有限接触位置；两角色同时命中时不猜测目标。
 
@@ -49,5 +50,9 @@ touch_feedback={
 离线实际 Lua 测试覆盖接触/停留/摩擦、频率/冷却、位置跳变、错误隔离、主手选择、原生输出参数、有限震动 buffer、碰撞结果拒绝、动作许可及 main 接入。安装器回归在假游戏目录测试。实际 Quest 头显、Mesh 命中、震动、montage 加载与舒适性尚未验证；本包为测试候选。v0.5.1 的 VR 所属关系修正见 [修复说明](VR-HELPER-BINDING.md)。
 
 接口不可用时停止新增反馈，原 POV 和单手操作继续运行。角色引用和原生对象变化时不写旧对象；有限震动无需旧世界停振回调。
+
+v0.6.4 后续检查修复了纯读取碰撞查询抛错后永久停用的问题：这类异常只清掉接触证据，继续遵守原 30Hz 读取预算；后续必须读到明确无接触，才允许新的接触反馈。查询期间 binding identity/ready 变化也丢弃返回的旧 contact，不补发 pulse 或延续旧 dwell。feedback 层收到震动/反应写 callback 抛错后仍永久拒绝重试；adapter 原有的反应拒绝/有条件回滚后返回 false 继续保留 haptics。本轮不扩大当前未开放 PlayTouch 的入口或修改该回滚路径。
+
+本轮实际 Lua 回归 **feedback 8/8、adapter 14/14** 通过，覆盖浮动 UI true/unknown 无 query/无 pulse、离开 UI 后须无 contact 再恢复、foreign ViewTarget 对旧读取/输出 callback 的拒绝，以及只读 query throw/有效 overlap 抖动、查询时 stale world、新 identity、查询中 binding 替换、采样和冷却预算。报告确认验证期间源码字节一致。通过结果仅是离线 mock 证据；未安装、未启动游戏或验证头显。
 
 原生接口依据：[Epic 组件球形查询](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/Components/UPrimitiveComponent?application_version=5.5)、[有限震动 buffer](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/Haptics/UHapticFeedbackEffect_Buffer?application_version=5.5)、[PlayHapticEffect](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/GameFramework/APlayerController/PlayHapticEffect?application_version=5.5)。本机构建的注册与脚本证据留在本地，包中不含游戏资产。

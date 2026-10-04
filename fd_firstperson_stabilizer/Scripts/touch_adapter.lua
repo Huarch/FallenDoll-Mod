@@ -74,8 +74,9 @@ function M.open(config,log)
         -- Native VRRoom owns/views VRPawn; it does not Possess that helper.
         assert(exact(pawn,paths.pawn) and exact(pc,paths.pc) and pc:IsLocalController()==true
             and same(pc.VRPawn,pawn) and same(pawn:GetOwner(),pc)
-            and same(pc:GetWorld(),pawn:GetWorld()),'local VR owner changed')
+            and same(pc:GetWorld(),pawn:GetWorld()) and same(pc:GetViewTarget(),pawn),'local VR owner/view changed')
         assert(pawn.bVRReady==true and ctx.tracking==true and ctx.menu_open==false
+            and ctx.ui_trigger_hover==false and ctx.menu_click_route_ready==false
             and ctx.grip_active~=true and ctx.singlehand_suppress_grip~=true
             and pawn.bHBlending==false,'touch feedback is not ready')
         assert(ctx.in_pov~=true or (ctx.calibrated==true and ctx.tracking_ready==true),'POV hand not calibrated')

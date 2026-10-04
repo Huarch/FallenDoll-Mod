@@ -153,11 +153,9 @@ function M.open(math3d,config,log)
         if not exact(menu,paths.menu) or not same(menu:GetWorld(),ctx.pawn:GetWorld())
             or type(menu.bVisible)~='boolean' then return false end
         local before=menu.bVisible
+        local released,problem=pcall(menu_click_release,ctx)
+        if not released then report('MENU CLICK release before menu toggle failed: '..tostring(problem)) end
         if not before and not menu_hand_binding(ctx,right) then return false end
-        if before then
-            local released,problem=pcall(menu_click_release,ctx)
-            if not released then report('MENU CLICK release before close failed: '..tostring(problem)) end
-        end
         local name=right and 'InpActEvt_IA_Menu_Open_Right_K2Node_EnhancedInputActionEvent_42'
             or 'InpActEvt_IA_Menu_Open_Left_K2Node_EnhancedInputActionEvent_43'
         input_event(ctx,name)
@@ -173,10 +171,21 @@ function M.open(math3d,config,log)
             and exact(state.wic,'/Script/UMG.WidgetInteractionComponent')
             and same(state.wic:GetOwner(),ctx.pawn) and same(state.wic:GetWorld(),ctx.pawn:GetWorld())
     end
+    local function menu_capture_owner(ctx,state)
+        if not state or state.pressed~=true or not menu_click_owner(ctx,state)
+            or not config.singlehand or config.singlehand.enabled~=true
+            or state.hand~=(config.singlehand.hand or 'Right') then return false end
+        -- Keep only our dispatched pointer press across hover loss. Never carry
+        -- it across the native MainMenu's open/close or active-hand lifecycle.
+        if state.capture_kind=='menu' then
+            return menu.bVisible==true and menu.bActiveMenuHandRight==(state.hand=='Right')
+        end
+        return state.capture_kind=='floating' and menu.bVisible==false
+    end
     menu_click_release=function(ctx,result)
         local state=menu_click_state
         if not state or not state.pressed then return false end
-        state.pressed=false;state.armed=false
+        state.pressed=false;state.armed=false;state.capture_kind=nil
         -- Never send a pointer release through a replacement/foreign widget.
         if menu_click_owner(ctx,state) then
             if result then result.changed=true end -- A callback may mutate UI before throwing.
@@ -190,10 +199,13 @@ function M.open(math3d,config,log)
             local state=menu_click_state
             local hand=config.singlehand and config.singlehand.enabled==true and (config.singlehand.hand or 'Right') or nil
             local right=hand=='Right'
+            if state and state.pressed and not menu_capture_owner(ctx,state) then
+                menu_click_release(ctx,result);menu_click_state=nil;state=nil
+            end
             local active=(hand=='Right' or hand=='Left') and ctx and local_vr_owner(ctx.pc,ctx.pawn)
                 and ctx.tracking==true and ctx.singlehand_tracked==true and ctx.menu_click_consumer_ready==true
                 and exact(menu,paths.menu) and same(menu:GetWorld(),ctx.pawn:GetWorld())
-                and ((menu.bVisible==true and menu.bActiveMenuHandRight==right)
+                and (menu_capture_owner(ctx,state) or (menu.bVisible==true and menu.bActiveMenuHandRight==right)
                     or (menu.bVisible==false and visible_ui_hover(ctx,hand)==true))
             if not active then
                 menu_click_release(ctx,result);menu_click_state=nil;return
@@ -231,6 +243,7 @@ function M.open(math3d,config,log)
                 state.armed=true
             elseif state.armed and not state.pressed and value>=0.2 then
                 state.pressed=true -- A callback can throw after PressPointerKey.
+                state.capture_kind=menu.bVisible==true and 'menu' or 'floating'
                 result.changed=true
                 state.start(state.menu,{},0,0,nil)
                 report('MENU CLICK: '..hand..' native Started callback dispatched')
@@ -600,6 +613,15 @@ function M.open(math3d,config,log)
                 assert(same(pawn:GetWorld(),world) and baseline_scope(),'free origin scope changed before snapshot')
                 return relative(math3d,scene)
             end
+            result.restore_scene=function(expected,pose)
+                assert(same(pawn:GetWorld(),world) and baseline_scope(),'free origin scope changed before restore')
+                expected=math3d.transform(expected);pose=math3d.transform(pose)
+                assert(math3d.close(relative(math3d,scene),expected),'free origin was superseded before restore')
+                scene:K2_SetRelativeTransform(pose,false,{},true)
+                assert(same(pawn:GetWorld(),world) and baseline_scope()
+                    and math3d.close(relative(math3d,scene),pose),'free origin restore readback failed')
+                return true
+            end
             result.baseline_ready=true
         end)
         if not okay then result.baseline_ready=false;result.read_scene=nil;result.origin_identity=nil end
@@ -872,8 +894,8 @@ function M.open(math3d,config,log)
             ctx.menu_visible=nil
             ctx.menu_toggle_ready=false;ctx.menu_primary_active=false;ctx.menu_click_route_ready=false;ctx.ui_trigger_hover=nil
             local state=menu_click_state
-            ctx.menu_pointer_pressed=state~=nil and state.pressed==true and menu_click_owner(ctx,state)==true
-                and config.singlehand~=nil and config.singlehand.enabled==true and state.hand==primary_hand()
+            ctx.menu_pointer_pressed=menu_capture_owner(ctx,state)==true
+            local invalid_press=state~=nil and state.pressed==true and not ctx.menu_pointer_pressed
             ctx.in_dance=ctx.in_dance==true;ctx.dance=nil
             ctx.menu_allowed=ctx.in_pov==true and ctx.in_h_mode==true and not ctx.in_dance
             ctx.default_input_active=default_active(ctx)
@@ -887,9 +909,10 @@ function M.open(math3d,config,log)
                     local hand=config.singlehand.hand or 'Right'
                     ctx.menu_primary_active=menu.bVisible==true and menu.bActiveMenuHandRight==(hand=='Right')
                     if hand=='Right' or hand=='Left' then ctx.ui_trigger_hover=visible_ui_hover(ctx,hand) end
-                    if menu.bVisible==true or ctx.ui_trigger_hover==true then
+                    if not invalid_press and (menu.bVisible==true or ctx.ui_trigger_hover==true or ctx.menu_pointer_pressed) then
                         local bound=menu_hand_binding(ctx,hand=='Right')
-                        ctx.menu_click_route_ready=(ctx.menu_primary_active or (menu.bVisible==false and ctx.ui_trigger_hover==true)) and bound
+                        ctx.menu_click_route_ready=(ctx.menu_primary_active or ctx.menu_pointer_pressed
+                            or (menu.bVisible==false and ctx.ui_trigger_hover==true)) and bound
                     end
                 else
                     local left,right=visible_ui_hover(ctx,'Left'),visible_ui_hover(ctx,'Right')

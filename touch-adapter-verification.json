@@ -42,6 +42,16 @@
       }
     },
     {
+      "name": "floating_ui_foreign_view_contact_pause",
+      "passed": true,
+      "details": {
+        "actual_adapter_feedback_UI_priority_pause_no_query_or_pulse": true,
+        "UI_release_requires_explicit_no_contact_then_new_contact": true,
+        "foreign_view_refuses_old_read_and_write_callbacks": true,
+        "stale_world_during_read_recovers_only_after_explicit_no_contact": true
+      }
+    },
+    {
       "name": "blocking_bone_point_radius_validation",
       "passed": true,
       "details": {
@@ -126,7 +136,7 @@
     }
   ],
   "source_sha256": {
-    "touch_adapter.lua": "3eced20ce2b2cd9bd883cafc601b6685f7c87c930faf0e06b5ff73c85bf5f487"
+    "touch_adapter.lua": "0722e9263a4b5817108511c89f6f0e7d5427977cf246f699a644060312a95210"
   },
   "source_unchanged_during_verification": true,
   "limits": "Fixtures verify argument shape, reflected readback and guard logic only; no real SphereOverlap out marshalling, engine physics, buffer dispatch, body-part skeleton data, PlayTouch execution or headset comfort was tested."

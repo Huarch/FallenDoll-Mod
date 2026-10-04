@@ -640,6 +640,88 @@ def cached_origin_promotion_local_unique_boundary():
             'failed_candidates_not_reused_after_valid_ownership_returns':True}
 
 
+def fallback_exit_fixture():
+    f,a,c,free,logs=free_origin_fixture();baseline=to_python(free.read_scene());c.step(free)
+    f.manager.owner=f.pc;f.manager.bInPOV=True;c.step(a.observe())
+    assert c.is_calibrated(a.observe()) and len(f.written)==1
+    f.manager.owner=f.other_world;f.manager.bInPOV=False
+    f.scene.RelativeLocation=to_lua(vector((0,0,0)))
+    f.scene.RelativeRotation=to_lua({'Pitch':0,'Yaw':0,'Roll':0})
+    f.scene.RelativeScale3D=to_lua(vector((1,1,1)))
+    a.refresh();free=a.observe_menu(a.observe())
+    assert free.baseline_ready is True and free.write_scene is None and free.restore_scene is not None
+    return f,a,c,free,baseline,logs
+
+
+def verified_free_exit_restore_and_reentry():
+    f,a,c,free,baseline,_=fallback_exit_fixture()
+    c.step(free);assert len(f.written)==2
+    near(affine(to_python(free.read_scene())),affine(baseline))
+    for _ in range(5):c.step(a.observe_menu(a.observe()))
+    assert len(f.written)==2
+    f.manager.owner=f.pc;f.manager.bInPOV=True;c.step(a.observe())
+    assert c.is_calibrated(a.observe()) and len(f.written)==3
+    # The recovered same free origin is the next entry's baseline.
+    f.manager.bInPOV=False;f.scene.RelativeLocation=to_lua(vector((0,0,0)))
+    f.scene.RelativeRotation=to_lua({'Pitch':0,'Yaw':0,'Roll':0});f.scene.RelativeScale3D=to_lua(vector((1,1,1)))
+    c.step(a.observe());near(affine(to_python(a.observe().read_scene())),affine(baseline))
+    return {'native_Leave_with_unowned_manager_restores_nonidentity_origin_once':True,
+            'restored_known_free_snapshot_supports_owned_reentry_and_second_exit':True,
+            'fallback_never_exposes_general_scene_write':True}
+
+
+def free_exit_restore_failures_and_external_CAS():
+    for kind in ('missing','write_throw','readback_failure','unknown','dance','scene_replacement','racing_edit'):
+        f,a,c,free,baseline,logs=fallback_exit_fixture()
+        if kind=='missing':free.restore_scene=None
+        elif kind in ('write_throw','readback_failure'):
+            original=f.scene.K2_SetRelativeTransform
+            f.scene.K2_SetRelativeTransform=lua.eval('''function(original,mode)
+                return function(self,pose,...)
+                    if mode=='write_throw' then error('mock engine write failed') end
+                    original(self,pose,...);self.RelativeLocation.X=self.RelativeLocation.X+99
+                end
+            end''')(original,kind)
+        elif kind=='unknown':f.manager.bInPOV=None;free=a.observe_menu(None)
+        elif kind=='dance':f.pc.DanceManager=f.dance;free=a.observe_menu(None)
+        elif kind=='scene_replacement':
+            # A different same-world Scene cannot receive this active origin's baseline.
+            f.scene.address+=1000;free=a.observe_menu(None)
+        else:
+            original=free.restore_scene
+            free.restore_scene=lua.eval('''function(f,original)
+                return function(expected,pose)
+                    f.scene.RelativeLocation.X=777;return original(expected,pose)
+                end
+            end''')(f,original)
+        c.step(free)
+        assert len(f.written)==(2 if kind=='readback_failure' else 1),kind
+        if kind in ('write_throw','readback_failure','racing_edit'):
+            assert any('RESTORE unavailable' in value for value in logs),kind
+            # Uncertain native writes are not retried on this same stale sample.
+            c.step(free);assert len(f.written)==(2 if kind=='readback_failure' else 1),kind
+        if kind=='missing':
+            f.manager.owner=f.pc;a.refresh();c.step(a.observe())
+            assert len(f.written)==2
+            near(affine(to_python(a.observe().read_scene())),affine(baseline))
+    f,a,c,free,_,_=fallback_exit_fixture()
+    external=transform((80,-12,9),quaternion(degrees=23),(1.2,1.2,1.2))
+    f.scene.RelativeLocation=to_lua(external['Translation'])
+    f.scene.RelativeRotation=to_lua({'Pitch':0,'Yaw':23,'Roll':0});f.scene.RelativeScale3D=to_lua(external['Scale3D'])
+    c.step(free);assert len(f.written)==1
+    near(affine(to_python(free.read_scene())),affine(external))
+    f.manager.owner=f.pc;f.manager.bInPOV=True;c.step(a.observe())
+    assert c.is_calibrated(a.observe())
+    f.manager.bInPOV=False
+    f.scene.RelativeLocation=to_lua(vector((0,0,0)));f.scene.RelativeRotation=to_lua({'Pitch':0,'Yaw':0,'Roll':0})
+    f.scene.RelativeScale3D=to_lua(vector((1,1,1)));c.step(a.observe())
+    near(affine(to_python(a.observe().read_scene())),affine(external))
+    return {'missing_restore_waits_for_complete_owned_context':True,
+            'failed_write_or_readback_drops_uncertain_active_snapshot_without_retry':True,
+            'unknown_dance_new_scene_and_racing_edit_never_receive_old_origin':True,
+            'external_free_origin_edit_is_preserved_and_becomes_new_entry_baseline':True}
+
+
 def reflected_pov_commands():
     events={}
     for hand in ('Right','Left'):
@@ -766,6 +848,8 @@ case('first_POV_verified_free_origin_snapshot',first_POV_from_verified_free_orig
 case('free_origin_complete_identity_unknown_and_stale_boundary',free_origin_identity_and_unknown_boundary)
 case('active_POV_manager_replacement_no_snapshot_transfer',active_POV_never_migrates_baseline_to_new_manager)
 case('cached_origin_promotion_local_unique_boundary',cached_origin_promotion_local_unique_boundary)
+case('verified_free_exit_restore_and_reentry',verified_free_exit_restore_and_reentry)
+case('free_exit_restore_failures_external_CAS_and_scope',free_exit_restore_failures_and_external_CAS)
 
 unchanged=all((SCRIPTS/name).read_bytes()==data for name,data in tested_sources.items())
 result={'scope':'pure Lua executed via Lupa; independent NumPy affine transform oracle; no game/headset execution',

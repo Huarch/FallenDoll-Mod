@@ -106,6 +106,22 @@ def scope_calibration():
     m.tick(None);assert_calls(f,4);assert parent_is(f,f.scene)
     return {'calibration_required':True,'pov_required':True,'explicit_config_required':True,'nil_context_does_not_guess_exit':True}
 
+
+def known_free_manager_loss_exit():
+    f,m=fixture();m.tick(f.ctx);assert_calls(f,4)
+    # Main supplies nil for an unknown fallback: it cannot imply native Leave.
+    m.tick(None);assert_calls(f,4);assert parent_is(f,f.scene)
+    # Strict native free observation has the same Pawn/Scene but a menu key.
+    fallback=L.table_from({'key':'menu:worldA:pc:pawn','pawn':f.pawn,'scene':f.scene,
+                           'in_pov':False,'menu_only':True,'baseline_ready':True})
+    m.tick(fallback);assert_calls(f,8);assert parent_is(f,f.origin)
+    for _ in range(5):m.tick(fallback)
+    assert_calls(f,8)
+    f.ctx.calibrated=True;m.tick(f.ctx);assert_calls(f,12);assert parent_is(f,f.scene)
+    return {'unknown_manager_observation_keeps_active_tracking_unchanged':True,
+            'verified_free_same_origin_restores_latest_tracking_pose_once_without_manager':True,
+            'next_owned_calibrated_POV_can_reparent_again':True}
+
 def preflight():
     for mutate in [lambda f:setattr(f.components[3],'parent',f.scene),lambda f:setattr(f.components[3],'bAbsoluteRotation',True),
                    lambda f:setattr(f.components[3],'valid',False),lambda f:setattr(f.components[3],'owner',f.world),
@@ -382,6 +398,7 @@ case('all_four_and_reflection_preflight_before_write',preflight)
 case('atomic_partial_failure_rollback',atomic_rollback)
 case('compare_and_swap_external_reparent_is_preserved',external_reparent)
 case('reset_skips_gc_invalid_component_or_world',reset_gc)
+case('known_free_manager_loss_exit_and_owned_reentry',known_free_manager_loss_exit)
 case('same_world_scene_replacement_cleanup',replace_same_world)
 case('cross_world_replacement_never_replays_old_tracking',cross_world)
 case('changed_component_owner_no_restore',old_owner_changed)

@@ -244,6 +244,43 @@ def throttle_and_native_callback_failure():
             'after_write_native_failure_never_retries_even_after_reset': True}
 
 
+def readonly_query_recovery_requires_clear_contact_and_preserves_budgets():
+    f,module,lua=fixture();arm(f,module)
+    sample(f,True,'A',1);tick(f,module,.04)
+    assert len(f.haptics)==1
+    f.throw_sample=True;result=tick(f,module,.08)
+    assert result.query_error and not result.error and module.readiness().active
+    before=f.samples;tick(f,module,.081)
+    assert f.samples==before and not module.readiness().armed
+    f.throw_sample=False
+    for t in (.12,.16,.2,.4,.6):
+        tick(f,module,t)
+    assert len(f.haptics)==1 and len(f.reactions)==0 and not module.readiness().armed
+    arm(f,module,.64);sample(f,True,'A',1);assert tick(f,module,.68).haptic
+    # A failed query on another identity cannot reuse old contact/dwell.
+    f.ctx.touch_key='newworld:pc:pawn';f.throw_sample=True;tick(f,module,.72)
+    f.throw_sample=False;sample(f,True,'B',0);tick(f,module,.76)
+    assert not module.readiness().armed and len(f.haptics)==2
+    arm(f,module,.8);sample(f,True,'B',0);tick(f,module,1.04)
+    assert len(f.haptics)==3 and len(f.reactions)==0
+    # A binding change during a successful read discards its returned contact.
+    lua.execute('''local f=...;f.original_sample=f.ctx.touch_sample
+        f.ctx.touch_sample=function()f.ctx.touch_key='replacement-after-query';return f.original_sample()end''',f)
+    tick(f,module,1.08)
+    assert not module.readiness().armed and len(f.haptics)==3 and len(f.reactions)==0
+    f.ctx.touch_sample=f.original_sample;tick(f,module,1.12)
+    assert not module.readiness().armed and len(f.haptics)==3
+    arm(f,module,1.16);sample(f,True,'C',2);assert tick(f,module,1.36).haptic
+    # Repeated throw/valid-overlap alternation cannot re-arm or replay a pulse.
+    for i in range(1,9):
+        f.throw_sample=i%2==1;tick(f,module,1.36+i*.04)
+    assert len(f.haptics)==4 and len(f.reactions)==0 and not module.readiness().armed
+    bounded(f)
+    return {'query_exception_is_recoverable_and_rate_limited_without_native_retry':True,
+            'valid_contact_after_query_error_or_new_world_requires_no_contact':True,
+            'query_recovery_keeps_global_pulse_budget_and_discards_stale_dwell':True}
+
+
 def reaction_rejection_and_independent_features():
     for kind in ('false', 'throw', 'non_boolean'):
         f, module, _ = fixture({'haptics': False})
@@ -337,6 +374,7 @@ def run():
             ('discontinuity_nil_stable_body_part', discontinuity_nil_and_part_identity),
             ('binding_menu_tracking_clock_cleanup', binding_menu_tracking_clock_reset_and_no_context),
             ('sampling_throttle_native_haptic_failure', throttle_and_native_callback_failure),
+            ('readonly_query_error_recovery_scope_budget', readonly_query_recovery_requires_clear_contact_and_preserves_budgets),
             ('reaction_refusal_independent_features', reaction_rejection_and_independent_features),
             ('strict_configuration_sample_api_validation', strict_config_samples_and_missing_interfaces)]:
         try:

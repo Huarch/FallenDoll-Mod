@@ -537,6 +537,31 @@ def unknown_ui_blocks_camera_scopes_but_keeps_menu_access():
             'known_false_recovery_requires_release_and_first_A_X_menu_remains_available':True}
 
 
+def existing_pointer_capture_retains_ui_consumption_without_new_camera_actions():
+    for hand in ('Right','Left'):
+        f,m,_=fixture(hand,native=True)
+        f.ctx.menu_click_route_ready=True;f.ctx.menu_pointer_pressed=True
+        f.ctx.ui_trigger_hover=True;f.ctx.view_rotation_allowed=False
+        release(f,m,hand);f.analog[key(hand,'Trigger_Axis')]=1;tick(f,m)
+        creates=f.creates;adds=f.adds;scope_calls=f.scope_calls
+        # The adapter has an owned press, so hover false/unknown retain the
+        # same UI scope. This bool is not inferred from arbitrary raw holds.
+        for hover in (False,None,False):
+            f.ctx.ui_trigger_hover=hover;tick(f,m)
+            assert m.readiness().menu_click_scope and not m.readiness().view_rotation_scope
+            assert not m.readiness().h_controls_scope and actions(f)==[]
+            assert f.creates==creates and f.adds==adds and f.scope_calls==scope_calls
+            for entry in h_mappings(f,hand):
+                off=1.5 if entry.Action.ValueType==2 else 1.1
+                expected=.01 if entry.Key.KeyName.text.endswith('Trigger_Axis') else off
+                assert abs(entry.Action.Triggers[1].ActuationThreshold-expected)<1e-6
+        f.ctx.menu_pointer_pressed=False;f.ctx.menu_click_route_ready=False
+        f.ctx.ui_trigger_hover=False;tick(f,m)
+        assert not m.readiness().menu_click_scope and actions(f)==[]
+    return {'owned_capture_retains_primary_UI_Trigger_consumption_across_hover_loss_and_unknown':True,
+            'no_new_POV_command_no_axis_consumption_no_context_rebuild_or_scope_rewrite':True}
+
+
 cases=[]
 for name,fn in [('Demo_A_combo_stick_press_edges',Demo_edges_and_repeat),
                 ('selected_hand_and_B_Y_native_preservation',selected_hand_and_native_buttons),
@@ -554,7 +579,8 @@ for name,fn in [('Demo_A_combo_stick_press_edges',Demo_edges_and_repeat),
                 ('opposite_native_Grip_pass_through_and_camera_owner_guard',opposite_native_controls_and_camera_owner_guard),
                 ('menu_Trigger_scope_and_shared_frame_budget',menu_trigger_scope_and_shared_frame_budget),
                 ('idle_rotation_and_floating_UI_priority',idle_rotation_does_not_consume_stick_and_ui_has_priority),
-                ('unknown_hover_camera_scope_fail_closed_menu_available',unknown_ui_blocks_camera_scopes_but_keeps_menu_access)]:
+                ('unknown_hover_camera_scope_fail_closed_menu_available',unknown_ui_blocks_camera_scopes_but_keeps_menu_access),
+                ('existing_owned_UI_capture_retains_Trigger_consumption',existing_pointer_capture_retains_ui_consumption_without_new_camera_actions)]:
     try:cases.append({'name':name,'passed':True,'details':fn()})
     except Exception as exc:
         cases.append({'name':name,'passed':False,'error':str(exc),'traceback':traceback.format_exc()})

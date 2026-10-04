@@ -258,16 +258,35 @@
         "owned_nonPOV_dance_does_not_capture_scene_for_H_POV": true,
         "failed_candidates_not_reused_after_valid_ownership_returns": true
       }
+    },
+    {
+      "name": "verified_free_exit_restore_and_reentry",
+      "passed": true,
+      "details": {
+        "native_Leave_with_unowned_manager_restores_nonidentity_origin_once": true,
+        "restored_known_free_snapshot_supports_owned_reentry_and_second_exit": true,
+        "fallback_never_exposes_general_scene_write": true
+      }
+    },
+    {
+      "name": "free_exit_restore_failures_external_CAS_and_scope",
+      "passed": true,
+      "details": {
+        "missing_restore_waits_for_complete_owned_context": true,
+        "failed_write_or_readback_drops_uncertain_active_snapshot_without_retry": true,
+        "unknown_dance_new_scene_and_racing_edit_never_receive_old_origin": true,
+        "external_free_origin_edit_is_preserved_and_becomes_new_entry_baseline": true
+      }
     }
   ],
   "source_sha256": {
-    "adapter.lua": "911508411c3bb91604d2762ba5ac5c363888ff87a53cfd1221ef3959370d04db",
+    "adapter.lua": "7d8f311346afafb68ec4a19a149aeac522426f808a70e21adb9ef05eca0ef5de",
     "config.lua": "939dd862dc5b7f8f1dc554d7c8804655cdafed1418454d3e84a64b82be00ede8",
-    "controller.lua": "643f4b1443c9bcb6f8a05dd7f20ec9dd8ccc1be5af467587587fce3bb83f5d74",
+    "controller.lua": "67fff0583db3c9e4f809d8c6318aa76ebe99f55ef0a7432817d8d6c2e83995f9",
     "dance_menu.lua": "d09f644bb17f2d7f38cbf51a5145139e604b94b7eaa51b0bdb78c6aad852558b",
     "grip_controls.lua": "cddf755e3c7abf50491d50ef76dcfde8a2c8a1f2e335b94de8cfe40c99436410",
     "input.lua": "0bca4138f76d0a8061a61c7dc7aced56c5343d4225fc5eb4bc545ade779e0b15",
-    "main.lua": "66b1953ef34d6d00dd74c11d45eff7e4a235aad9dbb62b77c927bb33603888cd",
+    "main.lua": "f3a20f013c149f301cd73dc69685ebc360a8d60acd114939ac80884e69864346",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c",
     "pose_adapter.lua": "1eb2480a17dcf14d1349eb6f32cd38f738cf8b1921236428ecca7ffc73043b17",
     "pose_controls.lua": "233dabbef2071e4ccd1f9865b4956417b382677031644c7174175dbd98a9a3bf",
@@ -275,8 +294,8 @@
     "pov_visibility.lua": "b3500d0e58dffeccd9070955572d5c9c59cd75cab514c3e251d0cb7ed66e95e9",
     "pov_visibility_adapter.lua": "df819ba9e9aaca498ab2a7dedac77951d869b6203d6852ef3cacd663ac0212ac",
     "singlehand.lua": "21c5f6885ef015833cf99d33b7c0ec2068a8cbc7d9f0ca0a616b2a13b61887f8",
-    "touch_adapter.lua": "3eced20ce2b2cd9bd883cafc601b6685f7c87c930faf0e06b5ff73c85bf5f487",
-    "touch_feedback.lua": "151d997ef516de4e075be94a7452fc4ddcfb7255216da52e54dc395dd4b74216",
+    "touch_adapter.lua": "0722e9263a4b5817108511c89f6f0e7d5427977cf246f699a644060312a95210",
+    "touch_feedback.lua": "44fe47ca2a4b2a48b7e0f1f38edbccfb6a41c7477e27747544c8cfb519e121d2",
     "tracking.lua": "cb608d1e66b9b5d4dd582d3616fc009d2369486c5e1210e4462cd77edb8e243e",
     "view_rotation.lua": "6650b1f7061311259c1e765d4310db8d3a4201fbbefb83fd941e570cc83f1584"
   },

@@ -1,7 +1,7 @@
 {
   "passed": true,
   "offline_only": true,
-  "count": 31,
+  "count": 37,
   "cases": [
     {
       "name": "Right first menu binds local WIC and Aim with no left controller reads",
@@ -116,7 +116,31 @@
       "passed": true
     },
     {
-      "name": "Floating UI hover loss pairs release once and fresh held Trigger cannot click a new UI",
+      "name": "Floating UI capture survives hover loss and reacquire until physical release without repeat Started",
+      "passed": true
+    },
+    {
+      "name": "Captured pointer survives unknown hover while newly held unknown UI never starts",
+      "passed": true
+    },
+    {
+      "name": "Explicit opening MainMenu releases floating capture; native closing releases MainMenu capture",
+      "passed": true
+    },
+    {
+      "name": "Tracking loss terminates floating capture after hover loss and recovery requires release",
+      "passed": true
+    },
+    {
+      "name": "Foreign captured refs are not repaired to resurrect capture during reobservation",
+      "passed": true
+    },
+    {
+      "name": "Native secondary-hand menu opening ends floating primary capture without overriding secondary Aim",
+      "passed": true
+    },
+    {
+      "name": "Changing selected hand completes only the old owned press without polling its raw Trigger again",
       "passed": true
     },
     {
@@ -129,7 +153,7 @@
     }
   ],
   "source_sha256": {
-    "adapter.lua": "911508411c3bb91604d2762ba5ac5c363888ff87a53cfd1221ef3959370d04db",
+    "adapter.lua": "7d8f311346afafb68ec4a19a149aeac522426f808a70e21adb9ef05eca0ef5de",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,

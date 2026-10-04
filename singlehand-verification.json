@@ -175,6 +175,14 @@
         "unknown_hover_blocks_primary_POV_combo_H_and_rotation_consumption": true,
         "known_false_recovery_requires_release_and_first_A_X_menu_remains_available": true
       }
+    },
+    {
+      "name": "existing_owned_UI_capture_retains_Trigger_consumption",
+      "passed": true,
+      "details": {
+        "owned_capture_retains_primary_UI_Trigger_consumption_across_hover_loss_and_unknown": true,
+        "no_new_POV_command_no_axis_consumption_no_context_rebuild_or_scope_rewrite": true
+      }
     }
   ],
   "source_sha256": {

@@ -334,13 +334,70 @@ for _,kind in ipairs({'actorHidden','componentHidden','missing','foreignWorld','
  f.trigger(0);f.trigger(1);assert(#f.native_events==0 and f.raw_queries==0,kind)
 end
 ''','Right'),
-('Floating UI hover loss pairs release once and fresh held Trigger cannot click a new UI',r'''
+('Floating UI capture survives hover loss and reacquire until physical release without repeat Started',r'''
 f.visible_ui();f.adapter.input_context(f.ctx);f.trigger(0);f.trigger(1)
 assert(f.wic.presses==1)
-f.hover=false;f.adapter.input_context(f.ctx);f.trigger(1);f.trigger(1)
-assert(f.wic.releases==1 and not f.ctx.menu_click_route_ready)
-f.visible_ui();f.adapter.input_context(f.ctx);f.trigger(1);assert(f.wic.presses==1)
-f.trigger(0);f.trigger(1);f.trigger(0);assert(f.wic.presses==2 and f.wic.releases==2)
+f.hover=false;local c=f.adapter.input_context(f.ctx)
+assert(c.menu_pointer_pressed and c.menu_click_route_ready and c.ui_trigger_hover==false)
+f.trigger(1);f.trigger(1);assert(f.wic.releases==0 and f.wic.presses==1)
+f.visible_ui();f.adapter.input_context(f.ctx);f.trigger(1);assert(f.wic.presses==1 and f.wic.releases==0)
+f.trigger(0);assert(f.wic.releases==1)
+assert(f.adapter.input_context(f.ctx).menu_pointer_pressed==false)
+f.trigger(1);f.trigger(0);assert(f.wic.presses==2 and f.wic.releases==2)
+''','Right'),
+('Captured pointer survives unknown hover while newly held unknown UI never starts',r'''
+f.visible_ui();f.adapter.input_context(f.ctx);f.trigger(0);f.trigger(1)
+function f.wic:GetHoveredWidgetComponent()error('hover query unavailable')end
+local c=f.adapter.input_context(f.ctx)
+assert(c.ui_trigger_hover==nil and c.menu_pointer_pressed and c.menu_click_route_ready)
+assert(f.trigger(1).pressed and f.wic.presses==1 and f.wic.releases==0)
+f.trigger(0);assert(f.wic.releases==1)
+c=f.adapter.input_context(f.ctx);assert(not c.menu_click_route_ready)
+f.trigger(1);assert(f.wic.presses==1) -- A raw hold never creates capture.
+''','Right'),
+('Explicit opening MainMenu releases floating capture; native closing releases MainMenu capture',r'''
+f.visible_ui();f.adapter.input_context(f.ctx);f.trigger(0);f.trigger(1)
+assert(f.open() and f.wic.releases==1 and f.menu.bVisible)
+f.trigger(1);assert(f.wic.presses==1)
+f.trigger(0);f.trigger(1);assert(f.wic.presses==2)
+f.menu.bVisible=false -- Native B/other lifecycle closed it; hovering a UI cannot extend this capture.
+local c=f.adapter.input_context(f.ctx);assert(not c.menu_pointer_pressed and not c.menu_click_route_ready)
+assert(f.trigger(1).changed and f.wic.releases==2 and f.wic.presses==2)
+f.trigger(1);assert(f.wic.presses==2)
+''','Right'),
+('Tracking loss terminates floating capture after hover loss and recovery requires release',r'''
+f.visible_ui();f.adapter.input_context(f.ctx);f.trigger(0);f.trigger(1);f.hover=false
+f.adapter.input_context(f.ctx);f.ctx.tracking=false
+assert(f.trigger(1).changed and f.wic.releases==1)
+f.ctx.tracking=true;f.visible_ui();f.adapter.input_context(f.ctx)
+f.trigger(1);assert(f.wic.presses==1)
+f.trigger(0);f.trigger(1);assert(f.wic.presses==2)
+''','Right'),
+('Foreign captured refs are not repaired to resurrect capture during reobservation',r'''
+f.visible_ui();f.adapter.input_context(f.ctx);f.trigger(0);f.trigger(1)
+local foreign=f.obj('ForeignWIC',f.world);f.menu.WidgetInteractionRefRight=foreign
+local c=f.adapter.input_context(f.ctx)
+assert(not c.menu_pointer_pressed and not c.menu_click_route_ready and f.menu.WidgetInteractionRefRight==foreign)
+local n=#f.native_events;f.ctx.menu_click_consumer_ready=false
+f.trigger(1);assert(#f.native_events==n and f.wic.releases==0)
+f.ctx.menu_click_consumer_ready=true;f.adapter.input_context(f.ctx);f.trigger(1)
+assert(f.wic.presses==1) -- Lost ownership discarded; current hold cannot recover a press.
+''','Right'),
+('Native secondary-hand menu opening ends floating primary capture without overriding secondary Aim',r'''
+f.visible_ui();f.adapter.input_context(f.ctx);f.trigger(0);f.trigger(1)
+local secondary=f.obj('SecondaryAim',f.world)
+f.menu.bVisible=true;f.menu.bActiveMenuHandRight=false;f.menu.MotionControllerAimRef=secondary
+assert(not f.adapter.input_context(f.ctx).menu_click_route_ready)
+assert(f.trigger(1).changed and f.wic.releases==1 and f.menu.MotionControllerAimRef==secondary)
+f.trigger(1);assert(f.wic.presses==1)
+''','Right'),
+('Changing selected hand completes only the old owned press without polling its raw Trigger again',r'''
+f.visible_ui();f.adapter.input_context(f.ctx);f.trigger(0);f.trigger(1)
+local reads=f.raw_queries;f.config.singlehand.hand='Left'
+f.pawn.VRWidgetInteractionLeft=f.wic
+f.adapter.input_context(f.ctx);local result=f.trigger(1)
+assert(result.changed and f.wic.releases==1 and f.wic.presses==1 and f.raw_queries==reads)
+f.trigger(1);assert(f.wic.releases==1 and f.raw_queries==reads)
 ''','Right'),
 ('Visible floating UI never takes the native secondary-hand MainMenu authority',r'''
 assert(f.open());f.menu.bActiveMenuHandRight=false

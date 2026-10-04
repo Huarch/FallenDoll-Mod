@@ -51,6 +51,15 @@
       }
     },
     {
+      "name": "readonly_query_error_recovery_scope_budget",
+      "passed": true,
+      "details": {
+        "query_exception_is_recoverable_and_rate_limited_without_native_retry": true,
+        "valid_contact_after_query_error_or_new_world_requires_no_contact": true,
+        "query_recovery_keeps_global_pulse_budget_and_discards_stale_dwell": true
+      }
+    },
+    {
       "name": "reaction_refusal_independent_features",
       "passed": true,
       "details": {
@@ -72,7 +81,7 @@
     }
   ],
   "source_sha256": {
-    "touch_feedback.lua": "151d997ef516de4e075be94a7452fc4ddcfb7255216da52e54dc395dd4b74216"
+    "touch_feedback.lua": "44fe47ca2a4b2a48b7e0f1f38edbccfb6a41c7477e27747544c8cfb519e121d2"
   },
   "source_unchanged_during_verification": true,
   "limits": "Offline state/callback tests do not verify real collision queries, character reaction permissions, finite haptic construction, game/headset dispatch, or comfort."

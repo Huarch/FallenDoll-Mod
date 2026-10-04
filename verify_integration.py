@@ -400,7 +400,8 @@ return f
 '''
 
 def fixture(actual_adapter=False,actual_controls=False,grip_enabled=True,actual_grip=False,no_manager=False,
-            actual_single=False,no_keyboard=False,selected_hand='Right',actual_touch=False,touch_open_failure=False):
+            actual_single=False,no_keyboard=False,selected_hand='Right',actual_touch=False,touch_open_failure=False,
+            optional_failure=None,bad_pose_rate=False):
     lua=LuaRuntime(unpack_returned_tuples=True)
     f=lua.execute(FIXTURE)
     f.config.grip_controls.enabled=grip_enabled
@@ -483,6 +484,13 @@ def fixture(actual_adapter=False,actual_controls=False,grip_enabled=True,actual_
         instance=module.open(f.config,lambda _:None)
         f.actual_touch=instance
         f.modules['touch_feedback.lua']=lua.table_from({'open':lambda *args, selected_instance=instance:selected_instance})
+    if optional_failure:
+        lua.execute('''local f,name=...
+          f.modules[name].open=function()error('optional construction failed: '..name)end
+        ''',f,optional_failure)
+    if bad_pose_rate:
+        f.config.pose_controls=lua.table_from({'rate':0})
+        f.modules['pose_controls.lua']=lua.execute(SOURCES['pose_controls.lua'].decode())
     lua.execute(SOURCES['main.lua'].decode(),name='@'+str(SCRIPTS/'main.lua'))
     return f,lua
 
@@ -1017,6 +1025,22 @@ def free_snapshot_fallback_tracking_boundary():
         assert controller_event.menu_only==True
     return {'unknown_fallback_does_not_imply_tracking_exit':True,'known_free_snapshot_reaches_controller_before_input':True}
 
+def optional_initialization_failure_preserves_core():
+    for name in ('view_rotation.lua','pose_adapter.lua','pose_controls.lua',
+                 'pov_visibility_adapter.lua','pov_visibility.lua'):
+        f,_=fixture(no_keyboard=True,optional_failure=name)
+        assert f.frame()==False
+        order=events(f)
+        assert 'controller.step' in order and 'single.tick' in order and 'grip.tick' in order and 'input.tick' in order
+        clear(f);f.map_hook();f.frame()
+        assert 'grip.tick' in events(f)
+    f,_=fixture(no_keyboard=True,bad_pose_rate=True)
+    f.mock_pose_allowed=True;f.new_controls=True;f.frame()
+    assert f.controls_ctx.pose_stick_owned==False and 'grip.tick' in events(f)
+    assert any('POSE CONTROLS DISABLED' in f.logs[i] for i in range(1,len(f.logs)+1))
+    return {'optional_open_failures_preserve_frame_camera_grip_and_menu_controls':True,
+            'actual_invalid_pose_rate_disables_only_pose':True,'cleanup_safe_after_partial_initialization':True}
+
 def visibility_after_commands_and_isolation():
     f,_=fixture();f.visibility_test=True
     f.frame();order=events(f)
@@ -1035,6 +1059,7 @@ def visibility_after_commands_and_isolation():
 case('character_visibility_post_commands_failure_and_map_isolation',visibility_after_commands_and_isolation)
 case('menu_callback_mutation_reobserve_and_consumption_gates',menu_callback_reobserve_before_controls)
 case('free_snapshot_fallback_tracking_boundary',free_snapshot_fallback_tracking_boundary)
+case('optional_initialization_failure_preserves_core',optional_initialization_failure_preserves_core)
 case('H_controls_scope_rotation_fresh_observation_and_discard',new_h_controls_freshness_and_discard)
 case('main_calibrate_tracking_ready_controls_order',main_order)
 case('post_controls_fresh_observation_before_gesture',after_movement_menu_fresh)

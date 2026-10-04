@@ -56,6 +56,15 @@
       }
     },
     {
+      "name": "known_free_manager_loss_exit_and_owned_reentry",
+      "passed": true,
+      "details": {
+        "unknown_manager_observation_keeps_active_tracking_unchanged": true,
+        "verified_free_same_origin_restores_latest_tracking_pose_once_without_manager": true,
+        "next_owned_calibrated_POV_can_reparent_again": true
+      }
+    },
+    {
       "name": "same_world_scene_replacement_cleanup",
       "passed": true,
       "details": {
@@ -189,7 +198,7 @@
       }
     }
   ],
-  "count": 21,
+  "count": 22,
   "offline_only": true,
   "headset_verified": false,
   "off_device_behavior_verified": false,

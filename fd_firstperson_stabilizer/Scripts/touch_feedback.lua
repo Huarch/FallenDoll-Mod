@@ -101,7 +101,19 @@ function M.open(config,log)
         if last_sample and now-last_sample+1e-9<1/options.sample_hz then result.throttled=true;return end
         local dt=last_sample and now-last_sample or nil
         last_sample=now;result.sampled=true
-        local sample=ctx.touch_sample()
+        -- This callback only queries contact; it cannot start a pulse/reaction.
+        -- A transient query failure discards all contact evidence. Retry reads
+        -- at the existing sample budget, requiring explicit no-contact before
+        -- any write. Haptic/reaction failures below remain permanent.
+        local query_key=ctx.touch_key
+        local sampled,sample=pcall(ctx.touch_sample)
+        if not sampled then
+            clear();last_sample=now;result.query_error=tostring(sample)
+            report('touch query failed: '..tostring(sample)..'; waiting for no contact');return
+        end
+        if ctx.touch_ready~=true or ctx.touch_key~=query_key then
+            clear();report('touch binding changed during query; waiting for no contact');return
+        end
         if sample==nil then clear();report('touch query unavailable; waiting for no contact');return end
         assert(type(sample)=='table' and type(sample.contact)=='boolean','invalid touch contact sample')
         local hand=vector(sample.hand_position)

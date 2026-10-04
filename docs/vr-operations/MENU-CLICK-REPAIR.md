@@ -35,9 +35,9 @@
 
 `verify_menu_adapter.py` 执行实际 adapter Lua，包含左右主手、没有另一手对象、首次隐藏碰撞、动画保护、原生回调签名/顺序、初始 held、释放配对、反射缺失、追踪/消费丢失、对象替换和地图丢弃。完整 Grip/collision fixture 也验证了隐藏菜单清理后可通过实际移动回调做高度平移。
 
-`menu-adapter-verification.json` 记录 31 个独立测试组通过，`grip-adapter-verification.json` 记录 15 组通过。离线反射和消费 mock 没有证明真实 Quest 射线命中、物理同键消费或菜单点击效果；下一次头显检查应先确认首次 A 可独立打开，再验证 Trigger 点选、保持拖动、松开和左手原生菜单。
+`menu-adapter-verification.json` 记录 37 个独立测试组通过，`singlehand-verification.json` 记录 18 组通过，`grip-adapter-verification.json` 记录 15 组通过。离线反射和消费 mock 没有证明真实 Quest 射线命中、物理同键消费或菜单点击效果；下一次头显检查应先确认首次 A 可独立打开，再验证 Trigger 点选、保持拖动、松开和左手原生菜单。
 
-v0.6.4 在任何实际点击回调前标记状态可能变化，主循环随即重观察并保留输入消费门槛。未知 UI 查询暂停新增转向与 POV 组合；轻扣 Trigger 的指针按下所有权可暂停 Grip，防止 .2 点击阈值与 .25 移动暂停阈值之间发生双操作。浮动 UI 丢失悬停仍会释放指针，可能提前终止拖动；完整捕获生命周期尚未实现。
+v0.6.4 在任何实际点击回调前标记状态可能变化，主循环随即重观察并保留输入消费门槛。未知 UI 查询暂停新增转向与 POV 组合；轻扣 Trigger 的指针按下所有权可暂停 Grip，防止 .2 点击阈值与 .25 移动暂停阈值之间发生双操作。
 
 ## v0.6.3：待机 Grip 与部署 UI
 
@@ -51,6 +51,16 @@ v0.6.4 在任何实际点击回调前标记状态可能变化，主循环随即�
 
 这些引擎接口已在当前 EXE native registration 只读核对：`GetHoveredWidgetComponent` 有非零 exec thunk（其中 UMG 入口 RVA `0x24fece0`）；`IsVisible` 有 UMG/Engine native 入口（`0x24f0820`、`0x3a3c400`、`0x3a84370`）。运行代码使用反射对象，以上地址只作证据。
 
-`menu_click_route_ready` 在主手活动 MainMenu 或主菜单隐藏、上述实际可见 UI 命中时为 true；消费确认后仍调用同一组原生 Started/Triggered/Completed 回调。离开浮动 UI、追踪/消费丢失会配对 Release，重新进入须先释放 Trigger。另一手原生打开 MainMenu 时，其活动手和 Aim 保持权威。合法 UI hover 给 Trigger 点击优先级，不封锁单 Grip XYZ 平移；转向和 Grip+Trigger 进入 POV 由主循环依据该 UI 标志暂停，避免同一次 Trigger 同时点击和转向/进入。
+`menu_click_route_ready` 在主手活动 MainMenu 或主菜单隐藏、上述实际可见 UI 命中时为 true；消费确认后仍调用同一组原生 Started/Triggered/Completed 回调。已经派发 Started 的浮动 UI 指针可跨 hover 丢失保持到物理 Release；追踪/消费丢失仍配对 Release，重新进入须先释放 Trigger。另一手原生打开 MainMenu 时，其活动手和 Aim 保持权威。合法 UI hover 给 Trigger 点击优先级，不封锁单 Grip XYZ 平移；转向和 Grip+Trigger 进入 POV 由主循环依据该 UI 标志暂停，避免同一次 Trigger 同时点击和转向/进入。
 
-新增测试覆盖左右浮动 UI 点击、初始 held、无另一手对象、hidden/background/foreign/unknown 拒绝点击、hover 丢失配对释放，以及 idle/Hfree/POV 下所有 hover 状态仍可 XYZ 平移。真实部署按钮是否命中这个原生 WidgetComponent 路径、原始物理输入消费和 UI 的业务效果仍需头显验证。
+新增测试覆盖左右浮动 UI 点击、初始 held、无另一手对象、hidden/background/foreign/unknown 拒绝新增点击、hover 丢失时保留已拥有指针，以及 idle/Hfree/POV 下所有 hover 状态仍可 XYZ 平移。真实部署按钮是否命中这个原生 WidgetComponent 路径、原始物理输入消费和 UI 的业务效果仍需头显验证。
+
+## 已拥有浮动指针的有限保持
+
+原 `SetupMenuInputBindings @17939121` 将 Started、Triggered、Completed/Canceled 绑定至六个点击回调，三个阶段分别调用 `MousePress @17941455`、`MouseMove @17940274`、`MouseRelease @17942153`。这些回调没有把 hover 丢失作为 Completed；`MouseMove` 保留原生拖动手势判断，`MouseRelease` 配对 Left/RightMouseButton 并清理 HUD drag 状态。这是保持已经派发的指针按下、等待物理松开的依据；不代表离线代码已证明 Slate 内部的捕获结果。
+
+运行态只保持本 Mod 已派发 Started 的 `state.pressed=true`。必须继续匹配同 world、本地 PC/Pawn、原生 Menu、WIC、配置主手和主手 Ref；任意 raw Trigger held 都不能建立该状态。MainMenu 指针还要求同主手活动且 `bVisible=true`，浮动 UI 指针要求 MainMenu 保持隐藏。浮动 hover 变 false 或查询未知时，`menu_pointer_pressed` 和 `menu_click_route_ready` 保持 true，让原共享 context 持续消费主手 Trigger，并沿原 Triggered 回调继续处理。不会重建 context，也不会重复 Started。物理轴释放至 0.05 时完成一次 Completed。
+
+追踪/消费失效或原生菜单关闭时终止拥有权；显式打开/关闭菜单都先配对释放，避免从浮动 UI 延续到主菜单。另一手原生打开 MainMenu 同样结束浮动主手按下，保留另一手 Aim。换主手只清理旧的本地已拥有按下，不读取旧手 raw 输入；外来 WIC/owner/world、替换对象和地图 discard 不向旧或外来引用发回调。重观察检测到外来 Ref 时也不先修复它来复活旧按下。未知 hover 只允许延续已验证拥有权，不允许新增 Start。
+
+新增离线组验证了悬停丢失及重新命中期间只有一次 Started、直到物理释放才 Completed；未知 query 的延续/新增区别；菜单开关、追踪失效、换手、外来 Ref 和另一手菜单的终止；以及共享 context 保持 Trigger 消费且不消费 H 摇杆、不重复添加映射。真实 Quest 指针、Slate 捕获和原生输入消费仍需现场验证。

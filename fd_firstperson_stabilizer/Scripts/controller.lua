@@ -88,9 +88,35 @@ function M.open(math3d,config,log)
                     if state and state.from_free==true then state=nil end
                     return
                 end
-                if state and state.from_free~=true then return end
                 local okay,baseline=pcall(function()return math3d.transform(ctx.read_scene())end)
-                if not okay then state=nil;report('WAIT: free origin snapshot unavailable');return end
+                if not okay then
+                    if state and state.from_free==true then state=nil end
+                    report('WAIT: free origin snapshot unavailable');return
+                end
+                if state and state.from_free~=true then
+                    if not state.in_pov or not state.baseline or not state.written
+                        or state.origin_identity~=ctx.origin_identity then return end
+                    -- Manager ownership may end during native Leave. The
+                    -- proven free camera can restore only this same origin,
+                    -- and only an unsuperseded native reset/our last write.
+                    if math3d.close(baseline,math3d.identity()) or math3d.close(baseline,state.written) then
+                        if type(ctx.restore_scene)~='function' then
+                            report('WAIT: free origin restore callback unavailable');return
+                        end
+                        local restored,problem=pcall(function()
+                            assert(ctx.restore_scene(baseline,state.baseline)==true,'free origin restore rejected')
+                            local actual=math3d.transform(ctx.read_scene())
+                            assert(math3d.close(actual,state.baseline),'free origin restore did not retain the original pose')
+                            return actual
+                        end)
+                        if not restored then
+                            state=nil;report('RESTORE unavailable: '..tostring(problem));return
+                        end
+                        baseline=problem;report('RESTORE: verified free origin after native POV ownership ended')
+                    else
+                        report('RESTORE skipped: another origin transform superseded the native exit reset')
+                    end
+                end
                 state={key=ctx.key,origin_identity=ctx.origin_identity,from_free=true,
                     in_pov=false,baseline=baseline,calibrated=false}
                 return
@@ -103,7 +129,7 @@ function M.open(math3d,config,log)
                 local baseline=state and state.from_free==true and state.in_pov==false
                     and type(ctx.origin_identity)=='string' and ctx.origin_identity==state.origin_identity
                     and state.baseline or nil
-                state={key=ctx.key,in_pov=ctx.in_pov,baseline=baseline,calibrated=false}
+                state={key=ctx.key,origin_identity=ctx.origin_identity,in_pov=ctx.in_pov,baseline=baseline,calibrated=false}
                 if baseline then state.in_pov=false end
                 if ctx.in_pov and not baseline then report('WAIT: Mod attached during POV; exit once to capture the original origin') end
             end
