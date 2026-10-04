@@ -18,7 +18,7 @@ manifest={'mod_name':MOD,'version':VERSION,
           'runtime_verified':True,'desktop_verified':True,'vr_verified':True,
           'verification_basis':{'desktop':'runtime log and user confirmation',
                                 'vr':'user confirmation'}}
-(PACKAGE/'package-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
+(PACKAGE/'package-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8',newline='\n')
 dist=ROOT/'dist';dist.mkdir(exist_ok=True)
 archive=dist/f'{NAME}-Playtest-v{VERSION}.zip'
 with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
