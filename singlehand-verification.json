@@ -45,10 +45,10 @@
       }
     },
     {
-      "name": "actual_native_ten_mapping_Chord_constructor",
+      "name": "actual_native_nine_primary_mapping_Chord_constructor",
       "passed": true,
       "details": {
-        "actual_native_constructor_creates_ten_expected_mappings_and_consumption_flags": true,
+        "actual_native_constructor_creates_nine_expected_primary_only_mappings_and_consumption_flags": true,
         "Trigger_has_reflected_ChordAction_and_Down_threshold_readback": true,
         "menu_gate_changes_0_8_to_1_1_and_restores_without_context_readd": true,
         "external_ChordAction_mutation_is_detected": true
@@ -136,10 +136,21 @@
         "reflected_UFunctions_receive_exact_subsystem_and_cover_add_query_cleanup": true,
         "missing_interface_entrypoint_refused_before_construction_or_polling": true
       }
+    },
+    {
+      "name": "opposite_native_Grip_pass_through_and_camera_owner_guard",
+      "passed": true,
+      "details": {
+        "Right_preset_leaves_every_Left_native_key_unmapped_and_Left_preset_mirrors": true,
+        "opposite_Grip_and_Trigger_not_polled_even_when_held_or_malformed": true,
+        "native_other_hand_drag_owner_preserved_camera_combo_and_cycle_blocked_menu_still_available": true,
+        "native_release_and_fresh_primary_release_resume_recenter_and_cycle": true,
+        "explicit_camera_permission_is_strict_boolean_legacy_absence_keeps_prior_contract": true
+      }
     }
   ],
   "source_sha256": {
-    "singlehand.lua": "910cad8c3b2e5ae52f66ad56b4e2d58510d99aa4c15b1ec71f6c64d47204f1fe"
+    "singlehand.lua": "51d858ee9ff3806686bb605c0e811151bab7ae9a3a864385bed8bc9e9551eca6"
   },
   "source_unchanged_during_verification": true,
   "limits": "Reflection and factory mocks check contract/state logic only. They do not prove real Enhanced Input consumption, original native Trigger dispatch, game or headset behavior."

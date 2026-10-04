@@ -28,6 +28,8 @@ f.mc=f.obj('MotionController',f.world,f.pawn);f.pawn.R_MC_Hand=f.mc;f.pawn.L_MC_
 f.manager=f.obj('A_VR_HManager',f.world,f.pc);f.manager.IsDummy=false;f.manager.CurrAnimState=4
 f.performer=f.obj('A_HPerformer',f.world);f.manager.MyHPerformer=f.performer
 f.performer.AnimBlend=.5;f.performer.AnimSpeed=1.25;f.performer.IsAutoSpeedChange=false
+f.performer.CardID=9001;f.performer.AnimID=120;f.performer.IsAutoBlendChange=true;f.performer.IsAutoBlendAble=true
+f.performer.BlendToNor=false;f.performer.AutoBlendTraget=.5
 f.main=f.obj('U_VR_UI_Main',f.world);f.pc.VR_MainWidget=f.main
 f.menu=f.obj('U_VR_UI_MenuH',f.world);f.main.VR_UI_MenuH=f.menu;f.manager.HWidgetNew=f.menu
 f.widget=f.obj('U_VR_UI_InGame_Speed',f.world);f.widget.outer=f.obj('WidgetTree',f.world)
@@ -132,6 +134,14 @@ CASES={
   f.objects.A_HPerformer[2]=f.obj('A_HPerformer',f.world)
   assert(not pcall(f.ctx.pose_apply,0,.01) and #f.calls==0)
   f.now=10.6;f.context();assert(f.scans>scans)
+ ''',
+ 'readonly blend diagnostics reflect clamp and Auto interference without changing flags':r'''
+  f.context();local r=f.ctx.pose_apply(.01,0);local d=r.blend_diagnostic
+  assert(d.before==.5 and math.abs(d.after-.51)<1e-9 and d.card_id==9001 and d.anim_id==120 and d.auto_blend==true
+   and d.auto_blend_able==true and d.auto_target==.5 and not d.clamped)
+  f.performer.AnimBlend=1;r=f.ctx.pose_apply(.01,0)
+  assert(r.blend_diagnostic.clamped and not r.blend_changed and #f.calls==1
+   and f.performer.IsAutoBlendChange and f.performer.AutoBlendTraget==.5)
  ''',
 }
 def main():

@@ -93,10 +93,29 @@
         "verified_POV_true_operation_flag_does_not_block_native_eye_pivot_snap": true,
         "native_operation_flag_preserved": true
       }
+    },
+    {
+      "name": "reflected_Actor_transform_no_script_alias",
+      "passed": true,
+      "details": {
+        "both_unreflected_getter_aliases_and_even_member_GetTransform_are_TrivialObject": true,
+        "actual_Actor_GetTransform_UFunction_returns_complete_FTransform_with_explicit_receiver": true,
+        "actual_K2_SetActorTransform_receiver_sweepfalse_empty_hitout_teleporttrue_boolreturn": true,
+        "missing_reflection_native_error_and_malformed_transform_do_not_write": true
+      }
+    },
+    {
+      "name": "opposite_native_drag_owner_preserved",
+      "passed": true,
+      "details": {
+        "Right_preset_Left_native_drag_and_Left_preset_Right_native_drag_owner_are_not_cleared": true,
+        "native_owner_blocks_custom_sample_translation_turn_and_camera_actions_but_keeps_menu_permission": true,
+        "native_release_restores_custom_camera_permission_unknown_index_fails_closed": true
+      }
     }
   ],
   "source_sha256": {
-    "adapter.lua": "a4c4df74e03c08fc83ffee823ca4ff52b65d0824d4fd8635195ddeeed9674af4",
+    "adapter.lua": "d71f83853729fdf30882cf5302bc798b8b34d60cdab89f40a03d3e5cd5f97522",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,

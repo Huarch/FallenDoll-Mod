@@ -238,6 +238,8 @@ def adapter_full_eye_pivot_and_relative_primary():
         for hand in ('Right', 'Left'):
             f, lua, m, adapter, ctx = native(pov, hand)
             assert ctx.view_rotation_allowed and ctx.view_rotation_time == 20 and f.clock_calls >= 1
+            assert lua.eval('type')(f.pawn.K2_GetActorTransform) == 'table'
+            assert lua.eval('type')(f.pawn.GetActorTransform) == 'table'
             f.pawn['R_MC_Hand' if hand == 'Right' else 'L_MC_Hand'].RelativeRotation.Yaw = 179
             assert ctx.view_rotation_sample().yaw == 179
             # Tilted/scaled Pawn + room-scale eye: the full eye world position is invariant.
@@ -246,6 +248,7 @@ def adapter_full_eye_pivot_and_relative_primary():
             local_eye = m.inverse_position(f.pose, f.eye)
             old_rotation = f.pose.Rotation;scene_loc = f.scene.RelativeLocation;scene_rot = f.scene.RelativeRotation
             assert ctx.view_turn(8) == True and f.transform_calls == 1
+            assert f.actor_getter_calls == 1
             near_vec(m.position(f.pose, local_eye), f.eye)
             expected = m.mul(m.yaw(8), old_rotation)
             for axis in ('X', 'Y', 'Z', 'W'):assert math.isclose(f.pose.Rotation[axis], expected[axis], abs_tol=1e-8)
@@ -261,6 +264,28 @@ def adapter_full_eye_pivot_and_relative_primary():
             'selected_MC_relative_yaw_only_other_hand_absent': True,
             'H_free_and_POV_rotate_full_Pawn_transform_around_eye_without_world_eye_drift': True,
             'Scene_HMD_operation_flag_scale_and_native_POV_wrapper_preserved': True}
+
+
+def actual_transform_reflection_failures():
+    for kind in ('getter_missing', 'getter_throw', 'getter_malformed', 'setter_missing', 'setter_refused'):
+        f, lua, _, adapter, ctx = native()
+        c = lua.execute(SOURCES['view_rotation.lua'].decode()).open(f.config, lambda _: None)
+        assert not c.tick(ctx).moved
+        f.analog['OculusTouch_Right_Trigger_Axis'] = 1;f.clock += .02
+        assert c.tick(adapter.input_context(ctx)).active
+        if kind == 'getter_missing':f.missing_actor_getter = True
+        elif kind == 'getter_throw':f.actor_getter_error = True
+        elif kind == 'getter_malformed':f.malformed_actor_transform = lua.table_from({'Translation': f.pose.Translation})
+        elif kind == 'setter_missing':f.missing_actor_setter = True
+        else:f.refuse_turn = True
+        f.pawn.R_MC_Hand.RelativeRotation.Yaw = 3;f.clock += .02
+        result = c.tick(adapter.input_context(ctx))
+        assert result.error and not result.active, kind
+        assert f.transform_calls == (1 if kind == 'setter_refused' else 0), kind
+        assert f.pawn.bOperateDisabled == True
+        near_vec(f.pose.Translation, {'X': 100, 'Y': 200, 'Z': 300})
+    return {'actual_state_and_adapter_use_reflected_GetTransform_not_either_Actor_script_alias': True,
+            'missing_reflection_bad_return_native_failure_no_transform_mutation': True}
 
 
 def adapter_live_guards_and_clock_isolation():
@@ -316,6 +341,7 @@ groups = [('release_hysteresis_baseline', held_release_and_baseline),
           ('malformed_config_and_native_failure', malformed_and_native_failure),
           ('actual_adapter_relative_sample_full_eye_pivot', adapter_full_eye_pivot_and_relative_primary),
           ('actual_adapter_live_guards_clock_isolation', adapter_live_guards_and_clock_isolation),
+          ('actual_Actor_transform_reflection_failure_scope', actual_transform_reflection_failures),
           ('actual_module_with_adapter', actual_state_with_adapter)]
 cases = []
 for name, test in groups:

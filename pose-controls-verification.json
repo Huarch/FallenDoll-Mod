@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "groups": 9,
+  "groups": 10,
   "tests": [
     {
       "name": "neutral entry and Demo signed axes",
@@ -36,6 +36,10 @@
     },
     {
       "name": "native calls at most 30Hz with accumulated frame time",
+      "passed": true
+    },
+    {
+      "name": "bounded gesture diagnostics separate scalar proof from visible montage",
       "passed": true
     }
   ],

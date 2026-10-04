@@ -22,7 +22,9 @@ f.config.grip_controls.max_step_cm=25
 f.pose={Translation={X=100,Y=200,Z=300},Rotation={X=0,Y=0,Z=0,W=1},Scale3D={X=1,Y=1,Z=1}}
 f.eye={X=120,Y=210,Z=460};f.move_calls=0;f.transform_calls=0
 function f.pawn:K2_GetActorLocation()return f.pose.Translation end
-function f.pawn:K2_GetActorTransform()return f.pose end
+local function trivial()return {IsValid=function()return true end}end
+f.pawn.K2_GetActorTransform=trivial();f.pawn.GetActorTransform=trivial()
+f.pawn.GetTransform=trivial();f.pawn.K2_SetActorTransform=trivial()
 function f.camera:K2_GetComponentLocation()return f.eye end
 f.sphere_trace=function(world,old,proposed,radius,types,complex,ignore,debug,out,ignoreself,color,hitcolor,time)
  assert(world==f.pawn and radius==8 and #types==1 and types[1]==10 and complex==false
@@ -47,13 +49,37 @@ function f.pawn:K2_SetActorLocation(location,sweep,hit,teleport)
  f.pose.Translation={X=location.X,Y=location.Y,Z=location.Z}
  return true
 end
-function f.pawn:K2_SetActorTransform(pose,sweep,hit,teleport)
- assert(sweep==false and type(hit)=='table' and teleport==true)
+local get_transform=setmetatable(trivial(),{__call=function(_,receiver,...)
+ assert(receiver==f.pawn and select('#',...)==0,'GetTransform explicit Pawn receiver/no-out contract changed')
+ f.actor_getter_calls=(f.actor_getter_calls or 0)+1
+ if f.malformed_actor_transform then return f.malformed_actor_transform end
+ if f.actor_getter_error then error('native GetTransform failed')end
+ return f.pose
+end})
+local set_transform=setmetatable(trivial(),{__call=function(_,receiver,pose,sweep,hit,teleport)
+ assert(receiver==f.pawn and sweep==false and type(hit)=='table' and next(hit)==nil and teleport==true,
+  'K2_SetActorTransform explicit receiver/empty hit out contract changed')
  f.transform_calls=f.transform_calls+1
  if f.refuse_turn then return false end
  f.pose=pose;return true
+end})
+local previous_find=StaticFindObject
+function StaticFindObject(path)
+ if path=='/Script/Engine.Actor:GetTransform'then if f.missing_actor_getter then return nil end;return get_transform end
+ if path=='/Script/Engine.Actor:K2_SetActorTransform'then if f.missing_actor_setter then return nil end;return set_transform end
+ if path=='/Script/Engine.Actor:GetActorTransform' or path=='/Script/Engine.Actor:K2_GetActorTransform'then
+  error('unreflected Actor transform alias looked up')
+ end
+ return previous_find(path)
 end
 function f.pawn:PawnRotate()error('legacy PawnRotate must not implement the new pivot turn')end
+for _,side in ipairs({'Left','Right'})do
+ local interaction=f.pawn['VRWidgetInteraction'..side]
+ interaction.class='/Script/UMG.WidgetInteractionComponent';interaction.owner=f.pawn
+ interaction.PointerIndex=side=='Right' and 2 or 1
+ function interaction:GetOwner()return self.owner end
+ f.pawn[side=='Right' and 'R_MC_Aim' or 'L_MC_Aim']=f.pawn[side=='Right' and 'R_MC_Hand' or 'L_MC_Hand']
+end
 return f
 '''
 
@@ -355,6 +381,61 @@ def operation_flag_true_verified_POV_snap_turn():
             'native_operation_flag_preserved': True}
 
 
+def reflected_actor_transform_and_failures():
+    f, lua, _, ctx = fixture(pov=True)
+    assert lua.eval('type')(f.pawn.K2_GetActorTransform) == 'table'
+    assert lua.eval('type')(f.pawn.GetActorTransform) == 'table'
+    sample = ctx.grip_sample('Right')
+    close(sample.pawn.Translation, {'X': 100, 'Y': 200, 'Z': 300})
+    assert f.actor_getter_calls == 1 and f.transform_calls == 0
+    assert ctx.view_turn(4) == True and f.actor_getter_calls == 2 and f.transform_calls == 1
+    for kind in ('missing_getter', 'getter_throw', 'malformed', 'missing_setter', 'setter_refuse'):
+        f, lua, _, ctx = fixture(pov=True)
+        if kind == 'missing_getter':f.missing_actor_getter = True
+        elif kind == 'getter_throw':f.actor_getter_error = True
+        elif kind == 'malformed':f.malformed_actor_transform = lua.table_from({'Translation': vec(lua, 1, 2, 3)})
+        elif kind == 'missing_setter':f.missing_actor_setter = True
+        else:f.refuse_turn = True
+        if kind not in ('missing_setter', 'setter_refuse'):rejected(lambda: ctx.grip_sample('Right'))
+        rejected(lambda: ctx.view_turn(4))
+        assert f.transform_calls == (1 if kind == 'setter_refuse' else 0), kind
+        close(f.pose.Translation, {'X': 100, 'Y': 200, 'Z': 300})
+        assert f.pawn.bOperateDisabled == False
+    return {'both_unreflected_getter_aliases_and_even_member_GetTransform_are_TrivialObject': True,
+            'actual_Actor_GetTransform_UFunction_returns_complete_FTransform_with_explicit_receiver': True,
+            'actual_K2_SetActorTransform_receiver_sweepfalse_empty_hitout_teleporttrue_boolreturn': True,
+            'missing_reflection_native_error_and_malformed_transform_do_not_write': True}
+
+
+def opposite_native_drag_owner_is_preserved():
+    for primary, native_index in (('Right', 1), ('Left', 2)):
+        f, lua, _, ctx = fixture(pov=True)
+        f.config.singlehand = lua.table_from({'enabled': True, 'hand': primary})
+        f.pawn.GrabIndex = native_index
+        adapter = f.adapter;ctx = adapter.input_context(ctx)
+        assert ctx.singlehand_allowed and not ctx.singlehand_camera_allowed
+        assert not ctx.grip_allowed and not ctx.view_movement_allowed
+        assert ctx.menu_ready and 'GrabIndex=' in ctx.view_movement_reason
+        calls = len(f.events)
+        assert adapter.stop_grab(ctx) == False and len(f.events) == calls
+        rejected(lambda: ctx.grip_sample(primary))
+        rejected(lambda: ctx.grip_move(vec(lua, 100, 200, 300), vec(lua, 101, 202, 303)))
+        rejected(lambda: ctx.view_turn(3))
+        assert f.pawn.GrabIndex == native_index and f.move_calls == 0 and f.transform_calls == 0
+        assert len(f.events) == calls
+        f.pawn.GrabIndex = 0;ctx = adapter.input_context(ctx)
+        assert ctx.singlehand_camera_allowed and ctx.grip_allowed and ctx.grip_sample(primary).tracked
+    for missing_index in (None, '0'):
+        f, lua, _, ctx = fixture()
+        f.config.singlehand = lua.table_from({'enabled': True, 'hand': 'Right'})
+        f.pawn.GrabIndex = missing_index
+        ctx = f.adapter.input_context(ctx)
+        assert not ctx.singlehand_camera_allowed
+    return {'Right_preset_Left_native_drag_and_Left_preset_Right_native_drag_owner_are_not_cleared': True,
+            'native_owner_blocks_custom_sample_translation_turn_and_camera_actions_but_keeps_menu_permission': True,
+            'native_release_restores_custom_camera_permission_unknown_index_fails_closed': True}
+
+
 cases = []
 for name, fn in [('reflected_SphereTrace_collision_move', vector_out_collision),
                  ('invalid_movement_no_write', invalid_moves_no_write),
@@ -366,7 +447,9 @@ for name, fn in [('reflected_SphereTrace_collision_move', vector_out_collision),
                  ('owned_ViewTarget_runtime_write_scope', owned_viewtarget_scope_rechecked_before_writes),
                  ('operation_flag_independent_three_axis_camera_translation', operation_flag_independent_three_axis_camera_translation),
                  ('unified_view_permission_live_block_reasons', movement_permission_and_live_guards_have_specific_reasons),
-                 ('operation_flag_true_verified_POV_snap_turn', operation_flag_true_verified_POV_snap_turn)]:
+                 ('operation_flag_true_verified_POV_snap_turn', operation_flag_true_verified_POV_snap_turn),
+                 ('reflected_Actor_transform_no_script_alias', reflected_actor_transform_and_failures),
+                 ('opposite_native_drag_owner_preserved', opposite_native_drag_owner_is_preserved)]:
     try: cases.append({'name': name, 'passed': True, 'details': fn()})
     except Exception as exc:
         cases.append({'name': name, 'passed': False, 'error': str(exc), 'traceback': traceback.format_exc()})

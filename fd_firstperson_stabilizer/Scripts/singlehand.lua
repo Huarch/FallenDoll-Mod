@@ -1,5 +1,6 @@
 -- Demo-style Touch controls. This module alone owns the shared context.
 -- B/Y stay native. Stick axes/Trigger pass through outside scoped H controls.
+-- The opposite controller, including its native Grip, has no owned mappings.
 -- Headset consumption validation is pending.
 local M={}
 local function finite(v)return type(v)=='number' and v==v and math.abs(v)<1e12 end
@@ -119,7 +120,7 @@ function M.open(config,log)
             set_triggers(gate,item,{gate_down})
             -- The nonconsuming gate precedes the duplicate consuming Grip key.
             map(gate,keys.grip)
-            for _,side in ipairs({'Left','Right'})do map(action(1,true),key('OculusTouch_'..side..'_Grip_Axis'))end
+            map(action(1,true),keys.grip)
             local trigger,ti=action(1,true)
             chord=construct(c.chord,trigger);chord.ChordAction=gate
             assert(same(chord.ChordAction,gate),'same-hand ChordAction reflection write failed')
@@ -240,7 +241,9 @@ function M.open(config,log)
         logic.trigger=logic.trigger and trigger>release or trigger>=press
         logic.holding=grip>release or trigger>release;logic.suppress_grip=trigger>release
         local closed=ctx.menu_open==false and ctx.menu_visible~=true
-        local camera_ready=ctx.singlehand_allowed==true and ctx.in_h_mode==true and ctx.in_dance~=true and closed
+        local camera_permission=ctx.singlehand_allowed==true
+        if ctx.singlehand_camera_allowed~=nil then camera_permission=ctx.singlehand_camera_allowed==true end
+        local camera_ready=camera_permission and ctx.in_h_mode==true and ctx.in_dance~=true and closed
         scope(camera_ready,camera_ready and ctx.in_dance==false and ctx.h_controls_scope_ready==true)
         local buttons_armed=logic.button_armed
         if not a and not stick then logic.button_armed=true end
@@ -256,7 +259,7 @@ function M.open(config,log)
         end
         if not camera_ready then logic.combo_armed=false end
         if buttons_armed and stick_edge then
-            if closed and ctx.singlehand_allowed==true and (ctx.in_pov==true or ctx.in_dance==true)
+            if closed and camera_permission and (ctx.in_pov==true or ctx.in_dance==true)
                 and grip<=release and trigger<=release then fire(ctx,'cycle',on_action,result)
             else clear(ctx.singlehand_mode);report('view cycle gate/menu/Grip is not ready')end
             return

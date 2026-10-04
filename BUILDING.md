@@ -1,6 +1,6 @@
 # 开发与验证
 
-此仓库保存 Playtest 原生 VR 的独立 Mod v0.5.3 测试候选。下载包在本仓库的 v0.5.3-candidate 预发布页面；安装、配置及头显测试步骤见 README.md。
+此仓库保存 Playtest 原生 VR 的独立 Mod v0.6.1 测试候选。下载包在本仓库的 v0.6.1-candidate 预发布页面；安装、配置及头显测试步骤见 README.md。
 
 ## 环境
 
@@ -19,6 +19,7 @@ python verify_tracking.py
 python verify_pov_controls.py
 python verify_grip_controls.py
 python verify_grip_adapter.py
+python verify_menu_adapter.py
 python verify_singlehand.py
 python verify_view_rotation.py
 python verify_pose_controls.py
@@ -39,6 +40,6 @@ Lua 验证工具在模拟接口中执行实际源码，相机数学使用独立 
 
 ## 验证边界
 
-v0.5.3 实际日志确认了第一人称组合与校准运行，同时暴露移动误禁用和触碰输出参数错误。v0.6.0 的移动修复及新增 H 操作经过离线模拟、安装器隔离验证与包校验，修复后的输入、接触与 Quest 头显测试尚未完成。不要将模拟接口通过视为真实输入消费、衣服同步或 VR 效果已经确认。
+v0.6.0 的实际日志与用户测试确认第一人称进入、切视点、退出及速度调整可用，同时暴露变换 getter 不可调用和右手菜单点击问题。v0.6.1 修正经过离线模拟、隔离安装及打包检查；真实菜单点击、移动、转向与姿势视觉变化待下一轮 Quest 复测。
 
 分析文档中提到的原始游戏提取资料保留在本地调查目录，未上传到此仓库。这里包含自写源码、分析说明与验证结果，不包含游戏资源或原始二进制。

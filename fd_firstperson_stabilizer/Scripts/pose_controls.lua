@@ -10,8 +10,24 @@ function M.open(config,log)
     assert(finite(rate) and rate>0 and rate<=1,'invalid pose adjustment rate')
     assert(finite(maxdt) and finite(gap) and maxdt>0 and maxdt<=gap and gap<=1,'invalid pose clock limits')
     local identity,mode,last,armed,active,reason=nil,nil,nil,false,false,'waiting for H pose context'
+    local gesture
+    local function number(v)return finite(v) and string.format('%.4f',v) or 'unknown'end
+    local function diagnostic(why)
+        if not gesture then return end
+        local d=gesture.latest or {}
+        log('POSE GESTURE: '..why..' X='..tostring(gesture.x)..' Y='..tostring(gesture.y)
+            ..' blend='..number(gesture.before)..'->'..number(d.after)
+            ..' requested='..number(gesture.requested)..' callbacks='..tostring(gesture.callbacks)
+            ..' clamped='..tostring(gesture.clamped)..' CardID='..tostring(d.card_id or 'unknown')
+            ..' AnimID='..tostring(d.anim_id or 'unknown')
+            ..' autoBlend='..tostring(d.auto_blend)..' autoAble='..tostring(d.auto_blend_able)
+            ..' blendToNor='..tostring(d.blend_to_normal)..' autoTarget='..number(d.auto_target)
+            ..' participants='..tostring(d.participants or 'unknown')
+            ..'; performer readback is not visual montage validation')
+    end
+    local function finish(why)diagnostic(why);gesture=nil end
     local function report(r)if reason~=r then reason=r;log('POSE CONTROLS: '..r)end end
-    local function clear(r)armed=false;active=false;last=nil;report(r)end
+    local function clear(r)finish(r);armed=false;active=false;last=nil;report(r)end
     local function tick(ctx)
         local result={changed=false,active=false}
         local okay,problem=pcall(function()
@@ -30,6 +46,7 @@ function M.open(config,log)
             if s.grip>.25 or s.trigger>.25 then clear('Grip/Trigger held; return stick to neutral');return end
             if last and (now<last or now-last>gap)then clear('pose clock reversed/gapped; return stick to neutral');return end
             if math.abs(s.x)<dead and math.abs(s.y)<dead then
+                finish('stick released')
                 armed=true;active=false;last=now;report('ready after selected stick neutral');return
             end
             if not armed then last=now;report('waiting for selected stick neutral');return end
@@ -45,6 +62,17 @@ function M.open(config,log)
             assert(type(changed)=='table' and type(changed.blend_changed)=='boolean'
                 and type(changed.speed_changed)=='boolean','invalid native pose callback result')
             result.changed=changed.blend_changed or changed.speed_changed
+            if not gesture then gesture={x=math.abs(s.x)<dead and 'neutral' or (s.x>0 and '+' or '-'),
+                y=math.abs(s.y)<dead and 'neutral' or (s.y>0 and '+' or '-'),
+                requested=0,callbacks=0,clamped=0,logged=false}end
+            local d=changed.blend_diagnostic
+            if type(d)=='table' then
+                if gesture.before==nil then gesture.before=d.before end
+                gesture.latest=d;gesture.requested=gesture.requested+dx
+                if changed.blend_changed then gesture.callbacks=gesture.callbacks+1 end
+                if d.clamped==true then gesture.clamped=gesture.clamped+1 end
+            end
+            if not gesture.logged then gesture.logged=true;diagnostic('stick active')end
             report(changed.reason or 'selected stick adjusts H pose/speed')
         end)
         if not okay then result.error=tostring(problem);clear('pose error: '..result.error)end

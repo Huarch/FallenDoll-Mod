@@ -210,14 +210,14 @@ def reset_shared_consumer_and_discard():
 
 def native_context_shape_and_gate():
     f,m,_=fixture(native=True);tick(f,m)
-    assert len(f.mappings)==10 and f.adds==1
-    mapped=[f.mappings[i] for i in range(1,11)]
+    assert len(f.mappings)==9 and f.adds==1
+    mapped=[f.mappings[i] for i in range(1,10)]
     assert mapped[0].Key.KeyName.text==key('Right','Grip_Axis')
     assert mapped[0].Action.bConsumeInput==False and mapped[0].Action.ValueType==1
     gate_action=mapped[0].Action;assert len(gate_action.Triggers)==1
     gate_down=gate_action.Triggers[1]
     consumed_grips=[entry for entry in mapped if entry.Key.KeyName.text.endswith('Grip_Axis') and entry.Action.bConsumeInput==True]
-    assert {entry.Key.KeyName.text for entry in consumed_grips}=={key('Left','Grip_Axis'),key('Right','Grip_Axis')}
+    assert {entry.Key.KeyName.text for entry in consumed_grips}=={key('Right','Grip_Axis')}
     assert all(entry.Action.ValueType==1 and len(entry.Action.Triggers)==0 for entry in consumed_grips)
     trigger=next(entry.Action for entry in mapped if entry.Key.KeyName.text==key('Right','Trigger_Axis'))
     assert trigger.bConsumeInput==True and trigger.ValueType==1 and len(trigger.Triggers)==2
@@ -237,7 +237,7 @@ def native_context_shape_and_gate():
     m.discard();assert f.removes==1
     assert f.interface_calls.AddMappingContext==1 and f.interface_calls.RemoveMappingContext==1
     assert f.interface_calls.HasMappingContext>1
-    return {'actual_native_constructor_creates_ten_expected_mappings_and_consumption_flags':True,
+    return {'actual_native_constructor_creates_nine_expected_primary_only_mappings_and_consumption_flags':True,
             'Trigger_has_reflected_ChordAction_and_Down_threshold_readback':True,
             'menu_gate_changes_0_8_to_1_1_and_restores_without_context_readd':True,
             'external_ChordAction_mutation_is_detected':True}
@@ -309,6 +309,7 @@ def h_scope_native_keys_and_pass_through_gates():
         assert key(opposite,'Thumbstick_X') not in names and key(opposite,'Thumbstick_Y') not in names
         assert key(opposite,'Thumbstick_2D') not in names
         assert key(opposite,'Trigger_Axis') not in names
+        assert key(opposite,'Grip_Axis') not in names
         assert key(hand,'B_Click' if hand=='Right' else 'Y_Click') not in names
         assert set(f.queries.keys())=={akey(hand),key(hand,'Thumbstick_Click'),key(hand,'Grip_Axis'),key(hand,'Trigger_Axis')}
     for gate in ('menu_open','menu_visible','nonH','dance','unknown_dance','tracking','hand_tracking',
@@ -426,20 +427,56 @@ def reflected_interface_contract():
             'missing_interface_entrypoint_refused_before_construction_or_polling':True}
 
 
+def opposite_native_controls_and_camera_owner_guard():
+    for hand in ('Right','Left'):
+        opposite='Left' if hand=='Right' else 'Right'
+        f,m,_=fixture(hand,native=True);tick(f,m)
+        names=[f.mappings[i].Key.KeyName.text for i in range(1,len(f.mappings)+1)]
+        assert len(names)==9 and all(n.startswith('OculusTouch_'+hand+'_') for n in names)
+        assert names.count(key(hand,'Grip_Axis'))==2 # nonconsuming combo gate + primary translation consumer
+        f.analog[key(opposite,'Grip_Axis')]=float('nan')
+        f.analog[key(opposite,'Trigger_Axis')]=1;f.down[akey(opposite)]=True
+        f.ctx.pawn.GrabIndex=1 if opposite=='Left' else 2
+        owner=f.ctx.pawn.GrabIndex;f.ctx.singlehand_camera_allowed=False
+        combo(f,m,hand)
+        f.analog[key(hand,'Grip_Axis')]=0;f.analog[key(hand,'Trigger_Axis')]=0;tick(f,m)
+        f.down[key(hand,'Thumbstick_Click')]=True;tick(f,m)
+        assert actions(f)==[] and f.ctx.pawn.GrabIndex==owner
+        assert not any(n.startswith('OculusTouch_'+opposite+'_') for n in f.queries.keys())
+        f.down[key(hand,'Thumbstick_Click')]=False;tick(f,m)
+        f.down[akey(hand)]=True;tick(f,m)
+        assert actions(f)==['menu'] and f.ctx.pawn.GrabIndex==owner
+        f.down[akey(hand)]=False;release(f,m,hand)
+        f.ctx.pawn.GrabIndex=0;f.ctx.singlehand_camera_allowed=True
+        tick(f,m)
+        combo(f,m,hand);assert actions(f)==['menu','recenter']
+        release(f,m,hand);f.down[key(hand,'Thumbstick_Click')]=True;tick(f,m)
+        assert actions(f)==['menu','recenter','cycle']
+    for permission in (False,'true',1):
+        f,m,_=fixture();f.ctx.singlehand_camera_allowed=permission
+        tick(f,m);combo(f,m);assert actions(f)==[]
+    return {'Right_preset_leaves_every_Left_native_key_unmapped_and_Left_preset_mirrors':True,
+            'opposite_Grip_and_Trigger_not_polled_even_when_held_or_malformed':True,
+            'native_other_hand_drag_owner_preserved_camera_combo_and_cycle_blocked_menu_still_available':True,
+            'native_release_and_fresh_primary_release_resume_recenter_and_cycle':True,
+            'explicit_camera_permission_is_strict_boolean_legacy_absence_keeps_prior_contract':True}
+
+
 cases=[]
 for name,fn in [('Demo_A_combo_stick_press_edges',Demo_edges_and_repeat),
                 ('selected_hand_and_B_Y_native_preservation',selected_hand_and_native_buttons),
                 ('state_recovery_and_Trigger_scope',state_recovery_and_trigger_scope),
                 ('initial_hold_failure_and_callback_exception',initial_hold_failure_and_exception),
                 ('reset_shared_Grip_consumer_and_discard',reset_shared_consumer_and_discard),
-                ('actual_native_ten_mapping_Chord_constructor',native_context_shape_and_gate),
+                ('actual_native_nine_primary_mapping_Chord_constructor',native_context_shape_and_gate),
                 ('actual_native_constructor_failure_rollback',native_construction_failure_rollback),
                 ('callable_FName_and_invalid_constructor_contract',callable_FName_contract),
                 ('H_scope_primary_axis_Trigger_keys_and_native_pass_through_gates',h_scope_native_keys_and_pass_through_gates),
                 ('H_scope_camera_fire_menu_and_primary_release_reentry',h_scope_fire_release_and_reentry),
                 ('H_scope_positive_echo_and_legacy_factory_compatibility',h_scope_factory_echo_and_legacy_compatibility),
                 ('H_scope_native_readback_context_idempotence_and_cleanup',h_scope_native_readback_and_lifecycle),
-                ('reflected_interface_with_TrivialObject_members',reflected_interface_contract)]:
+                ('reflected_interface_with_TrivialObject_members',reflected_interface_contract),
+                ('opposite_native_Grip_pass_through_and_camera_owner_guard',opposite_native_controls_and_camera_owner_guard)]:
     try:cases.append({'name':name,'passed':True,'details':fn()})
     except Exception as exc:
         cases.append({'name':name,'passed':False,'error':str(exc),'traceback':traceback.format_exc()})

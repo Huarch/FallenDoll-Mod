@@ -171,4 +171,4 @@ if config.shortcuts then
     bind(config.toggle_key,'toggle');bind(config.cycle_key,'cycle');bind(config.recenter_key,'recenter')
     bind(config.menu_key,'menu')
 end
-log('v0.6.0 candidate loaded. Native Playtest VR: three-axis Grip, H stick pose/speed and Trigger hand-yaw controls. B/Y native exit retained. No keyboard required. Headset/input consumption unverified.')
+log('v0.6.1 candidate loaded. Native Playtest VR: three-axis Grip, H stick pose/speed and Trigger hand-yaw controls. B/Y native exit retained. No keyboard required. Headset/input consumption unverified.')

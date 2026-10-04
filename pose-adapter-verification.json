@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "groups": 11,
+  "groups": 12,
   "tests": [
     {
       "name": "true wrappers and native readback",
@@ -44,6 +44,10 @@
     },
     {
       "name": "widget discovery cached and live write rejects new performer",
+      "passed": true
+    },
+    {
+      "name": "readonly blend diagnostics reflect clamp and Auto interference without changing flags",
       "passed": true
     }
   ],

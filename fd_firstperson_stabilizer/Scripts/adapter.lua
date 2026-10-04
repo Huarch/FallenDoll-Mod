@@ -47,16 +47,51 @@ function M.open(math3d,config,log)
         assert(valid(fn),'native VR input wrapper unavailable: '..name)
         fn(ctx.pawn,{},0,0,nil) -- Original wrappers do not read these four parameters.
     end
+    local function menu_hand_binding(ctx,right)
+        if not config.singlehand or config.singlehand.enabled~=true then return true end
+        if not ctx or type(right)~='boolean' or not local_vr_owner(ctx.pc,ctx.pawn)
+            or not exact(menu,paths.menu) or not same(menu:GetWorld(),ctx.pawn:GetWorld()) then return false end
+        local selected=config.singlehand.hand or 'Right'
+        if (selected~='Right' and selected~='Left') or right~=(selected=='Right') then return false end
+        local okay,problem=pcall(function()
+            -- Native BeginPlay_Delayed scans GetViewTarget once after 0.5 s.
+            -- Bind the selected local Pawn fields, independently of that timing
+            -- and of the other controller's availability. Native clicks retain
+            -- their original Started/Triggered/Completed callbacks.
+            local interaction=ctx.pawn['VRWidgetInteraction'..selected]
+            local aim
+            if selected=='Right' then aim=ctx.pawn.R_MC_Aim else aim=ctx.pawn.L_MC_Aim end
+            assert(exact(interaction,'/Script/UMG.WidgetInteractionComponent')
+                and same(interaction:GetOwner(),ctx.pawn) and same(interaction:GetWorld(),ctx.pawn:GetWorld()),
+                'selected menu WidgetInteraction is unavailable or foreign')
+            assert(interaction.PointerIndex==(right and 2 or 1),'selected menu PointerIndex does not match native click routing')
+            assert(valid(aim) and same(aim:GetOwner(),ctx.pawn) and same(aim:GetWorld(),ctx.pawn:GetWorld()),
+                'selected menu Aim is unavailable or foreign')
+            local field='WidgetInteractionRef'..selected
+            local changed=not same(menu[field],interaction)
+            if changed then menu[field]=interaction end
+            -- A native secondary-hand menu open remains authoritative for Aim.
+            local own_aim=menu.bVisible~=true or menu.bActiveMenuHandRight==right
+            if own_aim and not same(menu.MotionControllerAimRef,aim) then menu.MotionControllerAimRef=aim;changed=true end
+            assert(same(menu[field],interaction) and (not own_aim or same(menu.MotionControllerAimRef,aim)),
+                'selected menu references did not retain local components')
+            if changed then report('MENU INPUT: '..selected..' native click references ready; PointerIndex='..tostring(interaction.PointerIndex)) end
+        end)
+        if not okay then report('MENU binding unavailable: '..tostring(problem)) end
+        return okay
+    end
     local function menu_command(ctx,right)
         if not ctx or not local_vr_owner(ctx.pc,ctx.pawn) or ctx.tracking~=true
             or ctx.in_dance==true or type(right)~='boolean' then return false end
         if not exact(menu,paths.menu) or not same(menu:GetWorld(),ctx.pawn:GetWorld())
             or type(menu.bVisible)~='boolean' then return false end
         local before=menu.bVisible
+        if not before and not menu_hand_binding(ctx,right) then return false end
         local name=right and 'InpActEvt_IA_Menu_Open_Right_K2Node_EnhancedInputActionEvent_42'
             or 'InpActEvt_IA_Menu_Open_Left_K2Node_EnhancedInputActionEvent_43'
         input_event(ctx,name)
         if menu.bVisible==before then report('MENU ignored: native wrapper did not change visibility');return false end
+        if menu.bVisible then menu_hand_binding(ctx,right) end
         return menu.bVisible==not before
     end
     local function stop_grab(ctx)
@@ -67,6 +102,7 @@ function M.open(math3d,config,log)
         local hand=config.singlehand and config.singlehand.enabled==true and config.singlehand.hand or 'Right'
         if hand==nil then hand='Right' end
         assert(hand=='Right' or hand=='Left','invalid selected stop-grab hand')
+        if index~=(hand=='Right' and 2 or 1) then return false end -- Never release the other hand's native drag.
         input_event(ctx,hand=='Right' and 'InpActEvt_IA_Move_Grab_Right_K2Node_EnhancedInputActionEvent_2'
             or 'InpActEvt_IA_Move_Grab_Left_K2Node_EnhancedInputActionEvent_5')
         assert(ctx.pawn.GrabIndex==0,'native grab completion wrapper did not release drag')
@@ -438,12 +474,19 @@ function M.open(math3d,config,log)
                 local reason=movement_reason()
                 assert(reason==nil,'VR view movement blocked: '..tostring(reason))
             end
+            local function actor_pose()
+                -- GetActorTransform is the C++/AS script alias. The actual
+                -- reflected Actor UFunction is GetTransform; no K2 getter exists.
+                local getter=StaticFindObject('/Script/Engine.Actor:GetTransform')
+                assert(valid(getter),'native Actor GetTransform reflection unavailable')
+                return math3d.transform(getter(pawn))
+            end
             ctx.grip_sample=function(name)
                 current()
                 local hand=assert(hands[name],'invalid hand')
                 assert(valid(hand) and same(hand:GetAttachParent(),hand_parents[name]),'hand parent changed')
                 return {position=math3d.vec(hand.RelativeLocation),parent=math3d.transform(hand_parents[name]:K2_GetComponentToWorld()),
-                    pawn=math3d.transform(pawn:K2_GetActorTransform()),eye=math3d.vec(camera:K2_GetComponentLocation()),tracked=hand:IsTracked()==true}
+                    pawn=actor_pose(),eye=math3d.vec(camera:K2_GetComponentLocation()),tracked=hand:IsTracked()==true}
             end
             ctx.grip_move=function(old,proposed)
                 current();old=math3d.vec(old);proposed=math3d.vec(proposed)
@@ -491,13 +534,15 @@ function M.open(math3d,config,log)
                 current()
                 assert(ctx.in_h_mode==true and room_state(pawn),'H view turn is not ready')
                 assert(math3d.finite(degrees) and math.abs(degrees)<=90,'invalid snap turn')
-                local old=math3d.transform(pawn:K2_GetActorTransform())
+                local setter=StaticFindObject('/Script/Engine.Actor:K2_SetActorTransform')
+                assert(valid(setter),'native Actor transform setter reflection unavailable')
+                local old=actor_pose()
                 local eye=math3d.vec(camera:K2_GetComponentLocation())
                 local yaw=math3d.yaw(degrees)
                 local offset=math3d.rotate(yaw,{X=old.Translation.X-eye.X,Y=old.Translation.Y-eye.Y,Z=old.Translation.Z-eye.Z})
                 local pose={Translation={X=eye.X+offset.X,Y=eye.Y+offset.Y,Z=eye.Z+offset.Z},
                     Rotation=math3d.mul(yaw,old.Rotation),Scale3D=old.Scale3D}
-                assert(pawn:K2_SetActorTransform(pose,false,{},true)==true,'Pawn snap turn was refused')
+                assert(setter(pawn,pose,false,{},true)==true,'Pawn snap turn was refused')
                 return true
             end
             ctx.pov_turn=function(degrees)
@@ -544,7 +589,8 @@ function M.open(math3d,config,log)
         if not okay then ctx.view_rotation_allowed=false;ctx.view_rotation_reason=tostring(problem) end
     end
     local function singlehand_context(ctx)
-        ctx.singlehand_allowed=false;ctx.singlehand_tracked=false;ctx.singlehand_menu_allowed=false
+        ctx.singlehand_allowed=false;ctx.singlehand_camera_allowed=false
+        ctx.singlehand_tracked=false;ctx.singlehand_menu_allowed=false
         if not config.singlehand or config.singlehand.enabled~=true then return end
         local pawn,pc=ctx.pawn,ctx.pc
         ctx.singlehand_identity=ctx.grip_identity
@@ -561,12 +607,14 @@ function M.open(math3d,config,log)
             ctx.singlehand_tracked=component:IsTracked()==true
             ctx.singlehand_allowed=ctx.grip_mode_known==true and ctx.grip_mode~=nil and ctx.tracking==true
                 and pawn.bVRReady==true and pawn.bHBlending==false and ctx.singlehand_tracked
+            ctx.singlehand_camera_allowed=ctx.singlehand_allowed and pawn.GrabIndex==0
             ctx.singlehand_menu_allowed=ctx.singlehand_allowed
                 and (not ctx.in_dance or ctx.menu_allowed==true)
             ctx.menu_ready=ctx.singlehand_menu_allowed
                 and (ctx.menu_visible==true or (ctx.menu_visible==false and ctx.menu_open==false))
         end)
-        if not okay then ctx.singlehand_allowed=false;ctx.menu_ready=false;ctx.singlehand_error=tostring(problem) end
+        if not okay then ctx.singlehand_allowed=false;ctx.singlehand_camera_allowed=false
+            ctx.menu_ready=false;ctx.singlehand_error=tostring(problem) end
     end
     local function dance_command(ctx)
         local d=ctx and ctx.dance
@@ -595,13 +643,16 @@ function M.open(math3d,config,log)
             ctx.default_input_active=default_active(ctx)
             if needs_menu() and valid(menu) and same(menu:GetWorld(),ctx.pawn:GetWorld()) then
                 ctx.menu_visible=menu.bVisible
-                local left,right=ctx.pawn.VRWidgetInteractionLeft,ctx.pawn.VRWidgetInteractionRight
                 local no_hover=false
                 if config.singlehand and config.singlehand.enabled==true then
-                    local active
-                    if config.singlehand.hand=='Left' then active=left else active=right end
+                    local hand=config.singlehand.hand or 'Right'
+                    local active=ctx.pawn['VRWidgetInteraction'..hand]
                     no_hover=valid(active) and active:IsOverHitTestVisibleWidget()==false
-                else no_hover=valid(left) and valid(right) and left:IsOverHitTestVisibleWidget()==false and right:IsOverHitTestVisibleWidget()==false end
+                    if menu.bVisible==true then menu_hand_binding(ctx,hand=='Right') end
+                else
+                    local left,right=ctx.pawn.VRWidgetInteractionLeft,ctx.pawn.VRWidgetInteractionRight
+                    no_hover=valid(left) and valid(right) and left:IsOverHitTestVisibleWidget()==false and right:IsOverHitTestVisibleWidget()==false
+                end
                 if menu.bVisible==false and menu.bLeftDrag==false and menu.bRightDrag==false and valid(menu.Widget)
                     and menu.Widget:GetCollisionEnabled()==0 and no_hover then
                     ctx.menu_open=false

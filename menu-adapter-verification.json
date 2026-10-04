@@ -1,0 +1,45 @@
+{
+  "passed": true,
+  "offline_only": true,
+  "count": 8,
+  "cases": [
+    {
+      "name": "Right first menu binds local WIC and Aim with no left controller reads",
+      "passed": true
+    },
+    {
+      "name": "Left selected preset mirrors local Ref only, without right controller reads",
+      "passed": true
+    },
+    {
+      "name": "Visible menu refresh repairs selected references after native initialization",
+      "passed": true
+    },
+    {
+      "name": "Native secondary-hand menu open keeps its own Aim and Ref authoritative",
+      "passed": true
+    },
+    {
+      "name": "Foreign WIC owner/world or wrong PointerIndex rejects open before any write",
+      "passed": true
+    },
+    {
+      "name": "Missing/foreign selected Aim never falls back to secondary controller",
+      "passed": true
+    },
+    {
+      "name": "Visible menu still closes when selected interaction is lost",
+      "passed": true
+    },
+    {
+      "name": "Target replacement and untracked context reject opening without scanning",
+      "passed": true
+    }
+  ],
+  "source_sha256": {
+    "adapter.lua": "d71f83853729fdf30882cf5302bc798b8b34d60cdab89f40a03d3e5cd5f97522",
+    "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
+  },
+  "source_unchanged_during_verification": true,
+  "limits": "Actual adapter Lua and native callback contracts are mocked. No claim of Quest ray tracing, native Enhanced Input Trigger dispatch or physical menu click success."
+}

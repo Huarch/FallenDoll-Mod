@@ -127,14 +127,30 @@ function M.open(config,log)
                 assert(finite(db) and finite(ds) and math.abs(db)<=.1 and math.abs(ds)<=.1,'invalid pose adjustment step')
                 assert(owns(ctx,manager,performer,mc,primary),'H pose binding changed before native callback')
                 local r={blend_changed=false,speed_changed=false}
+                -- Read-only evidence: successful performer readback does not prove
+                -- that the current montage has visibly distinct MIN/MAX poses.
+                local function diagnostic()
+                    local d={before=performer.AnimBlend,after=performer.AnimBlend,requested_delta=db}
+                    pcall(function()
+                        d.card_id=performer.CardID;d.anim_id=performer.AnimID;d.auto_blend=performer.IsAutoBlendChange
+                        d.auto_blend_able=performer.IsAutoBlendAble;d.blend_to_normal=performer.BlendToNor
+                        d.auto_target=performer.AutoBlendTraget
+                        if performer.AnimInstanceList then d.participants=performer.AnimInstanceList:GetArrayNum()end
+                    end)
+                    return d
+                end
+                if db~=0 then r.blend_diagnostic=diagnostic()end
                 if db~=0 and blend_ready then
                     local before=performer.AnimBlend;assert(finite(before) and before>=0 and before<=1,'invalid current pose blend')
                     local target=clamp(before+db,0,1)
+                    r.blend_diagnostic.target=target;r.blend_diagnostic.clamped=target==before
                     if target~=before then blend_fn(manager,(target-before)*8)
                         assert(owns(ctx,manager,performer,mc,primary) and finite(performer.AnimBlend)
-                            and math.abs(performer.AnimBlend-target)<.0001,'native blend callback readback failed')
+                            and math.abs(performer.AnimBlend-target)<.0001,
+                            string.format('native blend callback readback failed: before=%.4f target=%.4f actual=%s',before,target,tostring(performer.AnimBlend)))
                         r.blend_changed=true
                     end
+                    r.blend_diagnostic.after=performer.AnimBlend
                 elseif db~=0 then r.reason='pose blend callback unavailable' end
                 if ds~=0 and speed_ready then
                     assert(widget_owned(ctx,widget) and unique_performer(ctx,performer),'native speed widget selection changed')

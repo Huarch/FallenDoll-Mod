@@ -9,7 +9,8 @@ SOURCE_PATH = ROOT / 'fd_firstperson_stabilizer/Scripts/pose_controls.lua'
 SOURCE_BYTES = SOURCE_PATH.read_bytes()
 SOURCE = SOURCE_BYTES.decode('utf-8')
 SETUP = r'''
-local f={calls={},s={x=0,y=0,grip=0,trigger=0},config={}}
+local f={calls={},logs={},s={x=0,y=0,grip=0,trigger=0},config={}}
+function f.log(message)f.logs[#f.logs+1]=message end
 f.ctx={pose_allowed=true,pose_identity='world:pc:pawn:manager:performer:right',pose_mode='H',pose_time=0}
 f.ctx.pose_sample=function()return f.s end
 f.ctx.pose_apply=function(x,y) f.calls[#f.calls+1]={x=x,y=y};return {blend_changed=x~=0,speed_changed=y~=0} end
@@ -64,6 +65,20 @@ CASES = {
         assert(#f.calls==30)
         local sum=0;for _,c in ipairs(f.calls)do sum=sum+c.x end;assert(math.abs(sum-.3)<1e-8)
     ''',
+    'bounded gesture diagnostics separate scalar proof from visible montage': r'''
+        local blend=.5
+        f.ctx.pose_apply=function(x,y)
+            local before=blend;blend=math.max(0,math.min(1,blend+x))
+            return {blend_changed=before~=blend,speed_changed=false,blend_diagnostic={
+                before=before,after=blend,target=blend,clamped=before==blend,card_id=9001,anim_id=120,
+                auto_blend=true,auto_blend_able=true,blend_to_normal=false,auto_target=.5,participants=2}}
+        end
+        f.step(0,0,0);for i=1,120 do f.step(i/120,1,0)end;f.step(1.01,0,0)
+        local n=0;local final
+        for _,l in ipairs(f.logs)do if l:find('POSE GESTURE:')then n=n+1;final=l end end
+        assert(n==2 and final:find('blend=0.5000%->0.8000') and final:find('CardID=9001') and final:find('AnimID=120')
+            and final:find('autoBlend=true') and final:find('not visual montage'))
+    ''',
 }
 
 def main():
@@ -74,7 +89,7 @@ def main():
             f=lua.execute(SETUP)
             if name.startswith('explicit disable'):
                 f.config=lua.table_from({'pose_controls': lua.table_from({'enabled':False})})
-            f.mod=lua.execute(SOURCE).open(f.config,lambda _:None)
+            f.mod=lua.execute(SOURCE).open(f.config,f.log)
             lua.execute('local f=...;'+body,f)
             results.append({'name':name,'passed':True})
         except Exception:

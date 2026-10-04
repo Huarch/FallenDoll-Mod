@@ -51,8 +51,9 @@ function pawn:K2_GetActorRotation()return {Pitch=0,Yaw=0,Roll=0}end
 function pawn:K2_GetActorScale3D()return {X=1,Y=1,Z=1}end
 local parent=object('Parent',world);local scene=object('Scene',world);local camera=object('Camera',world)
 local identity={Translation={X=0,Y=0,Z=0},Rotation={X=0,Y=0,Z=0,W=1},Scale3D={X=1,Y=1,Z=1}}
-function pawn:GetActorTransform()return identity end
-function pawn:K2_GetActorTransform()return identity end
+pawn.GetActorTransform=object('TrivialObject',world)
+pawn.K2_GetActorTransform=object('TrivialObject',world)
+pawn.GetTransform=object('TrivialObject',world)
 for _,c in ipairs({parent,scene,camera})do
  c.bAbsoluteLocation=false;c.bAbsoluteRotation=false;c.bAbsoluteScale=false
  c.RelativeLocation={X=0,Y=0,Z=0};c.RelativeRotation={Pitch=0,Yaw=0,Roll=0};c.RelativeScale3D={X=1,Y=1,Z=1}
@@ -145,6 +146,16 @@ setmetatable(collision_trace,{__call=function(_,receiver,...)
  return false
 end})
 function StaticFindObject(path)
+ if path=='/Script/Engine.Actor:GetTransform'then
+  return setmetatable(object('GetTransformUFunction',world),{__call=function(_,receiver)
+   assert(receiver==pawn,'GetTransform reflection receiver mismatch');return identity end})
+ end
+ if path=='/Script/Engine.Actor:K2_SetActorTransform'then
+  return setmetatable(object('SetTransformUFunction',world),{__call=function(_,receiver,pose,sweep,out,teleport)
+   assert(receiver==pawn and sweep==false and type(out)=='table' and next(out)==nil and teleport==true,
+    'SetActorTransform reflection receiver/parameters mismatch')
+   f.last_actor_transform=pose;return true end})
+ end
  if input_wrappers[path]then return f.missing_wrapper~=path and input_wrappers[path]or nil end
  if path=='/Script/Engine.Default__KismetSystemLibrary'then if f.missing_collision then return nil end;return collision_library end
  if path=='/Script/Engine.KismetSystemLibrary:SphereTraceSingleForObjects'then if f.missing_collision then return nil end;return collision_trace end
