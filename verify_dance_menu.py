@@ -22,8 +22,10 @@ end
 local world=obj('world');world.world=world
 local pawn=obj('VRPawn',world);pawn.bOperateDisabled=true;pawn.bHBlending=false
 local pc=obj('LocalPC',world)
-local target=obj('DanceView',world);pc.pawn=pawn;pc.target=target
-function pc:GetPawn()return self.pawn end
+local target=obj('DanceView',world);pc.pawn=obj('PossessedAvatar',world);pc.target=target
+pc.VRPawn=pawn;pawn.owner=pc;pc.local_controller=true
+function pc:GetPawn()error('GetPawn must not bind the unpossessed native VRPawn')end
+function pc:IsLocalController()return self.local_controller end
 function pc:GetViewTarget()return self.target end
 function pc:SetViewTargetWithBlend(target,t,fn,exp,lock)
  assert(t==0 and fn==0 and exp==0 and lock==false,'unexpected blend arguments')
@@ -116,6 +118,32 @@ for _,reason in ipairs({'watcher','missing_character','missing_input','reflectio
 end
 return 'watcher/missing references/reflection/H-mode/operation/blend/unknown rejected before mutations'
 ''',
+'unpossessed_native_VR_pawn_opens_and_restores':r'''
+for _,possessed in ipairs({'other_avatar','nil'})do
+ local f=fresh();if possessed=='nil'then f.pc.pawn=nil end
+ assert(f.pc.pawn~=f.pawn and f.pc.target~=f.pawn)
+ f:start();f.mod.toggle(f:observe(),false);f.mod.tick(f:finish_close())
+ assert(not f.mod.active() and f.pc.target==f.target and f:count('PushKey')==1)
+end
+return 'local VRPawn ownership works with another possessed avatar or nil; GetPawn always throws; original dance view restored'
+''',
+'local_VR_binding_preflight_rejects_before_writes':r'''
+for _,reason in ipairs({'remote','unknown_local','pawn_owner','missing_owner','VRPawn','missing_VRPawn','pc_world','owner_error','local_error'})do
+ local f=fresh()
+ if reason=='remote'then f.pc.local_controller=false
+ elseif reason=='unknown_local'then f.pc.local_controller=nil
+ elseif reason=='pawn_owner'then f.pawn.owner=f.obj('OtherPC',f.world)
+ elseif reason=='missing_owner'then f.pawn.owner=nil
+ elseif reason=='VRPawn'then f.pc.VRPawn=f.obj('OtherPawn',f.world)
+ elseif reason=='missing_VRPawn'then f.pc.VRPawn=nil
+ elseif reason=='pc_world'then f.pc.world=f.obj('OtherWorld')
+ elseif reason=='owner_error'then f.pawn.GetOwner=function()error('invalid owner access')end
+ elseif reason=='local_error'then f.pc.IsLocalController=function()error('invalid controller access')end end
+ assert(f.mod.toggle(f:observe(),true)==false,'unsafe local binding accepted: '..reason)
+ assert(#f.calls==0 and not f.mod.active(),'binding preflight wrote: '..reason)
+end
+return 'strict local controller, VRPawn field, reciprocal owner and same-world checks fail before native writes; invalid access fails closed'
+''',
 'pop_two_then_pawn_view_and_show':r'''
 local f=fresh();f:start()
 assert(f.manager.VR_ViewIndex==2 and f.system.Character==f.original_character)
@@ -180,7 +208,7 @@ assert(f:count('PushKey')==1 and f:count('PushEnhanced')==1 and f.pc.target==f.t
 return 'tracking is an entry gate, not a restoration identity gate'
 ''',
 'replaced_stage_world_input_discards_without_old_writes':r'''
-for _,reason in ipairs({'system','manager','pawn','world','key_input','enhanced_input','key','owner'})do
+for _,reason in ipairs({'system','manager','pawn','world','key_input','enhanced_input','key','owner','remote','pawn_owner','VRPawn','pc_world'})do
  local f=fresh();f:start();local n=#f.calls
  if reason=='system'then f.ctx.dance.system=f.obj('OtherSystem',f.world)
  elseif reason=='manager'then f.ctx.dance.manager=f.obj('OtherManager',f.world)
@@ -189,11 +217,31 @@ for _,reason in ipairs({'system','manager','pawn','world','key_input','enhanced_
  elseif reason=='key_input'then f.manager.DanceKeyInputComp=f.obj('OtherKeyInput',f.world)
  elseif reason=='enhanced_input'then f.manager.DanceEnhancedInputComp=f.obj('OtherEnhancedInput',f.world)
  elseif reason=='key'then f.ctx.key='otherbinding'
- elseif reason=='owner'then f.ctx.dance.owned=false end
+ elseif reason=='owner'then f.ctx.dance.owned=false
+ elseif reason=='remote'then f.pc.local_controller=false
+ elseif reason=='pawn_owner'then f.pawn.owner=f.obj('OtherPC',f.world)
+ elseif reason=='VRPawn' then f.pc.VRPawn=f.obj('OtherPawn',f.world)
+ elseif reason=='pc_world'then f.pc.world=f.obj('OtherWorld')end
  f.mod.tick(f:finish_close())
  assert(#f.calls==n and not f.mod.active(),'old object writes on replacement: '..reason)
 end
-return 'system/manager/pawn/world/key/input/owner identity replacement discards old transaction'
+return 'stage/input identity and local VR ownership/world changes discard old transaction without camera/input writes'
+''',
+'failed_show_binding_change_never_rolls_back_old_objects':r'''
+for _,reason in ipairs({'remote','unknown_local','pawn_owner','VRPawn','pc_world','owner_error'})do
+ local f=fresh();f.fail_show='throw';assert(f.mod.toggle(f:observe(),true)==false and f.mod.active())
+ local n=#f.calls
+ if reason=='remote'then f.pc.local_controller=false
+ elseif reason=='unknown_local'then f.pc.local_controller=nil
+ elseif reason=='pawn_owner'then f.pawn.owner=f.obj('OtherPC',f.world)
+ elseif reason=='VRPawn' then f.pc.VRPawn=f.obj('OtherPawn',f.world)
+ elseif reason=='pc_world'then f.pc.world=f.obj('OtherWorld')
+ elseif reason=='owner_error'then f.pawn.GetOwner=function()error('stale owner reference')end end
+ assert(f.mod.toggle(f:observe(),false)==false and #f.calls==n,'failure cleanup wrote old refs: '..reason)
+ f.mod.tick(f:finish_close())
+ assert(not f.mod.active() and #f.calls==n and f:count('PushKey')==0,'failed show restored old refs: '..reason)
+end
+return 'pending failed-Show rollback discards changed/invalid local binding; no old HiddenUI, camera, inputs or dancer refresh'
 ''',
 'failed_camera_call_restores_only_when_write_took_effect':r'''
 for _,failure in ipairs({'before','after'})do

@@ -32,7 +32,7 @@ if (Test-Path -LiteralPath $target) { throw 'This Mod is already present. Uninst
 $running = @(Get-CimInstance Win32_Process -Filter "Name = 'Paralogue-Win64-Shipping.exe'" | Where-Object { $_.ExecutablePath -eq $exe })
 Write-Verbose 'Build, payload and running-process checks completed.'
 if ($running.Count -gt 0 -and !$DryRun) { throw 'Close Playtest manually before installing. This installer never stops the game.' }
-if ($DryRun) { Write-Output 'Verified Playtest build and eleven payload files. No changes made.'; return }
+if ($DryRun) { Write-Output ('Verified Playtest build and ' + $payload.Count + ' payload files. No changes made.'); return }
 $backup = Join-Path $root ('FDFirstPerson-backups\install-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fffffff'))
 New-Item -ItemType Directory -Path $backup -Force | Out-Null
 Write-Verbose 'Created installation backup directory.'

@@ -322,21 +322,24 @@ local function obj(class)
 end
 local world=obj('World')
 local other_world=obj('World')
-local pc=obj('PC')
+local pc=obj('/Script/Angelscript.A_VR_RoomManager')
 local pawn=obj('/Script/Angelscript.A_VR_MainPawn')
 local manager=obj('/Script/Angelscript.A_VR_HManager')
-local room=obj('/Script/Angelscript.A_VR_RoomManager')
+local room=pc
 local custom=obj('Custom');custom.InHMode=true
 for _,o in ipairs({pc,pawn,manager,room}) do o.world=world end
 room.customManager=custom
-pc.pawn=pawn
-function pc:GetPawn() return self.pawn end
-function pawn:IsLocallyControlled() return self.local_controlled end
-function pawn:GetController() return pc end
-function manager:GetOwner() return pc end
+pc.pawn=obj('PlayerAvatar');pc.VRPawn=pawn;pawn.owner=pc
+function pc:GetPawn() error('VR ownership must not depend on possessed PlayerAvatar') end
+function pc:IsLocalController()return self.local_controlled end
+function pawn:GetOwner()return self.owner end
+function pawn:IsLocallyControlled() error('owned VR ViewTarget is not possessed') end
+function pawn:GetController() error('owned VR ViewTarget has no possession controller') end
+manager.owner=pc
+function manager:GetOwner() return self.owner end
 function pawn:K2_GetActorLocation() return {X=100,Y=120,Z=70} end
 function pawn:K2_GetActorRotation() return {Pitch=0,Yaw=80,Roll=0} end
-pawn.local_controlled=true;pawn.bVRReady=true
+pc.local_controlled=true;pawn.bVRReady=true
 local parent=obj('SceneComponent')
 local scene=obj('SceneComponent')
 local camera=obj('CameraComponent')
@@ -400,6 +403,15 @@ def adapter_integration():
     ctx=adapter.observe()
     assert ctx is not None and ctx.in_pov is False
     assert str(f.world.GetAddress(f.world)) in ctx.key
+    original_pose=ctx.read_scene()
+    f.pawn.owner=f.other_world
+    try:ctx.write_scene(original_pose)
+    except Exception:pass
+    else:raise AssertionError('changed owned VRPawn allowed a Scene write')
+    assert len(f.written)==0 and adapter.observe() is None
+    f.pawn.owner=f.pc;adapter.refresh();ctx=adapter.observe();assert ctx is not None
+    f.manager.owner=f.other_world;adapter.refresh();assert adapter.observe() is None
+    f.manager.owner=f.pc;adapter.refresh();ctx=adapter.observe();assert ctx is not None
     assert adapter.input_context(None) is None
     assert adapter.input_context(ctx).in_h_mode is True
     assert adapter.input_context(ctx).menu_open is None # Fail closed in gesture layer.
@@ -429,8 +441,8 @@ def adapter_integration():
     f.camera.bAbsoluteLocation=True;assert adapter.observe() is None
     assert adapter.command(ctx,'enter') is False # observe nil must not dereference.
     f.camera.bAbsoluteLocation=False
-    f.pawn.local_controlled=False;assert adapter.observe() is None
-    f.pawn.local_controlled=True;f.manager.world=f.other_world
+    f.pc.local_controlled=False;assert adapter.observe() is None
+    f.pc.local_controlled=True;f.manager.world=f.other_world
     adapter.reset();adapter.refresh();assert adapter.observe() is None
     f=lua.execute(ADAPTER_FIXTURE)
     follow_adapter=module.open(math3d,to_lua({'require_valid_tracking':True,'follow_target_position':True}),logs.append)
@@ -440,7 +452,9 @@ def adapter_integration():
     return {'actual_adapter_and_controller_executed':True,'local_owner_and_world_scope':True,
             'outside_h_mode_entry_rejected_leave_allowed':True,'unknown_menu_state_retained_for_fail_closed_input':True,
             'no_per_frame_global_scan':True,'relative_properties_roundtrip':True,'K2_SetRelativeTransform_arguments_verified':True,
-            'invalid_flags_or_nonlocal_or_cross_world_rejected':True,'nil_observation_shortcut_handled':True,
+            'invalid_flags_or_nonlocal_controller_or_cross_world_rejected':True,'nil_observation_shortcut_handled':True,
+            'owned_VRPawn_does_not_call_possessed_GetPawn_GetController_or_IsLocallyControlled':True,
+            'owned_VRPawn_and_HManager_owner_changes_revalidated_before_scene_write_and_refresh':True,
             'animation_camera_world_position_plus_native_forward_10_cm':True}
 
 case('native_positive_xy_and_origin_minus_88_drift',native_drift)

@@ -10,6 +10,18 @@ local function same(a,b)
     local okay,value=pcall(function() return a:GetAddress()==b:GetAddress() end)
     return okay and value
 end
+local function local_binding(pc,pawn,world)
+    -- Native VRRoom owns a separate VRPawn and sets the view target without
+    -- possessing it. GetPawn may therefore be another avatar or nil.
+    local okay,value=pcall(function()
+        if not valid(pc) or not valid(pawn) then return false end
+        world=world or pawn:GetWorld()
+        return valid(world) and pc:IsLocalController()==true
+            and same(pc.VRPawn,pawn) and same(pawn:GetOwner(),pc)
+            and same(pc:GetWorld(),world) and same(pawn:GetWorld(),world)
+    end)
+    return okay and value==true
+end
 function M.open(config,log)
     local options=config.dance_menu or {}
     local state,last
@@ -21,7 +33,7 @@ function M.open(config,log)
         return d and d.owned==true and ctx.key==s.key
             and same(ctx.pc,s.pc) and same(ctx.pawn,s.pawn) and same(d.manager,s.manager)
             and same(d.system,s.system) and same(d.menu,s.menu) and same(d.main,s.main)
-            and same(ctx.pawn:GetWorld(),s.world) and same(ctx.pc:GetPawn(),s.pawn)
+            and local_binding(ctx.pc,ctx.pawn,s.world)
             and same(d.manager.MyDanceSystem,s.system) and d.system.PlayerID==s.player_id
             and same(d.manager.DanceKeyInputComp,s.key_input)
             and same(d.manager.DanceEnhancedInputComp,s.enhanced_input)
@@ -86,6 +98,7 @@ function M.open(config,log)
         local d=ctx.dance
         assert(options.enabled==true and ctx.in_dance==true and ctx.menu_allowed==true
             and ctx.tracking==true and d and d.owned==true,'local dancer menu context is unavailable')
+        assert(local_binding(ctx.pc,ctx.pawn),'local VR Pawn ownership is unavailable')
         assert(ctx.in_h_mode==false and ctx.pawn.bOperateDisabled==true and ctx.pawn.bHBlending==false,
             'dance interaction guards are not ready; no input flags changed')
         assert(valid(d.menu) and valid(d.main) and valid(d.custom) and valid(d.system.Character),

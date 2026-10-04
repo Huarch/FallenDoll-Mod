@@ -1,15 +1,25 @@
 {
   "scope": "offline actual dance_menu.lua via Lupa, instrumented native UObject/transaction contracts; not real-game/XR validation",
   "source": "D:\\zhifu\\Desktop\\code\\MotionBridge-GameMod\\private-repos\\FallenDoll-VRComfort\\fd_firstperson_stabilizer\\Scripts\\dance_menu.lua",
-  "source_sha256": "1e144b9fd32880ba6ce63d24abda9c0b2fefb5b26a4f5738f9481096239dc06c",
-  "tests_passed": 16,
-  "tests_total": 16,
+  "source_sha256": "a0b421b043f3388fda78d6fd2861078bffb9b9858252156a6a0b6eccda36342d",
+  "tests_passed": 19,
+  "tests_total": 19,
   "all_passed": true,
   "cases": [
     {
       "name": "local_owner_and_preflight_no_writes",
       "passed": true,
       "details": "watcher/missing references/reflection/H-mode/operation/blend/unknown rejected before mutations"
+    },
+    {
+      "name": "unpossessed_native_VR_pawn_opens_and_restores",
+      "passed": true,
+      "details": "local VRPawn ownership works with another possessed avatar or nil; GetPawn always throws; original dance view restored"
+    },
+    {
+      "name": "local_VR_binding_preflight_rejects_before_writes",
+      "passed": true,
+      "details": "strict local controller, VRPawn field, reciprocal owner and same-world checks fail before native writes; invalid access fails closed"
     },
     {
       "name": "pop_two_then_pawn_view_and_show",
@@ -49,7 +59,12 @@
     {
       "name": "replaced_stage_world_input_discards_without_old_writes",
       "passed": true,
-      "details": "system/manager/pawn/world/key/input/owner identity replacement discards old transaction"
+      "details": "stage/input identity and local VR ownership/world changes discard old transaction without camera/input writes"
+    },
+    {
+      "name": "failed_show_binding_change_never_rolls_back_old_objects",
+      "passed": true,
+      "details": "pending failed-Show rollback discards changed/invalid local binding; no old HiddenUI, camera, inputs or dancer refresh"
     },
     {
       "name": "failed_camera_call_restores_only_when_write_took_effect",

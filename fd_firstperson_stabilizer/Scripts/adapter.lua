@@ -28,6 +28,16 @@ function M.open(math3d,config,log)
     local subsystem_binding
     local id_scan_allowed=false
     local paths={pawn='/Script/Angelscript.A_VR_MainPawn',manager='/Script/Angelscript.A_VR_HManager',room='/Script/Angelscript.A_VR_RoomManager',menu='/Script/Angelscript.A_VR_Actor_MainMenu'}
+    local function local_vr_owner(pc,pawn)
+        -- Native VR uses an owned ViewTarget. The controller possesses its
+        -- PlayerAvatar; VRPawn is deliberately not its possessed Pawn.
+        local okay,result=pcall(function()
+            return exact(pc,paths.room) and exact(pawn,paths.pawn) and pc:IsLocalController()==true
+                and same(pc.VRPawn,pawn) and same(pawn:GetOwner(),pc)
+                and same(pc:GetWorld(),pawn:GetWorld())
+        end)
+        return okay and result==true
+    end
     local function report(message)
         if message~=last_error then last_error=message;log(message) end
     end
@@ -52,22 +62,15 @@ function M.open(math3d,config,log)
     end
     local function refresh_room(pawn)
         room=nil
-        local pc=pawn:GetController()
-        if exact(pc,paths.room) and same(pc:GetPawn(),pawn) then room=pc;return end
-        for _,candidate in pairs(FindAllOf('A_VR_RoomManager') or {}) do
-            if exact(candidate,paths.room) and same(candidate:GetWorld(),pawn:GetWorld()) then
-                if room then room=nil;return end
-                room=candidate
-            end
-        end
+        local pc=pawn:GetOwner()
+        if local_vr_owner(pc,pawn)then room=pc end
     end
     local function refresh_menu_binding(free_known)
         local count,candidate=0,nil
         for _,pawn in pairs(FindAllOf('A_VR_MainPawn') or {}) do
-            if exact(pawn,paths.pawn) and pawn:IsLocallyControlled() then
-                local pc=pawn:GetController()
-                if exact(pc,paths.room) and same(pc:GetPawn(),pawn) and same(pc.VRPawn,pawn)
-                    and same(pc:GetWorld(),pawn:GetWorld()) then
+            if exact(pawn,paths.pawn) then
+                local pc=pawn:GetOwner()
+                if local_vr_owner(pc,pawn) then
                     count=count+1;candidate={pawn=pawn,pc=pc,free_known=free_known==true}
                 end
             end
@@ -76,7 +79,8 @@ function M.open(math3d,config,log)
     end
     local function refresh()
         id_scan_allowed=true
-        if binding and valid(binding.pawn) and valid(binding.manager) and valid(binding.pc) and same(binding.pc:GetPawn(),binding.pawn) then
+        if binding and local_vr_owner(binding.pc,binding.pawn) and exact(binding.manager,paths.manager)
+            and same(binding.manager:GetOwner(),binding.pc) and same(binding.manager:GetWorld(),binding.pawn:GetWorld()) then
             menu_binding={pawn=binding.pawn,pc=binding.pc}
             if not valid(room) or not same(room:GetWorld(),binding.pawn:GetWorld()) then refresh_room(binding.pawn) end
             refresh_menu(binding.pawn)
@@ -88,9 +92,9 @@ function M.open(math3d,config,log)
         for _,manager in pairs(managers) do
             if exact(manager,paths.manager) then
                 local pc=manager:GetOwner()
-                if valid(pc) then
-                    local ok,pawn=pcall(function() return pc:GetPawn() end)
-                    if ok and exact(pawn,paths.pawn) and pawn:IsLocallyControlled() and same(pawn:GetController(),pc) and same(manager:GetWorld(),pawn:GetWorld()) then
+                if exact(pc,paths.room) then
+                    local pawn=pc.VRPawn
+                    if local_vr_owner(pc,pawn) and same(manager:GetWorld(),pawn:GetWorld()) then
                         count=count+1;candidate={manager=manager,pc=pc,pawn=pawn}
                     end
                 end
@@ -99,7 +103,8 @@ function M.open(math3d,config,log)
         if count==1 then binding=candidate;menu_binding={pawn=candidate.pawn,pc=candidate.pc};refresh_room(candidate.pawn);refresh_menu(candidate.pawn);report('BOUND: one local native VR manager/pawn; no Desktop cameras selected')
         else
             if needs_menu() then refresh_menu_binding(#managers==0) end
-            report('WAIT: local native VR camera context count='..tostring(count))
+            report('WAIT: local native VR camera context count='..tostring(count)
+                ..'; managers='..tostring(#managers)..'; menu_binding='..tostring(menu_binding~=nil))
         end
     end
     local function tracking()
@@ -112,13 +117,14 @@ function M.open(math3d,config,log)
         return xr:IsHeadMountedDisplayEnabled()==true and xr:HasValidTrackingPosition()==true
     end
     local function room_state(pawn)
-        if not valid(room) or not same(room:GetWorld(),pawn:GetWorld()) then return false end
+        if not local_vr_owner(room,pawn) then return false end
         return valid(room.customManager) and room.customManager.InHMode==true
     end
     local function observe()
         if not binding then return nil end
         local pawn,manager,pc=binding.pawn,binding.manager,binding.pc
-        if not valid(pawn) or not valid(manager) or not valid(pc) or not same(pc:GetPawn(),pawn) or not same(manager:GetOwner(),pc) or not pawn:IsLocallyControlled() or not same(manager:GetWorld(),pawn:GetWorld()) then clear();return nil end
+        if not local_vr_owner(pc,pawn) or not exact(manager,paths.manager) or not same(manager:GetOwner(),pc)
+            or not same(manager:GetWorld(),pawn:GetWorld()) then clear();return nil end
         local camera,scene=pawn.Camera,pawn.Scene
         if pawn.bVRReady~=true or not valid(camera) or not valid(scene) then return nil end
         local parent=scene:GetAttachParent()
@@ -138,7 +144,8 @@ function M.open(math3d,config,log)
         end
         ctx.read_scene=function() return relative(math3d,scene) end
         ctx.write_scene=function(pose)
-            assert(same(pc:GetPawn(),pawn) and same(camera:GetAttachParent(),scene) and same(scene:GetAttachParent(),parent),'VR binding changed before write')
+            assert(local_vr_owner(pc,pawn) and same(manager:GetOwner(),pc) and same(manager:GetWorld(),pawn:GetWorld())
+                and same(camera:GetAttachParent(),scene) and same(scene:GetAttachParent(),parent),'VR binding changed before write')
             scene:K2_SetRelativeTransform(pose,false,{},true)
         end
         if pov then
@@ -166,7 +173,8 @@ function M.open(math3d,config,log)
     end
     local function command(ctx,action)
         local current=observe()
-        if not ctx or not binding or not current or ctx.key~=current.key then report('SHORTCUT ignored: VR context unavailable');return false end
+        if not ctx or not binding or not current or ctx.key~=current.key or not local_vr_owner(ctx.pc,ctx.pawn)
+            or not same(ctx.manager,binding.manager) then report('SHORTCUT ignored: VR context unavailable');return false end
         if current.in_dance==true then report('POV shortcut ignored: dance uses a separate camera/menu route');return false end
         if action=='leave' or (action=='toggle' and ctx.in_pov) then
             ctx.manager:VR_POV_Leave();return true
@@ -247,8 +255,7 @@ function M.open(math3d,config,log)
         if ctx then return ctx end
         if not menu_binding then return nil end
         local pawn,pc=menu_binding.pawn,menu_binding.pc
-        if not exact(pawn,paths.pawn) or not exact(pc,paths.room) or not same(pc:GetPawn(),pawn)
-            or not same(pc.VRPawn,pawn) or not pawn:IsLocallyControlled() or not same(pc:GetWorld(),pawn:GetWorld()) then return nil end
+        if not local_vr_owner(pc,pawn)then return nil end
         return {key=table.concat({'menu',tostring(pawn:GetWorld():GetAddress()),tostring(pc:GetAddress()),tostring(pawn:GetAddress())},':'),
             pawn=pawn,pc=pc,in_pov=false,menu_only=true,tracking=tracking(),grip_mode_known=menu_binding.free_known==true}
     end
@@ -260,8 +267,7 @@ function M.open(math3d,config,log)
         -- Menu-only fallback can bind input but cannot authorize camera movement
         -- until the complete native Camera/Scene/hand hierarchy is checked here.
         local okay,problem=pcall(function()
-            assert(exact(pawn,paths.pawn) and exact(pc,paths.room) and pawn:IsLocallyControlled()
-                and same(pc:GetPawn(),pawn) and same(pc.VRPawn,pawn) and same(pc:GetWorld(),pawn:GetWorld()),'local VR owner changed')
+            assert(local_vr_owner(pc,pawn),'local VR owner changed')
             local camera,scene=pawn.Camera,pawn.Scene
             assert(pawn.bVRReady==true and valid(camera) and valid(scene),'native VR is not ready')
             local parent=scene:GetAttachParent()
@@ -294,7 +300,7 @@ function M.open(math3d,config,log)
             end
             ctx.grip_mode=table.concat(identities,':')
             local function current()
-                assert(valid(pawn) and valid(pc) and same(pc:GetPawn(),pawn) and same(pc.VRPawn,pawn)
+                assert(local_vr_owner(pc,pawn)
                     and same(camera:GetAttachParent(),scene) and same(scene:GetAttachParent(),parent),'VR binding changed before movement')
                 assert(ctx.tracking==true and tracking() and pawn.bVRReady==true
                     and pawn.bOperateDisabled==false and pawn.bHBlending==false and pawn.GrabIndex==0,'VR movement is busy')
@@ -324,7 +330,7 @@ function M.open(math3d,config,log)
                 return math3d.vec(pawn:K2_GetActorLocation())
             end
             ctx.grip_clench=function(left,right)
-                assert(valid(pawn) and same(pc:GetPawn(),pawn),'hand display owner changed')
+                assert(local_vr_owner(pc,pawn),'hand display owner changed')
                 for _,entry in ipairs({{value=left,field='L_LowerClench'},{value=right,field='R_LowerClench'}}) do
                     if entry.value~=nil then
                         assert(math3d.finite(entry.value) and entry.value>=0 and entry.value<=1,'invalid Grip hand display')
@@ -365,6 +371,7 @@ function M.open(math3d,config,log)
         ctx.singlehand_mode=table.concat({ctx.grip_mode or 'unknown',ctx.in_dance and 'dance' or 'room',
             tostring(ctx.menu_open),tostring(ctx.menu_visible)},':')
         local okay,problem=pcall(function()
+            assert(local_vr_owner(pc,pawn),'local VR owner changed')
             local hand=config.singlehand.hand
             if hand==nil then hand='Right' end
             assert(hand=='Left' or hand=='Right','invalid single-hand preset')
@@ -386,7 +393,7 @@ function M.open(math3d,config,log)
         if not ctx or ctx.in_dance~=true or not d or d.owned~=true or ctx.menu_open~=false
             or not valid(d.manager) or not valid(d.system) or not same(d.manager.MyDanceSystem,d.system)
             or d.system.PlayerID~=d.player_id or not same(d.system:GetWorld(),ctx.pawn:GetWorld())
-            or not same(ctx.pc:GetPawn(),ctx.pawn) then return false end
+            or not local_vr_owner(ctx.pc,ctx.pawn) then return false end
         local path='/Script/Angelscript.A_DanceManager:VR_StepViewIndex'
         assert(valid(StaticFindObject(path)),'original dance view step unavailable')
         d.manager:VR_StepViewIndex()
@@ -394,7 +401,7 @@ function M.open(math3d,config,log)
     end
     return {refresh=refresh,observe=observe,observe_menu=observe_menu,command=command,dance_command=dance_command,reset=clear,
         input_context=function(ctx)
-            if not ctx then return nil end
+            if not ctx or not local_vr_owner(ctx.pc,ctx.pawn) then return nil end
             ctx.in_h_mode=room_state(ctx.pawn)
             ctx.menu_open=nil
             ctx.menu_visible=nil
@@ -415,8 +422,8 @@ function M.open(math3d,config,log)
                     ctx.menu_open=false
                 else ctx.menu_open=true end
             end
-            if config.dance_menu and config.dance_menu.enabled==true and exact(ctx.pc,paths.room)
-                and same(ctx.pc.VRPawn,ctx.pawn) and same(ctx.pc,room) then
+            if config.dance_menu and config.dance_menu.enabled==true and local_vr_owner(ctx.pc,ctx.pawn)
+                and same(ctx.pc,room) then
                 local manager=room.DanceManager
                 local system=valid(manager) and manager.MyDanceSystem or nil
                 if exact(manager,'/Script/Angelscript.A_VR_DanceManager')

@@ -7,6 +7,7 @@
       "passed": true,
       "details": {
         "Right_and_Left_use_only_selected_controller_and_sphere": true,
+        "unpossessed_owner_linked_VR_helper_works_without_GetPawn_or_IsLocallyControlled": true,
         "actual_scaled_sphere_center_radius_and_three_booleans_four_out_args_checked": true,
         "false_is_explicit_no_contact_and_nil_overlap_is_rejected": true
       }
@@ -95,7 +96,7 @@
     }
   ],
   "source_sha256": {
-    "touch_adapter.lua": "49b209af6a6d186439806b066bc068b27687333c866d283dd18dad9107cd3920"
+    "touch_adapter.lua": "4f4cba69bb7c0dd9f4cd19d66d6cd79157d53da61eb4bfa5f0ff2b459d38d2ab"
   },
   "source_unchanged_during_verification": true,
   "limits": "Fixtures verify argument shape, reflected readback and guard logic only; no real SphereOverlap out marshalling, engine physics, buffer dispatch, body-part skeleton data, PlayTouch execution or headset comfort was tested."

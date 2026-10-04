@@ -24,10 +24,12 @@ local world=obj('World');world.world=world;f.world=world
 local gi=obj('GameInstance',world);f.gi=gi
 local pc=obj('/Script/Angelscript.A_VR_RoomManager',world)
 local pawn=obj('/Script/Angelscript.A_VR_MainPawn',world)
-pc.pawn=pawn;pc.VRPawn=pawn;pawn.pc=pc;pawn.local_control=true
-function pc:GetPawn()return self.pawn end
-function pawn:GetController()return self.pc end
-function pawn:IsLocallyControlled()return self.local_control end
+pc.pawn=obj('PlayerAvatar',world);pc.VRPawn=pawn;pawn.owner=pc;pc.local_control=true
+function pc:GetPawn()error('VR owner must not depend on possessed PlayerAvatar')end
+function pc:IsLocalController()return self.local_control end
+function pawn:GetOwner()return self.owner end
+function pawn:GetController()error('VR ViewTarget is not possessed')end
+function pawn:IsLocallyControlled()error('VR ViewTarget is not possessed')end
 pawn.bVRReady=true;pawn.bOperateDisabled=true;pawn.bHBlending=false;pawn.GrabIndex=0
 pc.customManager=obj('CustomManager',world);pc.customManager.InHMode=false
 pc.VR_MainWidget=obj('MainWidget',world)
@@ -163,13 +165,14 @@ f.client.outer=f.gi;f.adapter.refresh();assert(f.context().menu_allowed and f.sc
 f.adapter.refresh();f.dance.world=f.obj('OtherWorld');assert(not f.context().menu_allowed)
 f.dance.world=f.world;f.system.world=f.obj('OtherWorld');assert(not f.context().menu_allowed)
 '''),
-('Controller Pawn and VRPawn mismatches invalidate the menu binding',r'''
-f.adapter.refresh();f.pc.pawn=f.obj('WrongPawn',f.world);assert(f.context()==nil)
-f.pc.pawn=f.pawn;f.pc.VRPawn=f.obj('WrongPawn',f.world);assert(f.context()==nil)
+('Owned VRPawn ignores possessed Avatar and rejects VRPawn or owner mismatch',r'''
+f.adapter.refresh();f.pc.pawn=f.obj('OtherPlayerAvatar',f.world);assert(f.context()~=nil)
+f.pawn.owner=f.obj('/Script/Angelscript.A_VR_RoomManager',f.world);assert(f.context()==nil)
+f.pawn.owner=f.pc;f.pc.VRPawn=f.obj('WrongPawn',f.world);assert(f.context()==nil)
 '''),
 ('Cross-world controller and nonlocal Pawn are rejected',r'''
 f.adapter.refresh();f.pc.world=f.obj('OtherWorld');assert(f.context()==nil)
-f.pc.world=f.world;f.pawn.local_control=false;assert(f.context()==nil)
+f.pc.world=f.world;f.pc.local_control=false;assert(f.context()==nil)
 '''),
 ('Ambiguous same-world menu actors never enable dancer controls',r'''
 f.menu_candidates={f.menu,f.obj('/Script/Angelscript.A_VR_Actor_MainMenu',f.world)}

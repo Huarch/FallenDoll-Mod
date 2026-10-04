@@ -149,24 +149,26 @@
         "no_per_frame_global_scan": true,
         "relative_properties_roundtrip": true,
         "K2_SetRelativeTransform_arguments_verified": true,
-        "invalid_flags_or_nonlocal_or_cross_world_rejected": true,
+        "invalid_flags_or_nonlocal_controller_or_cross_world_rejected": true,
         "nil_observation_shortcut_handled": true,
+        "owned_VRPawn_does_not_call_possessed_GetPawn_GetController_or_IsLocallyControlled": true,
+        "owned_VRPawn_and_HManager_owner_changes_revalidated_before_scene_write_and_refresh": true,
         "animation_camera_world_position_plus_native_forward_10_cm": true
       }
     }
   ],
   "source_sha256": {
-    "adapter.lua": "c5384be216e1aa44415b693487c8aa0958b27f377b9e5d9a01d601c1eb45f7ec",
+    "adapter.lua": "6b334412965eefa47f57d506193d814542334fc42923788236c580994f50f1e0",
     "config.lua": "f38bc3bb7a68103ccac4585246a765d617929525ea7136875728235bc3d3ed73",
     "controller.lua": "6cf0ea26f82e600d4d163c0fdbef7fc58d1e5fa85983a0eeb78b376602ceb3b4",
-    "dance_menu.lua": "1e144b9fd32880ba6ce63d24abda9c0b2fefb5b26a4f5738f9481096239dc06c",
+    "dance_menu.lua": "a0b421b043f3388fda78d6fd2861078bffb9b9858252156a6a0b6eccda36342d",
     "grip_controls.lua": "68c2f0985eb99d997e5c9e75115c5b7123ea0bdbdb48f7736f35de12f2ba0bc0",
     "input.lua": "ed9e52c02c6986f247792b3729662e4a6111ce7f1d1d1615d215b83552e12586",
-    "main.lua": "0ff40829022e6c542b52d33c7c9d1d0b3aa0f7ade488636cd5b24d22575f25b6",
+    "main.lua": "c115c5ed0082d44d4d4d46025f9587b1b81af82b23eef872f639f80220aa7a00",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c",
     "pov_controls.lua": "12c25b8fcad2133dbdd0d90a81daa6a8892c906d1f740e5dbb8be315b0c95c54",
     "singlehand.lua": "21f4b308b02532b9123d2c9820d54b9d7a6dd1e86f2ad4bd747605dee3f8e2a8",
-    "touch_adapter.lua": "49b209af6a6d186439806b066bc068b27687333c866d283dd18dad9107cd3920",
+    "touch_adapter.lua": "4f4cba69bb7c0dd9f4cd19d66d6cd79157d53da61eb4bfa5f0ff2b459d38d2ab",
     "touch_feedback.lua": "151d997ef516de4e075be94a7452fc4ddcfb7255216da52e54dc395dd4b74216",
     "tracking.lua": "fe34c71bf014d6631840cddc3375e7a9c35761ca6b9cbe7e2435ec9b1aeb9507"
   },

@@ -1,6 +1,6 @@
 # 开发与验证
 
-此仓库保存 Playtest 原生 VR 的独立 Mod v0.5.0 测试候选。下载包在本仓库的 v0.5.0-candidate 预发布页面；安装、配置及头显测试步骤见 README.md。
+此仓库保存 Playtest 原生 VR 的独立 Mod v0.5.1 测试候选。下载包在本仓库的 v0.5.1-candidate 预发布页面；安装、配置及头显测试步骤见 README.md。
 
 ## 环境
 

@@ -50,10 +50,19 @@
       "details": {
         "only_current_owned_dancer_and_closed_menu_can_step_native_camera": true
       }
+    },
+    {
+      "name": "owned_ViewTarget_runtime_write_scope",
+      "passed": true,
+      "details": {
+        "different_possessed_Avatar_does_not_block_owned_VRPawn_controls": true,
+        "owner_VRPawn_local_controller_and_world_rechecked_before_sample_move_or_clench": true,
+        "possession_only_getters_are_throwing_mocks": true
+      }
     }
   ],
   "source_sha256": {
-    "adapter.lua": "c5384be216e1aa44415b693487c8aa0958b27f377b9e5d9a01d601c1eb45f7ec",
+    "adapter.lua": "6b334412965eefa47f57d506193d814542334fc42923788236c580994f50f1e0",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,

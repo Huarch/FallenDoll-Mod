@@ -40,7 +40,8 @@ f.world=object('World');f.world.world=f.world
 f.other_world=object('World');f.other_world.world=f.other_world
 f.pawn=object('/Script/Angelscript.A_VR_MainPawn',f.world)
 f.pc=object('/Script/Angelscript.A_VR_RoomManager',f.world)
-function f.pc:GetPawn()return self.pawn end
+function f.pc:GetPawn()error('VR helper is not the possessed pawn; do not query GetPawn')end
+function f.pc:IsLocalController()return self.local_controller~=false end
 function f.pc:SetHapticsByValue(...)f.forbidden=f.forbidden+1;error('indefinite haptic forbidden')end
 function f.pc:PlayHapticEffect(effect,hand,scale,loop)
  assert(effect.class=='/Script/Engine.HapticFeedbackEffect_Buffer' and effect.owner==self)
@@ -53,8 +54,8 @@ function f.pc:PlayHapticEffect(effect,hand,scale,loop)
  f.plays[#f.plays+1]={effect=effect,hand=hand,scale=scale,loop=loop,duration=#effect.Amplitudes/effect.SampleRate}
  if f.play_throw then error('native PlayHapticEffect failed')end
 end
-f.pc.pawn=f.pawn;f.pc.VRPawn=f.pawn
-function f.pawn:IsLocallyControlled()return self.local_control~=false end
+f.pc.pawn=object('PlayerAvatar',f.world);f.pc.VRPawn=f.pawn;f.pawn.owner=f.pc
+function f.pawn:IsLocallyControlled()error('unpossessed VR helper has no local controller')end
 f.pawn.bVRReady=true;f.pawn.bHBlending=false;f.pawn.bOperateDisabled=false
 local fields={}
 setmetatable(f.pawn,{__index=function(_,key)
@@ -212,6 +213,7 @@ def primary_hand_and_exact_query_contract():
         f.actor.body.overlap = None
         raises(lambda: context(f, module, 0.08).touch_sample())
     return {'Right_and_Left_use_only_selected_controller_and_sphere': True,
+            'unpossessed_owner_linked_VR_helper_works_without_GetPawn_or_IsLocallyControlled': True,
             'actual_scaled_sphere_center_radius_and_three_booleans_four_out_args_checked': True,
             'false_is_explicit_no_contact_and_nil_overlap_is_rejected': True}
 
@@ -270,7 +272,8 @@ def owner_tracking_menu_and_collision_guards():
                    lambda f: setattr(f.R_sphere, 'collision', 0),
                    lambda f: setattr(f.pc, 'VRPawn', f.actor),
                    lambda f: setattr(f.pc, 'world', f.other_world),
-                   lambda f: setattr(f.pawn, 'local_control', False),
+                   lambda f: setattr(f.pc, 'local_controller', False),
+                   lambda f: setattr(f.pawn, 'owner', f.actor),
                    lambda f: setattr(f.pawn, 'bHBlending', True),
                    lambda f: setattr(f.pawn, 'class', '/Script/Engine.Actor')]:
         f, module, _ = fixture();mutate(f)

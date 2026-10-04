@@ -152,4 +152,4 @@ if config.shortcuts then
     bind(config.toggle_key,'toggle');bind(config.cycle_key,'cycle');bind(config.recenter_key,'recenter')
     bind(config.menu_key,'menu')
 end
-log('v0.5.0 candidate loaded. Native Playtest VR: Demo single-hand controls plus bounded touch haptics and permitted idle reactions. B/Y native exit retained. No keyboard required. Headset/input consumption unverified.')
+log('v0.5.1 candidate loaded. Native Playtest VR: owner-based VR helper binding, Demo single-hand controls and bounded touch feedback. B/Y native exit retained. No keyboard required. Headset/input consumption unverified.')

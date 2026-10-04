@@ -30,18 +30,22 @@ local function object(class,world)
  return o
 end
 local world=object('World');world.world=world
-local pc=object('PC',world)
+local pc=object('/Script/Angelscript.A_VR_RoomManager',world)
 local pawn=object('/Script/Angelscript.A_VR_MainPawn',world)
 local manager=object('/Script/Angelscript.A_VR_HManager',world)
-local room=object('/Script/Angelscript.A_VR_RoomManager',world)
+local room=pc
 room.customManager=object('CustomManager',world);room.customManager.InHMode=true
-pc.pawn=pawn;pawn.bVRReady=true;pawn.bHidden=true;pawn.bOperateDisabled=false;pawn.bHBlending=false;pawn.GrabIndex=0
+pc.pawn=object('PlayerAvatar',world);pc.VRPawn=pawn;pawn.owner=pc
+pawn.bVRReady=true;pawn.bHidden=true;pawn.bOperateDisabled=false;pawn.bHBlending=false;pawn.GrabIndex=0
 pawn.MoveSpeed=0.5;pawn.L_LowerClench=0;pawn.R_LowerClench=0
-function pc:GetPawn()return self.pawn end
+function pc:GetPawn()error('must not read possessed PlayerAvatar for owned VR ViewTarget')end
+function pc:IsLocalController()return self.local_control~=false end
 function pc:GetViewTarget()return self.view_target or pawn end
-function pawn:GetController()return pc end
-function pawn:IsLocallyControlled()return true end
-function manager:GetOwner()return pc end
+function pawn:GetOwner()return self.owner end
+function pawn:GetController()error('VR ViewTarget has no possession controller')end
+function pawn:IsLocallyControlled()error('VR ViewTarget is not possessed')end
+manager.owner=pc
+function manager:GetOwner()return self.owner end
 function pawn:K2_GetActorLocation()return {X=0,Y=0,Z=100}end
 function pawn:K2_GetActorRotation()return {Pitch=0,Yaw=0,Roll=0}end
 function pawn:K2_GetActorScale3D()return {X=1,Y=1,Z=1}end
@@ -470,7 +474,7 @@ def native_menu_shortcut():
     f['keys'].F4();assert f.native_menu==1
     f.manager.bInPOV=False;f['keys'].F4();assert f.native_menu==1
     f.manager.bInPOV=True;f.room.customManager.InHMode=False;f['keys'].F4();assert f.native_menu==1
-    f.room.customManager.InHMode=True;f.pc.pawn=None;f['keys'].F4();assert f.native_menu==1
+    f.room.customManager.InHMode=True;f.pc.VRPawn=None;f['keys'].F4();assert f.native_menu==1
     return {'actual_main_and_adapter_CtrlF4_only_native_local_Hmode_POV':True,
             'outside_POV_Hmode_or_live_binding_does_not_toggle_menu':True}
 
@@ -725,7 +729,7 @@ def actual_adapter_free_without_HManager():
     f.pawn.bOperateDisabled=False;f.pawn.bVRReady=False
     blocked=a.input_context(a.observe_menu(None))
     assert blocked is None or blocked.grip_allowed!=True
-    f.pawn.bVRReady=True;f.pc.pawn=None
+    f.pawn.bVRReady=True;f.pc.VRPawn=None
     assert a.observe_menu(None) is None
     return {'actual_adapter_local_free_VR_does_not_require_HManager_for_Grip':True,
             'menu_disabled_not_ready_and_Pawn_replacement_reject_free_movement':True}

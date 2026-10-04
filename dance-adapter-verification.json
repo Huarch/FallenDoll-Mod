@@ -11,7 +11,7 @@
     "Successful local identity uses its getter without repeated enumeration",
     "A changed GameInstance invalidates the old client and waits for refresh discovery",
     "Cross-world dance managers and systems do not become eligible",
-    "Controller Pawn and VRPawn mismatches invalidate the menu binding",
+    "Owned VRPawn ignores possessed Avatar and rejects VRPawn or owner mismatch",
     "Cross-world controller and nonlocal Pawn are rejected",
     "Ambiguous same-world menu actors never enable dancer controls",
     "Dance menu eligibility retains operation and blending restrictions",
@@ -21,7 +21,7 @@
   ],
   "count": 16,
   "source_sha256": {
-    "adapter.lua": "c5384be216e1aa44415b693487c8aa0958b27f377b9e5d9a01d601c1eb45f7ec",
+    "adapter.lua": "6b334412965eefa47f57d506193d814542334fc42923788236c580994f50f1e0",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,

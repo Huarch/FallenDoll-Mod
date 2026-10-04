@@ -203,13 +203,37 @@ def dance_cycle_is_owned_and_menu_closed():
     return {'only_current_owned_dancer_and_closed_menu_can_step_native_camera': True}
 
 
+def owned_viewtarget_scope_rechecked_before_writes():
+    # The shared fixture intentionally throws if any possession-only getter
+    # is used. VRPawn ownership remains valid with a different PlayerAvatar.
+    f, lua, _, ctx = fixture()
+    assert f.pc.pawn.address != f.pawn.address
+    ctx.grip_clench(0.2, 0.4)
+    assert f.pawn.R_LowerClench == 0.4
+    for reason in ('owner', 'VRPawn', 'nonlocal', 'world'):
+        f, lua, _, ctx = fixture()
+        if reason == 'owner': f.pawn.owner = f.world
+        elif reason == 'VRPawn': f.pc.VRPawn = f.pc.pawn
+        elif reason == 'nonlocal': f.pc.local_control = False
+        else: f.pc.world = f.manager
+        rejected(lambda: ctx.grip_sample('Right'))
+        rejected(lambda: ctx.grip_move(vec(lua, 100, 200, 300), vec(lua, 101, 200, 300)))
+        rejected(lambda: ctx.grip_clench(0.8, 0.8))
+        assert f.move_calls == 0 and f.transform_calls == 0
+        assert f.pawn.L_LowerClench == 0 and f.pawn.R_LowerClench == 0
+    return {'different_possessed_Avatar_does_not_block_owned_VRPawn_controls': True,
+            'owner_VRPawn_local_controller_and_world_rechecked_before_sample_move_or_clench': True,
+            'possession_only_getters_are_throwing_mocks': True}
+
+
 cases = []
 for name, fn in [('FVector_out_collision_move', vector_out_collision),
                  ('invalid_movement_no_write', invalid_moves_no_write),
                  ('local_tracking_sample_and_clench', tracking_sample_and_clench),
                  ('eye_pivot_complete_transform', eye_pivot_full_transform),
                  ('selected_hand_adapter_scope', selected_adapter_has_no_unused_hand_dependency),
-                 ('owned_dance_view_cycle', dance_cycle_is_owned_and_menu_closed)]:
+                 ('owned_dance_view_cycle', dance_cycle_is_owned_and_menu_closed),
+                 ('owned_ViewTarget_runtime_write_scope', owned_viewtarget_scope_rechecked_before_writes)]:
     try: cases.append({'name': name, 'passed': True, 'details': fn()})
     except Exception as exc:
         cases.append({'name': name, 'passed': False, 'error': str(exc), 'traceback': traceback.format_exc()})

@@ -1,3 +1,14 @@
+# v0.5.1-candidate · 修复 VR 控制对象识别
+
+- 修复“日志显示已加载、进入单人 VR 后全部操作仍无效”：原游戏拥有并使用 VRPawn 作为视角对象，没有直接 Possess 它；旧版错误用直接操控关系筛选，始终找不到上下文。
+- 相机／菜单发现、观察及写入前检查，Grip 移动、触碰反馈和舞蹈菜单事务统一改用本地控制器、`VRPawn` 字段、Owner 及同世界关系。
+- 保留原相机归属和操控关系，不调用 Possess；控制器正在操控其他 PlayerAvatar 或为空时不再阻塞 VR。
+- 回归模拟使用未被操控的 VRPawn，旧 GetPawn／GetController／IsLocallyControlled 假设被显式禁止；非本地控制器、Owner／VRPawn 替换和不同世界仍拒绝。
+
+原 v0.5.0 在本机实际单人 VR 的加载和等待故障已由日志确认。修正版通过相关离线回归；**修复后的真实 VR 输入、Quest 震动与角色动作仍需重新启动测试。**
+
+下载 `FallenDoll-BetterVR-Playtest-v0.5.1-candidate.zip`，关闭游戏，完整解压。已安装旧版时先用旧版卸载按钮备份，再运行 `Install VR.cmd` 或 `Install VR Left Hand.cmd`。旧候选包保留。
+
 # v0.5.0-candidate · 主手触碰反馈
 
 - 增加主手触碰轻震和移动接触脉冲，无新增按键，默认右手、左手预设同步镜像。

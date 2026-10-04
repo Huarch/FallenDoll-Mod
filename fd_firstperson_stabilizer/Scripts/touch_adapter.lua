@@ -52,8 +52,9 @@ function M.open(config,log)
     end
     local function authorize(ctx,hand,mc,sphere)
         local pawn,pc=ctx.pawn,ctx.pc
-        assert(exact(pawn,paths.pawn) and exact(pc,paths.pc) and same(pc:GetPawn(),pawn)
-            and same(pc.VRPawn,pawn) and pawn:IsLocallyControlled()==true
+        -- Native VRRoom owns/views VRPawn; it does not Possess that helper.
+        assert(exact(pawn,paths.pawn) and exact(pc,paths.pc) and pc:IsLocalController()==true
+            and same(pc.VRPawn,pawn) and same(pawn:GetOwner(),pc)
             and same(pc:GetWorld(),pawn:GetWorld()),'local VR owner changed')
         assert(pawn.bVRReady==true and ctx.tracking==true and ctx.menu_open==false
             and ctx.grip_active~=true and ctx.singlehand_suppress_grip~=true

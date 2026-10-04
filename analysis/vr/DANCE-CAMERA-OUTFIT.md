@@ -13,14 +13,14 @@
 
 ## Pawn / controller / HManager 生命周期边界
 
-`VR_RoomManager.BeginPlay @17879739` 生成原生 VR_MainPawn，保存 `VRPawn`，并执行原生 Possess / SetViewTargetWithBlend。`VR_BPHudRoom.GetMainWidget @17745814` 直接 GetPlayerController(0)，cast到 VR_RoomManager，然后读取 `VR_MainWidget`；这里 VR_RoomManager 是 controller route。
+2026-10-04 修正：`VR_RoomManager.BeginPlay @17879739` 生成原生 VR_MainPawn，保存 `VRPawn`，执行 `VRPawn.SetOwner(this)` / `SetViewTargetWithBlend`，没有 Possess VRPawn。旧分析将所属／视点关系误记为直接操控，导致候选 Mod 的对象筛选无法匹配实际 VR；参见 [修复说明](../../docs/vr-operations/VR-HELPER-BINDING.md)。`VR_BPHudRoom.GetMainWidget @17745814` 直接 GetPlayerController(0)，cast到 VR_RoomManager，然后读取 `VR_MainWidget`；这里 VR_RoomManager 是 controller route。
 
 本次已解码的 DanceManager.OnPlayerJoin / OnWatcherJoin / OnPlayerExit / VR_RefreshViewIndex 没有重新 Possess、DestroyPawn 或销毁 HManager。视角切换只换 PC.ViewTarget，PC.GetPawn 与 ViewTarget 可以不同。不过底层 StartDancePlay / RPC 的 native 实现没有在此 cache 中完整给出，因此不能把“所有舞蹈状态都保留 HManager”当已验证结论。
 
 建议独立菜单上下文使用以下已证实字段，不依赖 HManager：
 
 - 唯一当前 World 的 `/Script/Angelscript.A_VR_RoomManager`；local `pc` 应与此 room controller 一致。
-- `room.VRPawn` 为有效 `/Script/Angelscript.A_VR_MainPawn`；要求 `pawn:IsLocallyControlled()`、`pawn:GetController()==pc`、`pc:GetPawn()==pawn`、同 World。
+- `room.VRPawn` 为有效 `/Script/Angelscript.A_VR_MainPawn`；要求 `pc:IsLocalController()==true`、`pawn:GetOwner()==pc`、`pc.VRPawn==pawn`、同 World，不要求直接操控 VRPawn。
 - `room.VR_MainWidget` 为 `/Script/Angelscript.U_VR_UI_Main`。
 - `room.customManager` 为 `/Script/Angelscript.A_VR_CustomManager`，服装对象保持原始 `PlayerAvatar`。
 - `room.DanceManager` 为 `/Script/Angelscript.A_VR_DanceManager`（继承 A_DanceManager）；舞蹈状态读 `.MyDanceSystem`，显示 actor 读 `.MyDanceSystem.Character`。
