@@ -1,0 +1,57 @@
+-- Demo stick semantics: X changes animation blend, negative Y increases speed.
+-- The adapter replays reflected native callbacks; this module never writes actors.
+local M={}
+local function finite(v)return type(v)=='number' and v==v and math.abs(v)<math.huge end
+function M.open(config,log)
+    local o=config.pose_controls or {};log=log or function()end
+    local dead=o.deadzone or .5;local rate=o.rate or .3
+    local maxdt=o.max_dt or .1;local gap=o.max_gap or .25
+    assert(finite(dead) and dead>0 and dead<1,'invalid pose stick deadzone')
+    assert(finite(rate) and rate>0 and rate<=1,'invalid pose adjustment rate')
+    assert(finite(maxdt) and finite(gap) and maxdt>0 and maxdt<=gap and gap<=1,'invalid pose clock limits')
+    local identity,mode,last,armed,active,reason=nil,nil,nil,false,false,'waiting for H pose context'
+    local function report(r)if reason~=r then reason=r;log('POSE CONTROLS: '..r)end end
+    local function clear(r)armed=false;active=false;last=nil;report(r)end
+    local function tick(ctx)
+        local result={changed=false,active=false}
+        local okay,problem=pcall(function()
+            if o.enabled==false then clear('disabled');return end
+            if not ctx or ctx.pose_allowed~=true then clear(ctx and ctx.pose_reason or 'H pose scope unavailable');return end
+            assert(type(ctx.pose_identity)=='string' and type(ctx.pose_mode)=='string','invalid pose identity/mode')
+            if identity~=ctx.pose_identity or mode~=ctx.pose_mode then
+                identity=ctx.pose_identity;mode=ctx.pose_mode;clear('scope changed; return stick to neutral')
+            end
+            local now=ctx.pose_time;assert(finite(now) and now>=0,'invalid native pose clock')
+            assert(type(ctx.pose_sample)=='function' and type(ctx.pose_apply)=='function','pose callbacks unavailable')
+            local s=ctx.pose_sample()
+            assert(type(s)=='table' and finite(s.x) and finite(s.y) and math.abs(s.x)<=1.01 and math.abs(s.y)<=1.01
+                and finite(s.grip) and finite(s.trigger) and s.grip>=0 and s.trigger>=0
+                and s.grip<=1.01 and s.trigger<=1.01,'invalid selected pose input')
+            if s.grip>.25 or s.trigger>.25 then clear('Grip/Trigger held; return stick to neutral');return end
+            if last and (now<last or now-last>gap)then clear('pose clock reversed/gapped; return stick to neutral');return end
+            if math.abs(s.x)<dead and math.abs(s.y)<dead then
+                armed=true;active=false;last=now;report('ready after selected stick neutral');return
+            end
+            if not armed then last=now;report('waiting for selected stick neutral');return end
+            local elapsed=math.max(0,now-(last or now))
+            -- Accumulate real time and issue native callbacks at at most 30 Hz.
+            if elapsed+1e-9<1/30 then return end
+            local dt=math.min(maxdt,elapsed);last=now
+            if dt==0 then return end
+            local dx=math.abs(s.x)>=dead and (s.x>0 and 1 or -1)*rate*dt or 0
+            local dy=math.abs(s.y)>=dead and (s.y>0 and -1 or 1)*rate*dt or 0
+            active=true;result.active=true
+            local changed=ctx.pose_apply(dx,dy)
+            assert(type(changed)=='table' and type(changed.blend_changed)=='boolean'
+                and type(changed.speed_changed)=='boolean','invalid native pose callback result')
+            result.changed=changed.blend_changed or changed.speed_changed
+            report(changed.reason or 'selected stick adjusts H pose/speed')
+        end)
+        if not okay then result.error=tostring(problem);clear('pose error: '..result.error)end
+        return result
+    end
+    return {tick=tick,reset=function()clear('reset; return stick to neutral')end,
+        discard=function()identity=nil;mode=nil;clear('discarded; return stick to neutral')end,
+        readiness=function()return {active=active,armed=armed,reason=reason}end}
+end
+return M

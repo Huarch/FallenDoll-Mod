@@ -2,8 +2,13 @@
   "passed": true,
   "offline_only": true,
   "actual_lua_executed": true,
-  "count": 33,
+  "count": 34,
   "groups": [
+    {
+      "name": "Specific adapter view block reason is surfaced once and no translation occurs",
+      "passed": true,
+      "details": "Adapter reason appears in the deduplicated Grip wait log; held Grip never moves through a failed view-only permission."
+    },
     {
       "name": "Reflected interface functions work despite TrivialObject members and missing entrypoints fail closed",
       "passed": true,
@@ -171,7 +176,7 @@
     }
   ],
   "source_sha256": {
-    "grip_controls.lua": "d5f01f7fcc4032e394ec471904d484b4fb93f779cbade651d9430ad6a0489bba",
+    "grip_controls.lua": "cddf755e3c7abf50491d50ef76dcfde8a2c8a1f2e335b94de8cfe40c99436410",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,

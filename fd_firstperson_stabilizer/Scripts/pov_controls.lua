@@ -155,13 +155,19 @@ function M.open(config,log)
             for _,h in pairs(state.hands)do if h.grip then h.grip_armed=false end end
             report('view movement paused: calibration/shared tracking is not ready');return result
         end
-        if ctx.menu_open or ctx.pawn.bOperateDisabled~=false then
+        -- The native operation flag belongs to Avatar/role interaction. The
+        -- dedicated adapter authorizes view-only movement independently.
+        local movement_allowed
+        if ctx.view_movement_allowed~=nil then movement_allowed=ctx.view_movement_allowed==true
+        else movement_allowed=ctx.pawn.bOperateDisabled==false end -- conservative legacy contexts
+        if ctx.menu_open or not movement_allowed then
             state.turn_armed=false
             end_owned(ctx)
             visibility(ctx,ctx.menu_open)
             -- Held grips must release after the menu closes before dragging again.
             for _,h in pairs(state.hands)do if h.grip then h.grip_armed=false end end
-            report('view movement paused while menu/interaction is active');return result
+            local reason=ctx.menu_open and 'menu is active' or ctx.view_movement_reason or 'legacy operation gate is not ready'
+            report('view movement paused: '..tostring(reason));return result
         end
         if single and ctx.singlehand_suppress_grip==true then
             state.turn_armed=false;end_owned(ctx)
@@ -178,7 +184,7 @@ function M.open(config,log)
         elseif state.owned then
             end_owned(ctx);visibility(ctx,false)
         end
-        if options.turn==true and ctx.default_input_active==false and not state.owned and ctx.grip_active~=true
+        if options.turn==true and ctx.pose_stick_owned~=true and ctx.default_input_active==false and not state.owned and ctx.grip_active~=true
             and not state.hands.Left.grip and not state.hands.Right.grip
             and ctx.pawn.GrabIndex==0 and tracked(ctx.pawn,primary or 'Right') then
             local x=analog(ctx,keys.turn)

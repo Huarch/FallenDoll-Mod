@@ -1,5 +1,6 @@
 -- Demo-style Touch controls. This module alone owns the shared context.
--- B/Y, stick axes, and menu Trigger remain native. Headset validation is pending.
+-- B/Y stay native. Stick axes/Trigger pass through outside scoped H controls.
+-- Headset consumption validation is pending.
 local M={}
 local function finite(v)return type(v)=='number' and v==v and math.abs(v)<1e12 end
 local function valid(o)
@@ -13,6 +14,7 @@ function M.open(config,log)
     local options=config.singlehand or {};log=log or function()end
     local identity,pc,pawn,hand,binding,attempted,keys
     local consumer_ready=false;local reason='waiting for a verified single-hand VR context'
+    local h_controls_scope=false
     local logic={}
     local function report(v)if reason~=v then reason=v;log('SINGLE HAND: '..v)end end
     local function clear(mode)
@@ -26,12 +28,19 @@ function M.open(config,log)
             local ok,e=pcall(old.close);if not ok then report('own single-hand consumer cleanup failed: '..tostring(e))end
         end
         consumer_ready=false
+        h_controls_scope=false
     end
-    local function scope(enabled)
+    local function scope(enabled,h_enabled)
         if not binding then return false end
-        local ok,v=pcall(binding.set_scope,enabled)
-        if not ok or v~=true then close_binding();error('single-hand chord scope did not retain the requested gate threshold')end
-        return true
+        h_enabled=h_enabled==true
+        local ok,v,h_retained=pcall(binding.set_scope,enabled,h_enabled)
+        -- Legacy consumers can still provide the original chord-only scope.
+        -- A new H-control request must positively confirm its separate gate.
+        if not ok or v~=true or (h_enabled and h_retained~=true)
+            or (h_retained~=nil and h_retained~=h_enabled) then
+            close_binding();error('single-hand scope did not retain the requested chord/H-control gate threshold')
+        end
+        h_controls_scope=h_enabled;return true
     end
     local function key(name)
         local okay,value=pcall(function()
@@ -102,6 +111,7 @@ function M.open(config,log)
             local v=context:MapKey(a,k);assert(v and same(v.Action,a),'single-hand MapKey did not retain the expected action')
         end
         local gate,gate_down,chord,trigger_down;local threshold=1.1
+        local h_downs={};local h_active=false
         local ok,problem=pcall(function()
             local item;gate,item=action(1,false)
             gate_down=construct(c.down,gate);gate_down.ActuationThreshold=threshold
@@ -117,17 +127,37 @@ function M.open(config,log)
             assert(finite(trigger_down.ActuationThreshold) and math.abs(trigger_down.ActuationThreshold-0.01)<1e-5,'Trigger threshold write failed')
             set_triggers(trigger,ti,{chord,trigger_down});map(trigger,keys.trigger)
             map(action(0,true),keys.a);map(action(0,true),keys.stick)
+            for _,entry in ipairs({{key=keys.x,kind=1,off=1.1},{key=keys.y,kind=1,off=1.1},
+                {key=keys.trigger,kind=1,off=1.1},{key=keys.xy,kind=2,off=1.5}})do
+                -- Default input uses the combined 2D key. Its inactive gate
+                -- must exceed sqrt(2), including full diagonal axis values.
+                local h_action,hi=action(entry.kind,true)
+                local down=construct(c.down,h_action);down.ActuationThreshold=entry.off
+                assert(finite(down.ActuationThreshold) and math.abs(down.ActuationThreshold-entry.off)<1e-5,
+                    'H-control threshold initialization failed')
+                set_triggers(h_action,hi,{down});map(h_action,entry.key)
+                h_downs[#h_downs+1]={trigger=down,off=entry.off}
+            end
             added=true -- roll back even if Add throws after its engine-side effect
             add_context(subsystem,context,priority,{bIgnoreAllPressedKeysUntilRelease=true,bForceImmediately=true,bNotifyUserSettings=false})
             assert(has_context(subsystem,context,{})==true,'owned single-hand context is not active')
         end)
         if not ok then pcall(remove);error('single-hand consumer preparation failed: '..tostring(problem))end
         return {profile='touch',hand=hand,prepared=true,objects=objects,context=context,
-            set_scope=function(enabled)
+            set_scope=function(enabled,h_enabled)
                 assert(type(enabled)=='boolean' and valid(gate_down),'invalid chord scope/gate')
+                assert(type(h_enabled)=='boolean','invalid H-control scope')
                 local requested=enabled and 0.8 or 1.1;gate_down.ActuationThreshold=requested
                 assert(finite(gate_down.ActuationThreshold) and math.abs(gate_down.ActuationThreshold-requested)<1e-5,'chord gate threshold write did not retain value')
-                threshold=requested;return true
+                for _,entry in ipairs(h_downs)do
+                    local down=entry.trigger
+                    local requested_h=h_enabled and 0.01 or entry.off
+                    assert(valid(down),'H-control trigger was replaced')
+                    down.ActuationThreshold=requested_h
+                    assert(finite(down.ActuationThreshold) and math.abs(down.ActuationThreshold-requested_h)<1e-5,
+                        'H-control threshold write did not retain value')
+                end
+                threshold=requested;h_active=h_enabled;return true,h_enabled
             end,
             ready=function()
                 if not added or not valid(controller) or not valid(subsystem) or not valid(context)
@@ -135,6 +165,12 @@ function M.open(config,log)
                 for _,item in ipairs(expected)do
                     if not valid(item.action) or item.action.ValueType~=item.kind or item.action.bConsumeInput~=item.consume
                         or not retained(item.action,item.triggers)then return false end
+                end
+                for _,entry in ipairs(h_downs)do
+                    local down=entry.trigger
+                    local expected_threshold=h_active and 0.01 or entry.off
+                    if not valid(down) or not finite(down.ActuationThreshold)
+                        or math.abs(down.ActuationThreshold-expected_threshold)>=1e-5 then return false end
                 end
                 return valid(gate_down) and valid(trigger_down) and valid(chord) and same(chord.ChordAction,gate)
                     and finite(gate_down.ActuationThreshold) and math.abs(gate_down.ActuationThreshold-threshold)<1e-5
@@ -147,7 +183,8 @@ function M.open(config,log)
         attempted=true;assert((options.profile or 'touch')=='touch','only the Touch single-hand profile is implemented')
         local prefix='OculusTouch_'..hand..'_'
         keys={a=key(prefix..(hand=='Right' and 'A_Click' or 'X_Click')),stick=key(prefix..'Thumbstick_Click'),
-            grip=key(prefix..'Grip_Axis'),trigger=key(prefix..'Trigger_Axis')}
+            grip=key(prefix..'Grip_Axis'),trigger=key(prefix..'Trigger_Axis'),
+            x=key(prefix..'Thumbstick_X'),y=key(prefix..'Thumbstick_Y'),xy=key(prefix..'Thumbstick_2D')}
         local factory=options.consumer_factory;if type(factory)~='function'then factory=native_consumer end
         local v=factory(ctx.pc,'touch',{prefix='OculusTouch',hand=hand,grip='Grip_Axis',grip_analog=true})
         local prepared=type(v)=='table' and v.prepared==true and options.experimental_native_mapping==true
@@ -160,7 +197,11 @@ function M.open(config,log)
         binding=v;scope(false);return true
     end
     local function fire(ctx,action,on_action,result)
-        clear(ctx.singlehand_mode);scope(false) -- latch before callbacks change mode or reset
+        -- Disable the chord before callbacks change mode. Preserve H Trigger
+        -- protection during a camera action while the physical Trigger is held.
+        -- Opening the menu must immediately return Trigger clicks to its UI.
+        local keep_h=action~='menu' and h_controls_scope
+        clear(ctx.singlehand_mode);scope(false,keep_h)
         assert(type(on_action)=='function','single-hand action callback unavailable')
         result.changed=true -- a callback can throw after an engine-side change
         local accepted=on_action(ctx,action);assert(type(accepted)=='boolean','single-hand action callback must return boolean')
@@ -200,7 +241,7 @@ function M.open(config,log)
         logic.holding=grip>release or trigger>release;logic.suppress_grip=trigger>release
         local closed=ctx.menu_open==false and ctx.menu_visible~=true
         local camera_ready=ctx.singlehand_allowed==true and ctx.in_h_mode==true and ctx.in_dance~=true and closed
-        scope(camera_ready)
+        scope(camera_ready,camera_ready and ctx.in_dance==false and ctx.h_controls_scope_ready==true)
         local buttons_armed=logic.button_armed
         if not a and not stick then logic.button_armed=true end
         if grip<=release and trigger<=release then logic.combo_armed=true end
@@ -245,6 +286,7 @@ function M.open(config,log)
         end,
         readiness=function()
             return {active=consumer_ready,consumer_ready=consumer_ready,reason=reason,hand=hand,
+                h_controls_scope=h_controls_scope,
                 armed=logic.combo_armed,button_armed=logic.button_armed,holding=logic.holding==true,
                 suppress_grip=logic.suppress_grip==true,experimental=options.experimental_native_mapping==true}
         end,

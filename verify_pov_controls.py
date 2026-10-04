@@ -211,6 +211,49 @@ check('Callable FName and function constructors retain Name objects; malformed c
  end
  FName=saved;values={}
 end)
+check('Dedicated view permission permits true native operation flag and reports blocked reasons without repeating logs',function()
+ local messages={};local turns={}
+ local dedicated=M.open({singlehand={enabled=true,hand='Right'},grip_controls={enabled=true},pov_controls={turn=true}},function(s)messages[#messages+1]=s end)
+ values={};ctx.in_pov=true;ctx.in_h_mode=true;ctx.in_dance=false;ctx.menu_open=false
+ ctx.calibrated=true;ctx.tracking_ready=true;ctx.tracking=true;ctx.grip_active=false;ctx.singlehand_suppress_grip=false
+ ctx.default_input_active=false;ctx.view_movement_allowed=true;ctx.view_movement_reason=nil;pawn.bOperateDisabled=true;pawn.GrabIndex=0
+ ctx.pov_turn=function(degrees)turns[#turns+1]=degrees;return true end
+ dedicated.tick(ctx);v('Right','Thumbstick_X',1)
+ assert(dedicated.tick(ctx).moved and turns[1]==30 and pawn.bOperateDisabled==true)
+ ctx.view_movement_allowed=false;ctx.view_movement_reason='bHBlending=true'
+ local n=#turns;dedicated.tick(ctx);local logs=#messages
+ for i=1,10 do assert(not dedicated.tick(ctx).moved)end
+ assert(#turns==n and #messages==logs and messages[logs]:find('bHBlending=true',1,true))
+ ctx.view_movement_allowed=true;dedicated.tick(ctx);assert(#turns==n)
+ v('Right','Thumbstick_X',0);dedicated.tick(ctx);v('Right','Thumbstick_X',1)
+ assert(dedicated.tick(ctx).moved and #turns==n+1 and pawn.bOperateDisabled==true)
+ for _,reason in ipairs({'menu','tracking','calibration','dance','permission','malformed_permission','partial_Trigger'})do
+  values={};ctx.menu_open=false;ctx.tracking=true;ctx.calibrated=true;ctx.in_dance=false;ctx.singlehand_suppress_grip=false
+  ctx.view_movement_allowed=true;ctx.view_movement_reason=nil;dedicated.reset(ctx);dedicated.tick(ctx)
+  if reason=='menu'then ctx.menu_open=true
+  elseif reason=='tracking'then ctx.tracking=false
+  elseif reason=='calibration'then ctx.calibrated=false
+  elseif reason=='dance'then ctx.in_dance=true
+  elseif reason=='permission'then ctx.view_movement_allowed=false
+  elseif reason=='malformed_permission'then ctx.view_movement_allowed='yes'
+  else ctx.singlehand_suppress_grip=true end
+  v('Right','Thumbstick_X',1);local count=#turns
+  assert(not dedicated.tick(ctx).moved and #turns==count,reason)
+ end
+ ctx.menu_open=false;ctx.tracking=true;ctx.calibrated=true;ctx.in_dance=false;ctx.singlehand_suppress_grip=false
+ ctx.view_movement_allowed=nil;values={};dedicated.reset(ctx);dedicated.tick(ctx);v('Right','Thumbstick_X',1)
+ assert(not dedicated.tick(ctx).moved) -- Missing new permission keeps conservative legacy behavior.
+ dedicated.reset(ctx);values={};ctx.view_movement_reason=nil;ctx.pov_turn=nil;pawn.bOperateDisabled=false
+end)
+check('H animation axes never also dispatch POV snap turning',function()
+ local turns=0;local d=M.open({pov_controls={turn=true},grip_controls={enabled=true},singlehand={enabled=true,hand='Right'}},function()end)
+ values={};ctx.in_pov=true;ctx.in_h_mode=true;ctx.in_dance=false;ctx.tracking=true
+ ctx.calibrated=true;ctx.tracking_ready=true;ctx.menu_open=false;ctx.view_movement_allowed=true
+ ctx.singlehand_suppress_grip=false;ctx.grip_active=false;ctx.pose_stick_owned=true
+ ctx.pov_turn=function()turns=turns+1;return true end;d.tick(ctx)
+ v('Right','Thumbstick_X',1);assert(not d.tick(ctx).moved and turns==0)
+ ctx.pose_stick_owned=nil;ctx.pov_turn=nil;values={};d.reset(ctx)
+end)
 return checks
 ''')
 checks=list(result.values())

@@ -344,6 +344,7 @@ function M.open(math3d,config,log)
     end
     local function grip_context(ctx)
         ctx.grip_allowed=false
+        ctx.view_movement_allowed=false;ctx.view_movement_reason='dedicated view movement disabled'
         if not config.grip_controls or config.grip_controls.enabled~=true then return end
         local pawn,pc=ctx.pawn,ctx.pc
         ctx.grip_identity=table.concat({tostring(pawn:GetWorld():GetAddress()),tostring(pc:GetAddress()),tostring(pawn:GetAddress())},':')
@@ -382,12 +383,60 @@ function M.open(math3d,config,log)
                 end
             end
             ctx.grip_mode=table.concat(identities,':')
+            local movement_menu=menu
+            local function movement_reason()
+                if not local_vr_owner(pc,pawn) then return 'local VR owner changed' end
+                if not same(camera:GetAttachParent(),scene) or not same(scene:GetAttachParent(),parent)
+                    or not same(camera:GetOwner(),pawn) or not same(scene:GetOwner(),pawn)
+                    or not same(parent:GetOwner(),pawn) then return 'VR camera hierarchy changed' end
+                if ctx.grip_mode_known~=true then return 'native camera mode is unknown' end
+                if not same(menu,movement_menu) or not valid(movement_menu)
+                    or not same(movement_menu:GetWorld(),pawn:GetWorld()) then return 'menu binding changed' end
+                if movement_menu.bVisible~=false or movement_menu.bLeftDrag~=false or movement_menu.bRightDrag~=false
+                    or not valid(movement_menu.Widget) or movement_menu.Widget:GetCollisionEnabled()~=0 then
+                    return 'native menu visibility, drag or collision is active'
+                end
+                for _,name in ipairs(primary and {primary} or {'Left','Right'}) do
+                    local interaction=pawn['VRWidgetInteraction'..name]
+                    if not valid(interaction) or interaction:IsOverHitTestVisibleWidget()~=false then return 'selected hand UI hover is active or unknown' end
+                    local hand=hands[name]
+                    if not valid(hand) or not same(hand:GetOwner(),pawn) or not same(hand:GetAttachParent(),hand_parents[name])
+                        or hand:IsTracked()~=true then return 'selected controller tracking or hierarchy changed' end
+                end
+                if ctx.menu_open~=false then return 'menu state is open or unknown' end
+                if ctx.tracking~=true or not tracking() then return 'HMD tracking is unavailable' end
+                if pawn.bVRReady~=true then return 'native VR is not ready' end
+                if ctx.in_dance==true or (valid(pc.DanceManager) and valid(pc.DanceManager.MyDanceSystem)) then return 'dance owns the camera' end
+                if pawn.bHBlending~=false then return 'bHBlending='..tostring(pawn.bHBlending) end
+                if pawn.GrabIndex~=0 then return 'native GrabIndex='..tostring(pawn.GrabIndex) end
+                if not same(pc:GetViewTarget(),pawn) then return 'current ViewTarget is not the local VRPawn' end
+                if ctx.in_pov==true and (ctx.in_h_mode~=true or ctx.calibrated~=true or ctx.tracking_ready~=true) then
+                    return 'POV calibration/shared tracking is not ready'
+                end
+                if ctx.in_pov==true then
+                    local manager=ctx.manager
+                    if not exact(manager,paths.manager) or not same(manager:GetOwner(),pc)
+                        or not same(manager:GetWorld(),pawn:GetWorld()) or manager.bInPOV~=true or not room_state(pawn) then
+                        return 'native local H-POV binding changed'
+                    end
+                    local component=manager.PovComp
+                    if not valid(component) then return 'native POV participant component unavailable' end
+                    local index=component.POVCurrentIndex
+                    if not math3d.finite(index) or index~=math.floor(index) then return 'native POV participant index unavailable' end
+                    local participant=selected(component.PovAnimInstanceList,index)
+                    if not valid(participant) or not valid(participant.Camera)
+                        or ctx.target_key~=tostring(index)..':'..tostring(participant:GetAddress())..':'..tostring(participant.Camera:GetAddress()) then
+                        return 'native POV participant changed'
+                    end
+                end
+                -- Native GrabStart/Grabing do not test bOperateDisabled. This
+                -- permission changes only the camera Pawn, never AvatarMove,
+                -- role/card interaction, the H action or the native flag.
+                return nil
+            end
             local function current()
-                assert(local_vr_owner(pc,pawn)
-                    and same(camera:GetAttachParent(),scene) and same(scene:GetAttachParent(),parent),'VR binding changed before movement')
-                assert(ctx.tracking==true and tracking() and pawn.bVRReady==true
-                    and pawn.bOperateDisabled==false and pawn.bHBlending==false and pawn.GrabIndex==0,'VR movement is busy')
-                assert(same(pc:GetViewTarget(),pawn),'current view is not the VR Pawn')
+                local reason=movement_reason()
+                assert(reason==nil,'VR view movement blocked: '..tostring(reason))
             end
             ctx.grip_sample=function(name)
                 current()
@@ -435,13 +484,12 @@ function M.open(math3d,config,log)
             local speed=pawn.MoveSpeed
             assert(math3d.finite(speed) and speed>=0 and speed<=1,'native move speed unavailable')
             ctx.grip_gain=4*(0.5+speed) -- magnitude; module applies opposite-hand translation
-            ctx.grip_allowed=ctx.grip_mode_known==true and ctx.menu_open==false and ctx.tracking==true and not ctx.in_dance
-                and pawn.bOperateDisabled==false and pawn.bHBlending==false and pawn.GrabIndex==0
-                and same(pc:GetViewTarget(),pawn)
-                and (ctx.in_pov~=true or (ctx.in_h_mode==true and ctx.calibrated==true and ctx.tracking_ready==true))
-            ctx.pov_turn=function(degrees)
+            ctx.view_movement_reason=movement_reason()
+            ctx.view_movement_allowed=ctx.view_movement_reason==nil
+            ctx.grip_allowed=ctx.view_movement_allowed
+            ctx.view_turn=function(degrees)
                 current()
-                assert(ctx.in_pov==true and ctx.menu_open==false and ctx.calibrated==true and ctx.tracking_ready==true,'POV turn is not ready')
+                assert(ctx.in_h_mode==true and room_state(pawn),'H view turn is not ready')
                 assert(math3d.finite(degrees) and math.abs(degrees)<=90,'invalid snap turn')
                 local old=math3d.transform(pawn:K2_GetActorTransform())
                 local eye=math3d.vec(camera:K2_GetComponentLocation())
@@ -452,8 +500,48 @@ function M.open(math3d,config,log)
                 assert(pawn:K2_SetActorTransform(pose,false,{},true)==true,'Pawn snap turn was refused')
                 return true
             end
+            ctx.pov_turn=function(degrees)
+                assert(ctx.in_pov==true,'POV turn is not ready')
+                return ctx.view_turn(degrees)
+            end
         end)
-        if not okay then ctx.grip_allowed=false;ctx.grip_error=tostring(problem) end
+        if not okay then
+            ctx.grip_allowed=false;ctx.view_movement_allowed=false
+            ctx.grip_error=tostring(problem);ctx.view_movement_reason=ctx.grip_error
+        end
+    end
+    local function view_rotation_context(ctx)
+        ctx.view_rotation_allowed=false
+        local options=config.view_rotation or {}
+        if options.enabled==false then ctx.view_rotation_reason='disabled';return end
+        ctx.view_rotation_identity=ctx.grip_identity
+        ctx.view_rotation_mode=(ctx.in_h_mode==true and 'H:' or 'idle:')..tostring(ctx.grip_mode or 'unknown')
+        local okay,problem=pcall(function()
+            assert(local_vr_owner(ctx.pc,ctx.pawn),'local VR view owner changed')
+            local hand=primary_hand()
+            local mc
+            if hand=='Right' then mc=ctx.pawn.R_MC_Hand else mc=ctx.pawn.L_MC_Hand end
+            assert(valid(mc) and same(mc:GetOwner(),ctx.pawn),'selected rotation controller unavailable')
+            local library=StaticFindObject('/Script/Engine.Default__GameplayStatics')
+            local clock=StaticFindObject('/Script/Engine.GameplayStatics:GetRealTimeSeconds')
+            assert(valid(library) and valid(clock),'native view rotation clock unavailable')
+            local now=clock(library,ctx.pawn)
+            assert(math3d.finite(now) and now>=0,'invalid view rotation clock')
+            ctx.view_rotation_time=now
+            ctx.view_rotation_allowed=ctx.view_movement_allowed==true and ctx.in_h_mode==true and ctx.in_dance~=true
+            ctx.view_rotation_reason=ctx.view_movement_reason or (ctx.in_h_mode~=true and 'inactive outside H camera' or nil)
+            ctx.view_rotation_sample=function()
+                assert(local_vr_owner(ctx.pc,ctx.pawn),'local VR view owner changed')
+                local current
+                if hand=='Right' then current=ctx.pawn.R_MC_Hand else current=ctx.pawn.L_MC_Hand end
+                assert(same(current,mc) and same(mc:GetOwner(),ctx.pawn),'selected rotation controller changed')
+                local yaw=mc.RelativeRotation.Yaw
+                local pawn_yaw=ctx.pawn:K2_GetActorRotation().Yaw
+                assert(math3d.finite(yaw) and math3d.finite(pawn_yaw),'non-finite native view yaw')
+                return {yaw=yaw,pawn_yaw=pawn_yaw,tracked=mc:IsTracked()==true}
+            end
+        end)
+        if not okay then ctx.view_rotation_allowed=false;ctx.view_rotation_reason=tostring(problem) end
     end
     local function singlehand_context(ctx)
         ctx.singlehand_allowed=false;ctx.singlehand_tracked=false;ctx.singlehand_menu_allowed=false
@@ -538,6 +626,7 @@ function M.open(math3d,config,log)
             -- The menu close animation initially clears bVisible while collision
             -- is still active. Missing drag/collision/hover data keeps gestures off.
             grip_context(ctx)
+            view_rotation_context(ctx)
             singlehand_context(ctx)
             return ctx
         end}

@@ -61,7 +61,8 @@ function StaticFindObject(path)
  end
  return classes[path]
 end
-function FName(s)return {text=s,ToString=function(self)return self.text end}end
+local function make_fname(s)return {text=s,ToString=function(self)return self.text end}end
+function FName(s)f.name_input_calls=(f.name_input_calls or 0)+1;return make_fname(s)end
 f.world=object('World');f.world.world=f.world
 f.other_world=object('World');f.other_world.world=f.other_world
 f.pawn=object('/Script/Angelscript.A_VR_MainPawn',f.world)
@@ -112,13 +113,18 @@ function f.female(world)
  function body:K2_SphereOverlapComponent(center,radius,bTraceComplex,bShowTrace,bPersistent,point,normal,bone,hit)
   assert(type(center)=='table' and radius==(f.config.singlehand.hand=='Left' and f.L_sphere.radius or f.R_sphere.radius))
   assert(bTraceComplex==false and bShowTrace==false and bPersistent==false)
-  assert(type(point)=='table' and type(normal)=='table' and type(bone)=='table' and bone:ToString()=='None' and type(hit)=='table')
-  f.queries[#f.queries+1]={body=self,center=center,radius=radius}
+  local outs={point,normal,bone,hit}
+  for i,out in ipairs(outs)do
+   assert(type(out)=='table' and getmetatable(out)==nil and next(out)==nil,
+    "mutable Out parameter must be an initially empty Lua table; input FName userdata is not an Out container")
+   for j=1,i-1 do assert(out~=outs[j],'Out containers must not alias')end
+  end
+  f.queries[#f.queries+1]={body=self,center=center,radius=radius,point=point,normal=normal,bone=bone,hit=hit}
   if self.throw_query then error('overlap query exception')end
   if self.overlap==true then
    local p=self.point or center;point.X=p.X;point.Y=p.Y;point.Z=p.Z
-   normal.X=1;normal.Y=0;normal.Z=0;bone.text=self.bone
-   hit.bBlockingHit=self.blocking;hit.BoneName=FName(self.bone)
+   normal.X=1;normal.Y=0;normal.Z=0;bone[1]=make_fname(self.bone_out or self.bone)
+   hit.bBlockingHit=self.blocking;hit.BoneName=make_fname(self.bone)
   end
   return self.overlap
  end
@@ -248,6 +254,35 @@ def primary_hand_and_exact_query_contract():
             'unpossessed_owner_linked_VR_helper_works_without_GetPawn_or_IsLocallyControlled': True,
             'actual_scaled_sphere_center_radius_and_three_booleans_four_out_args_checked': True,
             'false_is_explicit_no_contact_and_nil_overlap_is_rejected': True}
+
+
+def mutable_out_tables_and_hit_bone_source():
+    for hand in ('Right', 'Left'):
+        f, module, _ = fixture(hand)
+        before=f.name_input_calls or 0
+        f.actor.body.bone_out='hip'
+        hit=contact(f,module,bone='head')
+        assert hit.bone=='head' and hit.part==0
+        assert (f.name_input_calls or 0)==before
+        first=f.queries[1]
+        assert first.bone[1].ToString(first.bone[1])=='hip'
+        assert first.hit.BoneName.ToString(first.hit.BoneName)=='head'
+        context(f,module,0.04).touch_sample()
+        second=f.queries[2]
+        # Mutation markers check Lua table independence across calls.
+        for field in ('point','normal','bone','hit'):
+            first[field]['previous_call_marker']=True
+            assert second[field]['previous_call_marker'] is None
+        f.actor.body.overlap=False
+        miss=context(f,module,0.08).touch_sample()
+        assert miss.contact is False
+        last=f.queries[3]
+        assert last.point.X is None and last.hit.BoneName is None
+    return {'four_distinct_initially_empty_Lua_tables_for_mutable_vector_vector_FName_HitResult_Outs':True,
+            'query_does_not_construct_input_FName_for_OutBoneName':True,
+            'only_HitResult_BoneName_selects_native_body_part_even_if_name_out_disagrees':True,
+            'fresh_containers_each_query_prevent_stale_hit_on_false_result':True,
+            'Right_and_Left_actual_adapter_exercised':True}
 
 
 def scan_cache_target_identity_and_ambiguity():
@@ -610,6 +645,7 @@ def run():
     cases = []
     for name, check in [
             ('selected_hand_exact_overlap_query', primary_hand_and_exact_query_contract),
+            ('mutable_out_tables_and_hit_bone_source', mutable_out_tables_and_hit_bone_source),
             ('scan_cache_target_identity_ambiguity', scan_cache_target_identity_and_ambiguity),
             ('local_owner_tracking_menu_collision_guards', owner_tracking_menu_and_collision_guards),
             ('blocking_bone_point_radius_validation', blocking_bone_point_and_radius_validation),

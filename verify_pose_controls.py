@@ -1,0 +1,89 @@
+"""Execute actual pose controls Lua; no engine/device or installed Mod writes."""
+import json
+import traceback
+from pathlib import Path
+from lupa import LuaRuntime
+
+ROOT = Path(__file__).resolve().parent
+SOURCE_PATH = ROOT / 'fd_firstperson_stabilizer/Scripts/pose_controls.lua'
+SOURCE_BYTES = SOURCE_PATH.read_bytes()
+SOURCE = SOURCE_BYTES.decode('utf-8')
+SETUP = r'''
+local f={calls={},s={x=0,y=0,grip=0,trigger=0},config={}}
+f.ctx={pose_allowed=true,pose_identity='world:pc:pawn:manager:performer:right',pose_mode='H',pose_time=0}
+f.ctx.pose_sample=function()return f.s end
+f.ctx.pose_apply=function(x,y) f.calls[#f.calls+1]={x=x,y=y};return {blend_changed=x~=0,speed_changed=y~=0} end
+function f.step(t,x,y) f.ctx.pose_time=t;if x~=nil then f.s.x=x end;if y~=nil then f.s.y=y end;return f.mod.tick(f.ctx)end
+return f
+'''
+CASES = {
+    'neutral entry and Demo signed axes': r'''
+        assert(not f.step(0,1,0).changed and #f.calls==0)
+        f.step(.01,0,0);local r=f.step(.01+1/30,1,-1)
+        assert(r.changed and r.active and math.abs(f.calls[1].x-.01)<1e-9 and math.abs(f.calls[1].y-.01)<1e-9)
+        f.step(.01+2/30,-1,1);assert(f.calls[2].x<0 and f.calls[2].y<0)
+    ''',
+    'time bounded adjustment and identical clock': r'''
+        f.step(0,0,0);f.step(.2,1,0);assert(math.abs(f.calls[1].x-.03)<1e-9)
+        f.step(.2,1,0);assert(#f.calls==1)
+        f.step(.5,1,0);assert(#f.calls==1 and not f.mod.readiness().armed)
+        f.step(.51,1,0);assert(#f.calls==1);f.step(.52,0,0);f.step(.56,1,0);assert(#f.calls==2)
+    ''',
+    'clock reversal requires neutral': r'''
+        f.step(1,0,0);f.step(.9,1,0);assert(#f.calls==0 and not f.mod.readiness().armed)
+        f.step(1.1,1,0);assert(#f.calls==0);f.step(1.2,0,0);f.step(1.24,1,0);assert(#f.calls==1)
+    ''',
+    'scope mode identity tracking/menu transitions': r'''
+        f.step(0,0,0);f.ctx.pose_allowed=false;f.step(.03,1,0);f.ctx.pose_allowed=true
+        f.step(.06,1,0);assert(#f.calls==0);f.step(.07,0,0);f.step(.11,1,0);assert(#f.calls==1)
+        f.ctx.pose_mode='newPOV';f.step(.13,1,0);assert(#f.calls==1)
+        f.step(.14,0,0);f.ctx.pose_identity='newworld';f.step(.17,1,0);assert(#f.calls==1)
+    ''',
+    'Grip and Trigger suspend both axes': r'''
+        f.step(0,0,0);f.s.trigger=.3;f.step(.03,1,-1);f.s.trigger=0;f.step(.06,1,-1);assert(#f.calls==0)
+        f.step(.07,0,0);f.s.grip=.3;f.step(.1,1,-1);f.s.grip=0;f.step(.13,1,-1);assert(#f.calls==0)
+        f.step(.14,0,0);f.step(.18,1,-1);assert(#f.calls==1)
+    ''',
+    'deadzone invalid input and callback rejection': r'''
+        f.step(0,0,0);f.step(.03,.49,-.49);assert(#f.calls==0)
+        f.s.x=0/0;assert(f.step(.06).error and #f.calls==0)
+        f.step(.07,0,0);f.ctx.pose_apply=function()return nil end
+        assert(f.step(.11,1,0).error and not f.mod.readiness().armed)
+    ''',
+    'reset discard and independent Auto skip': r'''
+        f.step(0,0,0);f.mod.reset();f.step(.03,1,0);assert(#f.calls==0)
+        f.step(.04,0,0);f.ctx.pose_apply=function(x,y)return {blend_changed=x~=0,speed_changed=false,reason='speed adjustment skipped: native Auto speed selected'}end
+        assert(f.step(.08,1,-1).changed and f.mod.readiness().reason:find('Auto speed'))
+        f.mod.discard();f.step(.1,1,0);assert(not f.mod.readiness().armed)
+    ''',
+    'explicit disable never samples': r'''
+        f.ctx.pose_sample=function()error('must not sample')end;assert(not f.step(0).error and #f.calls==0)
+    ''',
+    'native calls at most 30Hz with accumulated frame time': r'''
+        f.step(0,0,0);for i=1,120 do f.step(i/120,1,0)end
+        assert(#f.calls==30)
+        local sum=0;for _,c in ipairs(f.calls)do sum=sum+c.x end;assert(math.abs(sum-.3)<1e-8)
+    ''',
+}
+
+def main():
+    results=[]
+    for name,body in CASES.items():
+        try:
+            lua=LuaRuntime(unpack_returned_tuples=True)
+            f=lua.execute(SETUP)
+            if name.startswith('explicit disable'):
+                f.config=lua.table_from({'pose_controls': lua.table_from({'enabled':False})})
+            f.mod=lua.execute(SOURCE).open(f.config,lambda _:None)
+            lua.execute('local f=...;'+body,f)
+            results.append({'name':name,'passed':True})
+        except Exception:
+            results.append({'name':name,'passed':False,'error':traceback.format_exc()})
+    unchanged=SOURCE_PATH.read_bytes()==SOURCE_BYTES
+    report={'passed':unchanged and all(x['passed'] for x in results),'groups':len(results),'tests':results,
+            'source_unchanged_during_verification':unchanged,
+            'limitations':'Actual Lua executed with mocks; no headset, native engine or installed game validation.'}
+    (ROOT/'pose-controls-verification.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
+    print(json.dumps(report,indent=2));return 0 if report['passed'] else 1
+
+if __name__=='__main__':raise SystemExit(main())

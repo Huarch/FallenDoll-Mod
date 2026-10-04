@@ -12,29 +12,32 @@
     "default enables right-hand Demo controls and Grip translation, without keyboard shortcuts",
     "left-hand installation mirrors the entire preset and records exact installed configuration"
   ],
-  "fixture": "D:\\zhifu\\Desktop\\code\\MotionBridge-GameMod\\private-repos\\FallenDoll-VRComfort\\_build\\i-17f5d205ced9",
+  "fixture": "D:\\zhifu\\Desktop\\code\\MotionBridge-GameMod\\private-repos\\FallenDoll-VRComfort\\_build\\i-f17da83d8c4f",
   "shell": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
   "powershell_version": "5.1.26100.9444",
   "invocation": "constant -Command with paths and switches passed as environment values",
   "real_installation_written": false,
   "game_launched": false,
   "source_installers": {
-    "Install-Mod.ps1": "0f09e5c86c61fbf9ee28804ac3f0e4c67dbebb06017ca575aa5682dcc4bf897d",
+    "Install-Mod.ps1": "be54d9f12114d3e662b41200e129536db72a42adf23222b77cd26036d5df6380",
     "Uninstall-Mod.ps1": "d67967ec97727c9f9896c6aa9217a640e95ffd5db0d9fa6edc24b2cf3f4deb65"
   },
   "source_payload": {
-    "Scripts\\main.lua": "570864cf234998bd111a20771093c707aa628cdaecadf646072583c74a393048",
-    "Scripts\\adapter.lua": "bfa5a4cd642d4572a4e737d3bf494382fe981a73c680711055f7cb0e43250a30",
+    "Scripts\\main.lua": "dfc7c2338d3dbfae9dd6eff91256dd7d8673f26388d19861098ec9795a45740d",
+    "Scripts\\adapter.lua": "a4c4df74e03c08fc83ffee823ca4ff52b65d0824d4fd8635195ddeeed9674af4",
     "Scripts\\controller.lua": "6cf0ea26f82e600d4d163c0fdbef7fc58d1e5fa85983a0eeb78b376602ceb3b4",
     "Scripts\\math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c",
-    "Scripts\\config.lua": "f38bc3bb7a68103ccac4585246a765d617929525ea7136875728235bc3d3ed73",
+    "Scripts\\config.lua": "81de1a2148ce1826f91e0bb06ebd6b46de1bc515fa78e6769dc49467b920d152",
     "Scripts\\input.lua": "0bca4138f76d0a8061a61c7dc7aced56c5343d4225fc5eb4bc545ade779e0b15",
     "Scripts\\tracking.lua": "cb608d1e66b9b5d4dd582d3616fc009d2369486c5e1210e4462cd77edb8e243e",
-    "Scripts\\pov_controls.lua": "2a7f7f49026cc501b3f43acfc71e6841c036151cdcc897848e5c2a99524cb421",
+    "Scripts\\pov_controls.lua": "41363fd92d291aff1838fd61e4e5ea56dac0c60fd37991c1ce2b07d2c04fe5d7",
     "Scripts\\dance_menu.lua": "d09f644bb17f2d7f38cbf51a5145139e604b94b7eaa51b0bdb78c6aad852558b",
-    "Scripts\\grip_controls.lua": "d5f01f7fcc4032e394ec471904d484b4fb93f779cbade651d9430ad6a0489bba",
-    "Scripts\\singlehand.lua": "94337b97c7914b316c9fce40b4352a0584147213cbd912fd47033ed0a9885597",
+    "Scripts\\grip_controls.lua": "cddf755e3c7abf50491d50ef76dcfde8a2c8a1f2e335b94de8cfe40c99436410",
+    "Scripts\\singlehand.lua": "910cad8c3b2e5ae52f66ad56b4e2d58510d99aa4c15b1ec71f6c64d47204f1fe",
     "Scripts\\touch_feedback.lua": "151d997ef516de4e075be94a7452fc4ddcfb7255216da52e54dc395dd4b74216",
-    "Scripts\\touch_adapter.lua": "fc22a65700ee9bdcca71ad32a3b18a2c7016535ea53cf8369305c254de1a73cc"
+    "Scripts\\touch_adapter.lua": "3eced20ce2b2cd9bd883cafc601b6685f7c87c930faf0e06b5ff73c85bf5f487",
+    "Scripts\\view_rotation.lua": "b2a0c74dce6bda7f1f8a13f521fe5f74e3dcc34a57fd70fd196f7a798c1e39d0",
+    "Scripts\\pose_controls.lua": "124d48a586c7e3ef7deecd610c16be3431ccac3180f53ef9269c14b0197a9905",
+    "Scripts\\pose_adapter.lua": "b9d16df06b11456dfc3f6e4339a805d802d480d65276aa11740b56c64f908ef3"
   }
 }

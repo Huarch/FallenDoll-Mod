@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "source_sha256": "2a7f7f49026cc501b3f43acfc71e6841c036151cdcc897848e5c2a99524cb421",
+  "source_sha256": "41363fd92d291aff1838fd61e4e5ea56dac0c60fd37991c1ce2b07d2c04fe5d7",
   "source_unchanged_during_verification": true,
   "offline_only": true,
   "checks": [
@@ -24,8 +24,10 @@
     "POV snap turn is explicit 30 degrees once until stick returns to neutral",
     "Selected-hand POV turn and no duplicate menu work with unused controller unavailable",
     "Partially failed key construction retries with a complete fresh cache after session reset",
-    "Callable FName and function constructors retain Name objects; malformed constructors never poll or act"
+    "Callable FName and function constructors retain Name objects; malformed constructors never poll or act",
+    "Dedicated view permission permits true native operation flag and reports blocked reasons without repeating logs",
+    "H animation axes never also dispatch POV snap turning"
   ],
-  "count": 21,
+  "count": 23,
   "headset_verified": false
 }

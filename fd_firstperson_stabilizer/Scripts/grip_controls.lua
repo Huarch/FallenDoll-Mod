@@ -159,7 +159,11 @@ function M.open(math3d,config,log)
         if ctx.tracking~=true then disarm('tracking unavailable; release both Grips before recovery');return end
         if type(ctx.menu_open)~='boolean' then disarm('unknown menu gate; release both Grips');return end
         if ctx.menu_open then disarm('menu open; release both Grips after menu closes');return end
-        if ctx.grip_allowed~=true then disarm('Grip movement gate is not ready; release both Grips');return end
+        if ctx.grip_allowed~=true then
+            local detail=ctx.view_movement_reason or ctx.grip_error
+            disarm('Grip movement gate is not ready'..(detail and (': '..tostring(detail)) or '')..'; release both Grips')
+            return
+        end
         if ctx.in_pov==true and (ctx.calibrated~=true or ctx.tracking_ready~=true) then
             disarm('POV calibration/tracking alignment unavailable; release both Grips');return
         end

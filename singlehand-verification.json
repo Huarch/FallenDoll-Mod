@@ -45,10 +45,10 @@
       }
     },
     {
-      "name": "actual_native_six_mapping_Chord_constructor",
+      "name": "actual_native_ten_mapping_Chord_constructor",
       "passed": true,
       "details": {
-        "actual_native_constructor_creates_six_expected_mappings_and_consumption_flags": true,
+        "actual_native_constructor_creates_ten_expected_mappings_and_consumption_flags": true,
         "Trigger_has_reflected_ChordAction_and_Down_threshold_readback": true,
         "menu_gate_changes_0_8_to_1_1_and_restores_without_context_readd": true,
         "external_ChordAction_mutation_is_detected": true
@@ -73,6 +73,62 @@
       }
     },
     {
+      "name": "H_scope_primary_axis_Trigger_keys_and_native_pass_through_gates",
+      "passed": true,
+      "details": {
+        "primary_Left_and_Right_axis_X_Y_and_plain_Trigger_consumers_are_Axis1D": true,
+        "combined_Thumbstick_2D_Axis2D_matches_original_Default_physical_key": true,
+        "no_secondary_axis_or_Trigger_and_no_B_Y_consumption_or_polling": true,
+        "strict_scopes_disable_scalar_Down_to_1_1_and_2D_Down_to_1_5": [
+          "menu_open",
+          "menu_visible",
+          "nonH",
+          "dance",
+          "unknown_dance",
+          "tracking",
+          "hand_tracking",
+          "singlehand_allowed",
+          "scope_missing",
+          "scope_false",
+          "scope_not_bool"
+        ],
+        "disabled_2D_threshold_exceeds_full_diagonal_magnitude_including_1_01_per_axis": true,
+        "closed_tracked_H_scope_uses_0_01_without_readding_context": true,
+        "threshold_contract_mocks_do_not_prove_physical_menu_or_idle_native_dispatch": true
+      }
+    },
+    {
+      "name": "H_scope_camera_fire_menu_and_primary_release_reentry",
+      "passed": true,
+      "details": {
+        "camera_recenter_and_cycle_keep_plain_Trigger_consumption_during_held_transition": true,
+        "menu_fire_immediately_disables_H_consumption_for_native_UI_Trigger": true,
+        "initial_hold_and_menu_mode_reentry_cannot_fire_combo_until_primary_release": true,
+        "H_protection_can_resume_without_firing_the_still_held_combo": true
+      }
+    },
+    {
+      "name": "H_scope_positive_echo_and_legacy_factory_compatibility",
+      "passed": true,
+      "details": {
+        "legacy_chord_only_factory_works_when_new_scope_is_missing": true,
+        "requested_H_scope_requires_positive_second_boolean_readback": true,
+        "wrong_false_scope_echo_is_also_rejected_to_protect_native_menu": true,
+        "failed_scope_does_not_retry_construction_or_fire_actions": true
+      }
+    },
+    {
+      "name": "H_scope_native_readback_context_idempotence_and_cleanup",
+      "passed": true,
+      "details": {
+        "one_owned_context_is_idempotent_across_twenty_frames": true,
+        "reset_and_unknown_context_disable_H_scope_without_reallocating": true,
+        "identity_replacement_and_discard_remove_only_the_owned_generations_once": true,
+        "H_Down_threshold_write_failure_rolls_back_context": true,
+        "external_H_trigger_threshold_mutation_loses_readiness_before_actions": true
+      }
+    },
+    {
       "name": "reflected_interface_with_TrivialObject_members",
       "passed": true,
       "details": {
@@ -83,7 +139,7 @@
     }
   ],
   "source_sha256": {
-    "singlehand.lua": "94337b97c7914b316c9fce40b4352a0584147213cbd912fd47033ed0a9885597"
+    "singlehand.lua": "910cad8c3b2e5ae52f66ad56b4e2d58510d99aa4c15b1ec71f6c64d47204f1fe"
   },
   "source_unchanged_during_verification": true,
   "limits": "Reflection and factory mocks check contract/state logic only. They do not prove real Enhanced Input consumption, original native Trigger dispatch, game or headset behavior."

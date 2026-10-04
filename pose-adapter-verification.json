@@ -1,0 +1,52 @@
+{
+  "passed": true,
+  "groups": 11,
+  "tests": [
+    {
+      "name": "true wrappers and native readback",
+      "passed": true
+    },
+    {
+      "name": "scope and ownership rejection no native writes",
+      "passed": true
+    },
+    {
+      "name": "POV readiness and selected tracking",
+      "passed": true
+    },
+    {
+      "name": "Auto never toggled and blend independent",
+      "passed": true
+    },
+    {
+      "name": "ambiguous helper global selection and unowned widget fail speed only",
+      "passed": true
+    },
+    {
+      "name": "missing reflection and callable FName recovery",
+      "passed": true
+    },
+    {
+      "name": "scope replacement before callback refuses old objects",
+      "passed": true
+    },
+    {
+      "name": "callback readback and mid-call ownership change",
+      "passed": true
+    },
+    {
+      "name": "limits Left mirror and identity",
+      "passed": true
+    },
+    {
+      "name": "selected nil never reads secondary and external ViewTarget refuses",
+      "passed": true
+    },
+    {
+      "name": "widget discovery cached and live write rejects new performer",
+      "passed": true
+    }
+  ],
+  "source_unchanged_during_verification": true,
+  "limitations": "Actual Lua with reflection/ownership mocks; native engine fields and device behavior require runtime verification."
+}

@@ -58,15 +58,23 @@ return f
 '''
 
 
-def fixture():
+def fixture(pov=False, native_h=False):
     lua = LuaRuntime(unpack_returned_tuples=True)
     f = lua.execute(FIXTURE)
     lua.execute(SETUP, f)
+    if pov or native_h:
+        f.no_manager = False
+        f.manager.bInPOV = pov
+        f.pc.customManager.InHMode = True
     math3d = lua.execute(SOURCES['math3d.lua'].decode())
     adapter = lua.execute(SOURCES['adapter.lua'].decode()).open(math3d, f.config, lambda _: None)
     adapter.refresh()
-    ctx = adapter.input_context(adapter.observe_menu(None))
+    raw = adapter.observe() if pov or native_h else adapter.observe_menu(None)
+    if pov:
+        raw.calibrated = True;raw.tracking_ready = True
+    ctx = adapter.input_context(raw)
     assert ctx and ctx.grip_allowed, ctx and ctx.grip_error
+    f.adapter = adapter
     return f, lua, math3d, ctx
 
 
@@ -133,7 +141,7 @@ def tracking_sample_and_clench():
     close(sample.eye, {'X': 120, 'Y': 210, 'Z': 460})
     assert sample.tracked == True and ctx.grip_gain == 4
     f.hand_tracked = False
-    assert ctx.grip_sample('Left').tracked == False
+    rejected(lambda: ctx.grip_sample('Left'))
     f.pawn.L_UpperClench=0.7;f.pawn.R_UpperClench=0.3
     ctx.grip_clench(0.2, 0.8)
     assert f.pawn.L_LowerClench == 0.2 and f.pawn.R_LowerClench == 0.8
@@ -149,8 +157,7 @@ def tracking_sample_and_clench():
 
 
 def eye_pivot_full_transform():
-    f, lua, math3d, ctx = fixture()
-    ctx.in_pov = True;ctx.calibrated = True;ctx.tracking_ready = True
+    f, lua, math3d, ctx = fixture(pov=True)
     old_rotation = math3d.from_rotator(lua.table_from({'Pitch': 20, 'Yaw': 15, 'Roll': 5}))
     f.pose.Rotation = old_rotation;f.pose.Scale3D = vec(lua, 2, 3, 4)
     c, s = math.cos(math.radians(15)), math.sin(math.radians(15))
@@ -279,6 +286,75 @@ def owned_viewtarget_scope_rechecked_before_writes():
             'possession_only_getters_are_throwing_mocks': True}
 
 
+def operation_flag_independent_three_axis_camera_translation():
+    for mode in ('idle', 'Hfree', 'POV'):
+        f, lua, math3d, ctx = fixture(pov=mode == 'POV', native_h=mode == 'Hfree')
+        f.pawn.bOperateDisabled = True
+        ctx = f.adapter.input_context(ctx)
+        assert ctx.grip_allowed and ctx.view_movement_allowed and ctx.view_movement_reason is None, mode
+        rotation = math3d.from_rotator(lua.table_from({'Pitch': 20, 'Yaw': 15, 'Roll': 5}))
+        f.pose.Rotation = rotation;f.pose.Scale3D = vec(lua, 2, 3, 4)
+        expected_rotation = {a: rotation[a] for a in ('X', 'Y', 'Z', 'W')}
+        for axis in ('X', 'Y', 'Z'):
+            old = vec(lua, f.pose.Translation.X, f.pose.Translation.Y, f.pose.Translation.Z)
+            proposed = vec(lua, old.X, old.Y, old.Z);proposed[axis] += 2
+            actual = ctx.grip_move(old, proposed)
+            close(actual, {a: proposed[a] for a in ('X', 'Y', 'Z')})
+            for a, value in expected_rotation.items():assert f.pose.Rotation[a] == value
+            close(f.pose.Scale3D, {'X': 2, 'Y': 3, 'Z': 4})
+            assert f.pawn.bOperateDisabled == True
+        assert f.move_calls == 3 and f.transform_calls == 0
+    return {'idle_Hfree_and_verified_POV_move_X_Y_Z_with_native_operation_flag_true': True,
+            'translation_preserves_complete_Pawn_rotation_and_scale_and_operation_flag': True}
+
+
+def movement_permission_and_live_guards_have_specific_reasons():
+    cases = (
+        ('menu', lambda f, ctx: setattr(f.menu, 'bVisible', True), 'native menu'),
+        ('collision', lambda f, ctx: setattr(f.menu.Widget, 'collision', 1), 'native menu'),
+        ('hover', lambda f, ctx: setattr(f.pawn.VRWidgetInteractionRight, 'hover', True), 'UI hover'),
+        ('dance', lambda f, ctx: setattr(ctx, 'in_dance', True), 'dance'),
+        ('view', lambda f, ctx: setattr(f.pc, 'view_target', f.manager), 'ViewTarget'),
+        ('tracking', lambda f, ctx: setattr(ctx, 'tracking', False), 'tracking'),
+        ('hand', lambda f, ctx: setattr(f, 'hand_tracked', False), 'controller tracking'),
+        ('blend', lambda f, ctx: setattr(f.pawn, 'bHBlending', True), 'bHBlending=true'),
+        ('grab', lambda f, ctx: setattr(f.pawn, 'GrabIndex', 2), 'GrabIndex=2'),
+    )
+    for name, mutate, reason in cases:
+        f, lua, _, ctx = fixture();f.pawn.bOperateDisabled = True
+        mutate(f, ctx)
+        rejected(lambda: ctx.grip_move(vec(lua, 100, 200, 300), vec(lua, 101, 202, 303)))
+        assert f.move_calls == 0 and f.transform_calls == 0 and f.pawn.bOperateDisabled == True, name
+        # input_context normalizes dance/menu observations. Preserve explicit
+        # unavailable HMD evidence and actual dance ownership in this fixture.
+        if name == 'dance':f.pc.DanceManager = f.manager;f.manager.MyDanceSystem = f.manager
+        refreshed = f.adapter.input_context(ctx)
+        assert refreshed.view_movement_allowed == False and refreshed.grip_allowed == False, name
+        assert reason in refreshed.view_movement_reason, (name, refreshed.view_movement_reason)
+    for kind in ('calibration', 'tracking_ready', 'target', 'H_mode', 'manager_owner'):
+        f, lua, _, ctx = fixture(pov=True);f.pawn.bOperateDisabled = True
+        if kind == 'calibration':ctx.calibrated = False
+        elif kind == 'tracking_ready':ctx.tracking_ready = False
+        elif kind == 'target':f.manager.PovComp.POVCurrentIndex = 1
+        elif kind == 'H_mode':f.pc.customManager.InHMode = False
+        else:f.manager.owner = f.pc.pawn
+        rejected(lambda: ctx.pov_turn(30))
+        assert f.transform_calls == 0 and f.pawn.bOperateDisabled == True, kind
+    return {'menu_collision_hover_dance_nonVR_view_tracking_blend_native_grab_live_changes_block_before_movement': True,
+            'adapter_observation_exposes_same_boolean_permission_and_specific_blocked_reason': True,
+            'POV_calibration_Hmanager_ownership_native_Hmode_and_participant_checked_before_snap_write': True}
+
+
+def operation_flag_true_verified_POV_snap_turn():
+    f, lua, _, ctx = fixture(pov=True)
+    f.pawn.bOperateDisabled = True;ctx = f.adapter.input_context(ctx)
+    assert ctx.view_movement_allowed and ctx.grip_allowed
+    assert ctx.pov_turn(30) == True and f.transform_calls == 1
+    assert f.pawn.bOperateDisabled == True
+    return {'verified_POV_true_operation_flag_does_not_block_native_eye_pivot_snap': True,
+            'native_operation_flag_preserved': True}
+
+
 cases = []
 for name, fn in [('reflected_SphereTrace_collision_move', vector_out_collision),
                  ('invalid_movement_no_write', invalid_moves_no_write),
@@ -287,7 +363,10 @@ for name, fn in [('reflected_SphereTrace_collision_move', vector_out_collision),
                  ('selected_hand_adapter_scope', selected_adapter_has_no_unused_hand_dependency),
                  ('owned_dance_view_cycle', dance_cycle_is_owned_and_menu_closed),
                  ('reflected_menu_and_grab_completion', reflected_menu_and_grab_completion),
-                 ('owned_ViewTarget_runtime_write_scope', owned_viewtarget_scope_rechecked_before_writes)]:
+                 ('owned_ViewTarget_runtime_write_scope', owned_viewtarget_scope_rechecked_before_writes),
+                 ('operation_flag_independent_three_axis_camera_translation', operation_flag_independent_three_axis_camera_translation),
+                 ('unified_view_permission_live_block_reasons', movement_permission_and_live_guards_have_specific_reasons),
+                 ('operation_flag_true_verified_POV_snap_turn', operation_flag_true_verified_POV_snap_turn)]:
     try: cases.append({'name': name, 'passed': True, 'details': fn()})
     except Exception as exc:
         cases.append({'name': name, 'passed': False, 'error': str(exc), 'traceback': traceback.format_exc()})

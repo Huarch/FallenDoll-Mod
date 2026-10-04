@@ -20,6 +20,9 @@ python verify_pov_controls.py
 python verify_grip_controls.py
 python verify_grip_adapter.py
 python verify_singlehand.py
+python verify_view_rotation.py
+python verify_pose_controls.py
+python verify_pose_adapter.py
 python verify_dance_menu.py
 python verify_dance_adapter.py
 python verify_integration.py
@@ -36,6 +39,6 @@ Lua 验证工具在模拟接口中执行实际源码，相机数学使用独立 
 
 ## 验证边界
 
-v0.5.2 实际日志确认了本地 VR 绑定、POV 校准和主手挂接／恢复，同时暴露输入接口和触碰入口错误。v0.5.3 修复经过离线模拟、安装器隔离验证与包校验，修复后的输入、接触与 Quest 头显测试尚未完成。不要将模拟接口通过视为真实输入消费、衣服同步或 VR 效果已经确认。
+v0.5.3 实际日志确认了第一人称组合与校准运行，同时暴露移动误禁用和触碰输出参数错误。v0.6.0 的移动修复及新增 H 操作经过离线模拟、安装器隔离验证与包校验，修复后的输入、接触与 Quest 头显测试尚未完成。不要将模拟接口通过视为真实输入消费、衣服同步或 VR 效果已经确认。
 
 分析文档中提到的原始游戏提取资料保留在本地调查目录，未上传到此仓库。这里包含自写源码、分析说明与验证结果，不包含游戏资源或原始二进制。

@@ -13,6 +13,9 @@ return {
     recenter_key='F9', -- Ctrl+F9: align current head pose once, inside POV only
     menu_key='F4', -- Ctrl+F4: native menu in VR POV
     controls={tracking_reparent=true},
+    -- Missing sections in preserved older configs use the same module defaults.
+    view_rotation={enabled=true,gain=2,max_step_degrees=15,max_tracking_step_degrees=30},
+    pose_controls={enabled=true,deadzone=0.5,rate=0.3,max_dt=0.1,max_gap=0.25},
     singlehand={
         enabled=true,
         hand='Right', -- Left mirrors A to X; B/Y keep their native exit behavior

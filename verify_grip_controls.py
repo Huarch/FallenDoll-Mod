@@ -144,6 +144,14 @@ return f
 '''
 
 CASES = [
+('Specific adapter view block reason is surfaced once and no translation occurs', r'''
+f.ctx.grip_allowed=false;f.ctx.view_movement_reason='current ViewTarget is not the local VRPawn'
+f.tick();f.expect_reason('Grip movement gate is not ready: current ViewTarget is not the local VRPawn; release both Grips')
+local logs=#f.logs;f.down('Right',1)
+for i=1,10 do assert(not f.tick().moved)end
+assert(#f.logs==logs and #f.moves==0 and not f.mod.readiness().grabbing)
+return 'Adapter reason appears in the deduplicated Grip wait log; held Grip never moves through a failed view-only permission.'
+'''),
 ('Reflected interface functions work despite TrivialObject members and missing entrypoints fail closed', r'''
 f.tick();assert(f.adds==1 and f.mod.readiness().consumer_ready)
 f.tick();f.mod.discard()

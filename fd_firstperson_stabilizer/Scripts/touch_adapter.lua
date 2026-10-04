@@ -168,7 +168,9 @@ function M.open(config,log)
             if exact(actor,paths.female) and same(actor:GetWorld(),ctx.pawn:GetWorld())
                 and same(main_body(actor),body) and same(body:GetOwner(),actor)
                 and actor.bHidden==false and body:GetCollisionEnabled()~=0 then
-                local point,normal,bone,hit={},{},FName('None'),{}
+                -- UE4SS requires a Lua table for every mutable Out parameter,
+                -- including FName&. BoneName comes from the returned HitResult.
+                local point,normal,bone,hit={},{},{},{}
                 local yes=body:K2_SphereOverlapComponent(center,radius,false,false,false,point,normal,bone,hit)
                 assert(type(yes)=='boolean','mesh overlap did not return a boolean')
                 if yes then

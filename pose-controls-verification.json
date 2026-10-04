@@ -1,0 +1,44 @@
+{
+  "passed": true,
+  "groups": 9,
+  "tests": [
+    {
+      "name": "neutral entry and Demo signed axes",
+      "passed": true
+    },
+    {
+      "name": "time bounded adjustment and identical clock",
+      "passed": true
+    },
+    {
+      "name": "clock reversal requires neutral",
+      "passed": true
+    },
+    {
+      "name": "scope mode identity tracking/menu transitions",
+      "passed": true
+    },
+    {
+      "name": "Grip and Trigger suspend both axes",
+      "passed": true
+    },
+    {
+      "name": "deadzone invalid input and callback rejection",
+      "passed": true
+    },
+    {
+      "name": "reset discard and independent Auto skip",
+      "passed": true
+    },
+    {
+      "name": "explicit disable never samples",
+      "passed": true
+    },
+    {
+      "name": "native calls at most 30Hz with accumulated frame time",
+      "passed": true
+    }
+  ],
+  "source_unchanged_during_verification": true,
+  "limitations": "Actual Lua executed with mocks; no headset, native engine or installed game validation."
+}

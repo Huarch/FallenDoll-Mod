@@ -286,7 +286,8 @@ local single={
  end,
  reset=function()event('single.reset');f.single_holding=false end,
  discard=function()event('single.discard');f.single_discarded=true;f.single_holding=false end,
- readiness=function()return {holding=f.single_holding==true,suppress_grip=f.single_holding==true}end,
+ readiness=function()return {holding=f.single_holding==true,suppress_grip=f.single_holding==true,
+ h_controls_scope=f.mock_pose_allowed==true and f.scope_failed~=true}end,
 }
 local grip={
  tick=function(ctx)
@@ -319,7 +320,21 @@ local modules={['config.lua']=f.config,['math3d.lua']={},['adapter.lua']={open=f
  ['controller.lua']={open=function()return controller end},['tracking.lua']={open=function()return tracking end},
  ['pov_controls.lua']={open=function()return controls end},['input.lua']={open=function()return input end},
  ['dance_menu.lua']={open=function()return dance end},['grip_controls.lua']={open=function()return grip end},
- ['singlehand.lua']={open=function()return single end}}
+ ['singlehand.lua']={open=function()return single end},
+ ['view_rotation.lua']={open=function()return {
+ tick=function(ctx)
+ if f.new_controls then event('rotation.tick',ctx)end
+ if f.rotation_moved then f.revision=f.revision+1 end
+ return {moved=f.rotation_moved==true,active=f.rotation_moved==true}end,
+ reset=function()if f.new_controls then event('rotation.reset')end end,
+ discard=function()if f.new_controls then event('rotation.discard')end end}end},
+ ['pose_controls.lua']={open=function()return {
+ tick=function(ctx)if f.new_controls then event('pose.tick',ctx);f.pose_ctx=ctx end;return {changed=false,active=false}end,
+ reset=function()if f.new_controls then event('pose.reset')end end,
+ discard=function()if f.new_controls then event('pose.discard')end end}end},
+ ['pose_adapter.lua']={open=function()return {context=function(ctx)
+ if f.mock_pose_allowed then ctx.pose_allowed=true end;return ctx end,
+ discard=function()if f.new_controls then event('pose.adapter.discard')end end}end}}
 f.modules=modules
 function f.wrap_grip(instance)
  return {
@@ -769,14 +784,15 @@ def actual_adapter_free_without_HManager():
     f.menu.bVisible=True
     assert a.input_context(a.observe_menu(None)).grip_allowed==False
     f.menu.bVisible=False;f.pawn.bOperateDisabled=True
-    assert a.input_context(a.observe_menu(None)).grip_allowed==False
+    assert a.input_context(a.observe_menu(None)).grip_allowed==True
     f.pawn.bOperateDisabled=False;f.pawn.bVRReady=False
     blocked=a.input_context(a.observe_menu(None))
     assert blocked is None or blocked.grip_allowed!=True
     f.pawn.bVRReady=True;f.pc.VRPawn=None
     assert a.observe_menu(None) is None
     return {'actual_adapter_local_free_VR_does_not_require_HManager_for_Grip':True,
-            'menu_disabled_not_ready_and_Pawn_replacement_reject_free_movement':True}
+            'role_operation_flag_does_not_block_camera':True,
+            'menu_not_ready_and_Pawn_replacement_reject_free_movement':True}
 
 
 def single_tick(f,elapsed=0):
@@ -902,6 +918,23 @@ def touch_recenter_failure_and_map_isolation():
             'map_discard_does_not_emit_feedback_or_write_old_objects':True}
 
 
+def new_h_controls_freshness_and_discard():
+    f,_=fixture();f.new_controls=True;f.rotation_moved=True;f.mock_pose_allowed=True
+    f.frame()
+    assert f.pose_ctx.revision==1 and f.grip_ctx.revision==1
+    assert f.single_ctx.h_controls_scope_ready==True and f.controls_ctx.pose_stick_owned==True
+    order=events(f)
+    ri=order.index('rotation.tick');pi=order.index('pose.tick')
+    assert 'grip.reset' in order[ri:pi] and 'adapter.observe' in order[ri:pi]
+    clear(f);f.map_hook();order=events(f)
+    assert order[:3]==['rotation.discard','pose.discard','pose.adapter.discard']
+    assert not any(x.startswith('native.') for x in order)
+    failed,_=fixture();failed.new_controls=True;failed.mock_pose_allowed=True;failed.scope_failed=True
+    failed.frame()
+    assert failed.pose_ctx.pose_allowed==False and failed.controls_ctx.pose_stick_owned==False
+    return {'rotation_reobserved_before_pose_grip':True,'H_axes_owned_prevent_duplicate_snap':True,'map_discards_without_old_world_writes':True}
+
+case('H_controls_scope_rotation_fresh_observation_and_discard',new_h_controls_freshness_and_discard)
 case('main_calibrate_tracking_ready_controls_order',main_order)
 case('post_controls_fresh_observation_before_gesture',after_movement_menu_fresh)
 case('gesture_stops_owned_drag_before_recenter_or_enter',gesture_owned_drag)

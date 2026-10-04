@@ -21,7 +21,7 @@ if ((Get-Item -LiteralPath $mods).Attributes -band [IO.FileAttributes]::ReparseP
 if ((Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $manifest.exe_sha256 -or
     (Get-FileHash -LiteralPath $pak).Hash.ToLowerInvariant() -ne $manifest.pak02_sha256 -or
     (Get-FileHash -LiteralPath $vrPak).Hash.ToLowerInvariant() -ne $manifest.pak29_sha256) { throw 'Unsupported Playtest build; nothing installed.' }
-$payload = @('Scripts\main.lua','Scripts\adapter.lua','Scripts\controller.lua','Scripts\math3d.lua','Scripts\config.lua','Scripts\input.lua','Scripts\tracking.lua','Scripts\pov_controls.lua','Scripts\dance_menu.lua','Scripts\grip_controls.lua','Scripts\singlehand.lua','Scripts\touch_feedback.lua','Scripts\touch_adapter.lua')
+$payload = @('Scripts\main.lua','Scripts\adapter.lua','Scripts\controller.lua','Scripts\math3d.lua','Scripts\config.lua','Scripts\input.lua','Scripts\tracking.lua','Scripts\pov_controls.lua','Scripts\dance_menu.lua','Scripts\grip_controls.lua','Scripts\singlehand.lua','Scripts\touch_feedback.lua','Scripts\touch_adapter.lua','Scripts\view_rotation.lua','Scripts\pose_controls.lua','Scripts\pose_adapter.lua')
 if (@($manifest.payload.PSObject.Properties).Count -ne $payload.Count) { throw 'Invalid package payload count.' }
 foreach ($relative in $payload) {
     $entry = $manifest.payload.PSObject.Properties[$relative]

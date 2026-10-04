@@ -1,6 +1,7 @@
 """Execute final Demo-style singlehand.lua with reflected Enhanced Input mocks."""
 import hashlib
 import json
+import math
 import traceback
 from pathlib import Path
 from lupa import LuaRuntime
@@ -10,7 +11,7 @@ SOURCE_PATH=ROOT/'fd_firstperson_stabilizer/Scripts/singlehand.lua'
 SOURCE=SOURCE_PATH.read_bytes()
 FIXTURE=r'''
 local f={down={},analog={},queries={},actions={},ready=true,prepared=true,creates=0,closes=0,
- scope=false,scope_calls=0,mappings={},objects={},adds=0,removes=0,classes={}}
+ scope=false,h_scope=false,scope_calls=0,mappings={},objects={},adds=0,removes=0,classes={}}
 local address=0
 local function object(kind)
  address=address+1;local o={kind=kind,address=address,valid=true}
@@ -29,7 +30,13 @@ f.config.singlehand.consumer_factory=function(actual_pc,profile_name,profile)
  f.creates=f.creates+1
  return {profile='touch',hand=profile.hand,prepared=f.prepared,
    ready=function()return f.ready end,close=function()f.closes=f.closes+1 end,
-   set_scope=function(enabled)f.scope=enabled;f.scope_calls=f.scope_calls+1;return f.scope_failure~=true end}
+   set_scope=function(enabled,h_enabled)
+    f.scope=enabled;f.scope_calls=f.scope_calls+1
+    if f.legacy_scope then return f.scope_failure~=true end
+    f.h_scope=h_enabled
+    if f.bad_h_echo then return f.scope_failure~=true,not h_enabled end
+    return f.scope_failure~=true,h_enabled
+   end}
 end
 f.ctx={pc=pc,pawn=pawn,key='world:pc:pawn',singlehand_identity='one',singlehand_mode='pov:closed',
  singlehand_allowed=true,singlehand_tracked=true,in_pov=true,in_h_mode=true,
@@ -73,11 +80,13 @@ function StaticFindObject(path)
  return f.classes[path]
 end
 function StaticConstructObject(class,outer,...)
- local o=object(class.kind);f.objects[#f.objects+1]=o
+ local o=object(class.kind);o.outer=outer;f.objects[#f.objects+1]=o
  if class.kind=='/Script/EnhancedInput.InputTriggerDown'then
   setmetatable(o,{__index=function(t,k)if k=='ActuationThreshold'then return rawget(t,'threshold_value')end end,
    __newindex=function(t,k,v)
-    if k=='ActuationThreshold'then rawset(t,'threshold_value',(f.bad_threshold or f.reject_scope) and 0 or v)
+    if k=='ActuationThreshold'then
+     local bad_h=f.reject_h_scope and outer.bConsumeInput==true and outer.Triggers and #outer.Triggers==1
+     rawset(t,'threshold_value',(f.bad_threshold or f.reject_scope or bad_h) and 0 or v)
     else rawset(t,k,v)end
    end})
  end
@@ -201,8 +210,8 @@ def reset_shared_consumer_and_discard():
 
 def native_context_shape_and_gate():
     f,m,_=fixture(native=True);tick(f,m)
-    assert len(f.mappings)==6 and f.adds==1
-    mapped=[f.mappings[i] for i in range(1,7)]
+    assert len(f.mappings)==10 and f.adds==1
+    mapped=[f.mappings[i] for i in range(1,11)]
     assert mapped[0].Key.KeyName.text==key('Right','Grip_Axis')
     assert mapped[0].Action.bConsumeInput==False and mapped[0].Action.ValueType==1
     gate_action=mapped[0].Action;assert len(gate_action.Triggers)==1
@@ -228,7 +237,7 @@ def native_context_shape_and_gate():
     m.discard();assert f.removes==1
     assert f.interface_calls.AddMappingContext==1 and f.interface_calls.RemoveMappingContext==1
     assert f.interface_calls.HasMappingContext>1
-    return {'actual_native_constructor_creates_six_expected_mappings_and_consumption_flags':True,
+    return {'actual_native_constructor_creates_ten_expected_mappings_and_consumption_flags':True,
             'Trigger_has_reflected_ChordAction_and_Down_threshold_readback':True,
             'menu_gate_changes_0_8_to_1_1_and_restores_without_context_readd':True,
             'external_ChordAction_mutation_is_detected':True}
@@ -271,6 +280,141 @@ def callable_FName_contract():
             'uncallable_or_invalid_Name_rejected_before_mapping_polling_and_actions':True}
 
 
+def h_mappings(f,hand):
+    mapped=[f.mappings[i] for i in range(1,len(f.mappings)+1)]
+    names={key(hand,'Thumbstick_X'),key(hand,'Thumbstick_Y'),key(hand,'Trigger_Axis'),key(hand,'Thumbstick_2D')}
+    result=[v for v in mapped if v.Key.KeyName.text in names and len(v.Action.Triggers)==1
+            and v.Action.Triggers[1].ChordAction is None]
+    assert len(result)==4
+    assert {v.Key.KeyName.text for v in result}==names
+    assert all(v.Action.ValueType==(2 if v.Key.KeyName.text.endswith('Thumbstick_2D') else 1)
+               and v.Action.bConsumeInput is True for v in result)
+    return result
+
+
+def h_off_threshold(mapping):
+    return 1.5 if mapping.Key.KeyName.text.endswith('Thumbstick_2D') else 1.1
+
+
+def h_scope_native_keys_and_pass_through_gates():
+    rejected=[]
+    for hand in ('Right','Left'):
+        f,m,_=fixture(hand,native=True)
+        f.ctx.h_controls_scope_ready=True;tick(f,m)
+        protected=h_mappings(f,hand)
+        assert all(abs(v.Action.Triggers[1].ActuationThreshold-.01)<1e-6 for v in protected)
+        assert m.readiness().h_controls_scope is True
+        names={f.mappings[i].Key.KeyName.text for i in range(1,len(f.mappings)+1)}
+        opposite='Left' if hand=='Right' else 'Right'
+        assert key(opposite,'Thumbstick_X') not in names and key(opposite,'Thumbstick_Y') not in names
+        assert key(opposite,'Thumbstick_2D') not in names
+        assert key(opposite,'Trigger_Axis') not in names
+        assert key(hand,'B_Click' if hand=='Right' else 'Y_Click') not in names
+        assert set(f.queries.keys())=={akey(hand),key(hand,'Thumbstick_Click'),key(hand,'Grip_Axis'),key(hand,'Trigger_Axis')}
+    for gate in ('menu_open','menu_visible','nonH','dance','unknown_dance','tracking','hand_tracking',
+                 'singlehand_allowed','scope_missing','scope_false','scope_not_bool'):
+        f,m,_=fixture(native=True);f.ctx.h_controls_scope_ready=True;tick(f,m)
+        if gate=='menu_open':f.ctx.menu_open=True
+        elif gate=='menu_visible':f.ctx.menu_visible=True
+        elif gate=='nonH':f.ctx.in_h_mode=False
+        elif gate=='dance':f.ctx.in_dance=True
+        elif gate=='unknown_dance':f.ctx.in_dance=None
+        elif gate=='tracking':f.ctx.tracking=False
+        elif gate=='hand_tracking':f.ctx.singlehand_tracked=False
+        elif gate=='singlehand_allowed':f.ctx.singlehand_allowed=False
+        elif gate=='scope_missing':f.ctx.h_controls_scope_ready=None
+        elif gate=='scope_false':f.ctx.h_controls_scope_ready=False
+        else:f.ctx.h_controls_scope_ready='true'
+        tick(f,m)
+        assert all(abs(v.Action.Triggers[1].ActuationThreshold-h_off_threshold(v))<1e-6 for v in h_mappings(f,'Right')),gate
+        axis2d=next(v for v in h_mappings(f,'Right') if v.Action.ValueType==2)
+        assert axis2d.Action.Triggers[1].ActuationThreshold>math.hypot(1.01,1.01)
+        assert m.readiness().h_controls_scope is False and f.adds==1 and f.removes==0,gate
+        rejected.append(gate)
+    return {'primary_Left_and_Right_axis_X_Y_and_plain_Trigger_consumers_are_Axis1D':True,
+            'combined_Thumbstick_2D_Axis2D_matches_original_Default_physical_key':True,
+            'no_secondary_axis_or_Trigger_and_no_B_Y_consumption_or_polling':True,
+            'strict_scopes_disable_scalar_Down_to_1_1_and_2D_Down_to_1_5':rejected,
+            'disabled_2D_threshold_exceeds_full_diagonal_magnitude_including_1_01_per_axis':True,
+            'closed_tracked_H_scope_uses_0_01_without_readding_context':True,
+            'threshold_contract_mocks_do_not_prove_physical_menu_or_idle_native_dispatch':True}
+
+
+def h_scope_fire_release_and_reentry():
+    for action in ('recenter','cycle','menu'):
+        f,m,_=fixture(native=True);f.ctx.h_controls_scope_ready=True;tick(f,m)
+        if action=='recenter':combo(f,m)
+        elif action=='cycle':f.down[key('Right','Thumbstick_Click')]=True;tick(f,m)
+        else:f.down[akey('Right')]=True;tick(f,m)
+        assert actions(f)==[action]
+        assert all(abs(v.Action.Triggers[1].ActuationThreshold-(h_off_threshold(v) if action=='menu' else .01))<1e-6
+                   for v in h_mappings(f,'Right'))
+        assert m.readiness().h_controls_scope==(action!='menu')
+    f,m,_=fixture(native=True)
+    f.ctx.h_controls_scope_ready=True
+    f.analog[key('Right','Grip_Axis')]=1;f.analog[key('Right','Trigger_Axis')]=1
+    tick(f,m);tick(f,m)
+    assert actions(f)==[] and m.readiness().h_controls_scope is True
+    release(f,m);combo(f,m);assert actions(f)==['recenter']
+    f.ctx.menu_open=True;f.ctx.singlehand_mode='H:menu';tick(f,m)
+    f.ctx.menu_open=False;f.ctx.singlehand_mode='H:closed';tick(f,m);tick(f,m)
+    assert actions(f)==['recenter'] and m.readiness().h_controls_scope is True
+    release(f,m);combo(f,m);assert actions(f)==['recenter','recenter']
+    return {'camera_recenter_and_cycle_keep_plain_Trigger_consumption_during_held_transition':True,
+            'menu_fire_immediately_disables_H_consumption_for_native_UI_Trigger':True,
+            'initial_hold_and_menu_mode_reentry_cannot_fire_combo_until_primary_release':True,
+            'H_protection_can_resume_without_firing_the_still_held_combo':True}
+
+
+def h_scope_factory_echo_and_legacy_compatibility():
+    f,m,_=fixture();f.legacy_scope=True;tick(f,m);combo(f,m)
+    assert actions(f)==['recenter'] and f.closes==0 and m.readiness().h_controls_scope is False
+    for failure in ('missing_positive','wrong_positive'):
+        f,m,_=fixture();tick(f,m)
+        if failure=='missing_positive':f.legacy_scope=True
+        else:f.bad_h_echo=True
+        f.ctx.h_controls_scope_ready=True
+        result=tick(f,m)
+        assert result.error is not None and f.closes==1 and not m.readiness().consumer_ready
+        assert not m.readiness().h_controls_scope and actions(f)==[]
+        tick(f,m);assert f.creates==1
+    f,m,_=fixture();tick(f,m);f.bad_h_echo=True
+    result=tick(f,m)
+    assert result.error is not None and f.closes==1
+    return {'legacy_chord_only_factory_works_when_new_scope_is_missing':True,
+            'requested_H_scope_requires_positive_second_boolean_readback':True,
+            'wrong_false_scope_echo_is_also_rejected_to_protect_native_menu':True,
+            'failed_scope_does_not_retry_construction_or_fire_actions':True}
+
+
+def h_scope_native_readback_and_lifecycle():
+    f,m,_=fixture(native=True);f.ctx.h_controls_scope_ready=True;tick(f,m)
+    protected=h_mappings(f,'Right');created=len(f.objects)
+    for _ in range(20):tick(f,m)
+    assert f.adds==1 and f.removes==0 and len(f.objects)==created
+    m.reset();assert all(abs(v.Action.Triggers[1].ActuationThreshold-h_off_threshold(v))<1e-6 for v in protected)
+    assert f.removes==0 and not m.readiness().h_controls_scope
+    tick(f,m);assert f.adds==1 and m.readiness().h_controls_scope
+    tick_nil=m.tick(None,f.callback)
+    assert tick_nil.error is None and not m.readiness().h_controls_scope
+    assert all(abs(v.Action.Triggers[1].ActuationThreshold-h_off_threshold(v))<1e-6 for v in protected)
+    tick(f,m);f.ctx.singlehand_identity='replacement';tick(f,m)
+    assert f.adds==2 and f.removes==1
+    m.discard();m.discard();assert f.removes==2 and not m.readiness().h_controls_scope
+    f,m,_=fixture(native=True);tick(f,m);f.reject_h_scope=True;f.ctx.h_controls_scope_ready=True
+    result=tick(f,m)
+    assert result.error is not None and f.active_context is None and f.removes==1 and actions(f)==[]
+    f,m,_=fixture(native=True);f.ctx.h_controls_scope_ready=True;tick(f,m)
+    h_mappings(f,'Right')[0].Action.Triggers[1].ActuationThreshold=.5
+    tick(f,m)
+    assert not m.readiness().consumer_ready and not m.readiness().h_controls_scope and actions(f)==[]
+    return {'one_owned_context_is_idempotent_across_twenty_frames':True,
+            'reset_and_unknown_context_disable_H_scope_without_reallocating':True,
+            'identity_replacement_and_discard_remove_only_the_owned_generations_once':True,
+            'H_Down_threshold_write_failure_rolls_back_context':True,
+            'external_H_trigger_threshold_mutation_loses_readiness_before_actions':True}
+
+
 def reflected_interface_contract():
     for name in ('AddMappingContext','RemoveMappingContext','HasMappingContext'):
         f,m,_=fixture(native=True)
@@ -288,9 +432,13 @@ for name,fn in [('Demo_A_combo_stick_press_edges',Demo_edges_and_repeat),
                 ('state_recovery_and_Trigger_scope',state_recovery_and_trigger_scope),
                 ('initial_hold_failure_and_callback_exception',initial_hold_failure_and_exception),
                 ('reset_shared_Grip_consumer_and_discard',reset_shared_consumer_and_discard),
-                ('actual_native_six_mapping_Chord_constructor',native_context_shape_and_gate),
+                ('actual_native_ten_mapping_Chord_constructor',native_context_shape_and_gate),
                 ('actual_native_constructor_failure_rollback',native_construction_failure_rollback),
                 ('callable_FName_and_invalid_constructor_contract',callable_FName_contract),
+                ('H_scope_primary_axis_Trigger_keys_and_native_pass_through_gates',h_scope_native_keys_and_pass_through_gates),
+                ('H_scope_camera_fire_menu_and_primary_release_reentry',h_scope_fire_release_and_reentry),
+                ('H_scope_positive_echo_and_legacy_factory_compatibility',h_scope_factory_echo_and_legacy_compatibility),
+                ('H_scope_native_readback_context_idempotence_and_cleanup',h_scope_native_readback_and_lifecycle),
                 ('reflected_interface_with_TrivialObject_members',reflected_interface_contract)]:
     try:cases.append({'name':name,'passed':True,'details':fn()})
     except Exception as exc:

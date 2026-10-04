@@ -16,6 +16,9 @@ local adapter=dofile(directory..'adapter.lua').open(math3d,config,log)
 local input=dofile(directory..'input.lua').open(config,log)
 local tracking=dofile(directory..'tracking.lua').open(config,log)
 local controls=dofile(directory..'pov_controls.lua').open(config,log)
+local rotation=dofile(directory..'view_rotation.lua').open(config,log)
+local pose_adapter=dofile(directory..'pose_adapter.lua').open(config,log)
+local pose=dofile(directory..'pose_controls.lua').open(config,log)
 local singlehand=dofile(directory..'singlehand.lua').open(config,log)
 if config.singlehand and config.singlehand.enabled==true then
     -- One context owns native Grip blocking and the same-hand Trigger chord.
@@ -39,6 +42,7 @@ end
 local function reset()
     -- Old-world component pointers are discarded, never restored into a new map.
     if touch then touch.discard();touch_adapter.discard()end
+    rotation.discard();pose.discard();pose_adapter.discard()
     singlehand.discard();grip.discard();dance.discard();controls.reset(nil);tracking.discard();input.reset();controller.reset();adapter.reset()
 end
 if type(RegisterLoadMapPostHook)=='function' then RegisterLoadMapPostHook(reset) end
@@ -57,10 +61,15 @@ local function prepared(ctx)
     ctx.calibrated=controller.is_calibrated(ctx)
     ctx.tracking_ready=tracking.ready(ctx)
     ctx=adapter.input_context(ctx)
+    if not ctx then return nil end
+    ctx=pose_adapter.context(ctx)
+    ctx.h_controls_scope_ready=ctx.pose_allowed==true or ctx.view_rotation_allowed==true
+    -- H stick axes now belong to animation controls. Never also snap-turn POV.
+    ctx.pose_stick_owned=ctx.h_controls_scope_ready==true
     ctx.grip_active=grip.readiness().grabbing==true
     ctx.singlehand_suppress_grip=singlehand.readiness().suppress_grip==true
-    ctx.before_menu=function()grip.reset(ctx) end
-    ctx.menu_toggle=function(right)grip.reset(ctx);return dance.toggle(ctx,right) end
+    ctx.before_menu=function()grip.reset(ctx);rotation.reset();pose.reset() end
+    ctx.menu_toggle=function(right)grip.reset(ctx);rotation.reset();pose.reset();return dance.toggle(ctx,right) end
     return ctx
 end
 LoopInGameThreadAfterFrames(1,function()
@@ -75,7 +84,7 @@ LoopInGameThreadAfterFrames(1,function()
         singlehand.tick(ctx,function(_,action)
             if touch then touch.reset()end
             input_changed=true -- re-observe even if an interface fails after mutation
-            grip.reset(ctx);controls.reset(ctx)
+            grip.reset(ctx);controls.reset(ctx);rotation.reset();pose.reset()
             local current=prepared(adapter.observe())
             if not current then return false end
             if action=='menu' then
@@ -97,6 +106,17 @@ LoopInGameThreadAfterFrames(1,function()
             tracking.tick(ctx)
             ctx=prepared(ctx)
         elseif ctx then ctx.singlehand_suppress_grip=singlehand.readiness().suppress_grip==true end
+        if ctx and singlehand.readiness().h_controls_scope~=true then
+            -- Raw H polling must not compete with unconsumed native actions.
+            ctx.pose_allowed=false;ctx.view_rotation_allowed=false;ctx.pose_stick_owned=false
+        end
+        local turned=rotation.tick(ctx)
+        if turned.moved then
+            if touch then touch.reset()end
+            grip.reset(ctx)
+            ctx=prepared(adapter.observe())
+        end
+        pose.tick(ctx)
         local result=controls.tick(ctx)
         if touch and (result.moved or result.menu_requested)then touch.reset()end
         if result.menu_requested then grip.reset(ctx) end
@@ -151,4 +171,4 @@ if config.shortcuts then
     bind(config.toggle_key,'toggle');bind(config.cycle_key,'cycle');bind(config.recenter_key,'recenter')
     bind(config.menu_key,'menu')
 end
-log('v0.5.3 candidate loaded. Native Playtest VR: reflected input and command entry points, owner-based camera calibration, Demo single-hand controls and bounded touch haptics. B/Y native exit retained. No keyboard required. Headset/input consumption unverified.')
+log('v0.6.0 candidate loaded. Native Playtest VR: three-axis Grip, H stick pose/speed and Trigger hand-yaw controls. B/Y native exit retained. No keyboard required. Headset/input consumption unverified.')

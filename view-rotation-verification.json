@@ -1,0 +1,91 @@
+{
+  "scope": "Actual Lua state machine and adapter callbacks; reflected native-clock, local-owner, motion-controller and transform fixtures",
+  "passed": true,
+  "cases": [
+    {
+      "name": "release_hysteresis_baseline",
+      "passed": true,
+      "details": {
+        "legacy_config_defaults_enabled": true,
+        "initial_hold_requires_release": true,
+        "Trigger_hysteresis_and_first_baseline_do_not_jump": true
+      }
+    },
+    {
+      "name": "yaw_wrap_clamp_and_discontinuity",
+      "passed": true,
+      "details": {
+        "shortest_signed_yaw_wrap": true,
+        "gain_two_and_max_fifteen_degrees": true,
+        "clamp_discards_debt_and_tracking_jump_requires_release": true
+      }
+    },
+    {
+      "name": "mode_menu_tracking_Grip_lifecycle",
+      "passed": true,
+      "details": {
+        "menu_tracking_dance_H_scope_permission_and_mode_restore_require_release": true,
+        "any_primary_Grip_down_blocks_rotation_combo_priority_preserved": true,
+        "pose_tracking_recovery_requires_release": true
+      }
+    },
+    {
+      "name": "clock_external_yaw_binding",
+      "passed": true,
+      "details": {
+        "stalled_reverse_or_large_gap_no_accumulated_compensation": true,
+        "external_Pawn_yaw_and_world_binding_change_require_release": true
+      }
+    },
+    {
+      "name": "primary_hand_and_cleanup",
+      "passed": true,
+      "details": {
+        "Right_and_Left_read_only_selected_Trigger_and_Grip": true,
+        "reset_discard_no_write_and_disabled_no_input_poll": true
+      }
+    },
+    {
+      "name": "malformed_config_and_native_failure",
+      "passed": true,
+      "details": {
+        "invalid_config_NaN_pose_missing_clock_and_API_fail_closed": true,
+        "callback_throw_after_write_preserves_moved_for_main_reobserve": true,
+        "noncallable_FName_no_fake_string_keys": true
+      }
+    },
+    {
+      "name": "actual_adapter_relative_sample_full_eye_pivot",
+      "passed": true,
+      "details": {
+        "native_real_time_UFunction_explicit_receiver": true,
+        "selected_MC_relative_yaw_only_other_hand_absent": true,
+        "H_free_and_POV_rotate_full_Pawn_transform_around_eye_without_world_eye_drift": true,
+        "Scene_HMD_operation_flag_scale_and_native_POV_wrapper_preserved": true
+      }
+    },
+    {
+      "name": "actual_adapter_live_guards_clock_isolation",
+      "passed": true,
+      "details": {
+        "live_native_ownership_world_ViewTarget_menu_dance_tracking_blend_grab_H_guard_before_write": true,
+        "idle_Grip_preserved_and_missing_reflected_clock_only_disables_Trigger_rotation": true
+      }
+    },
+    {
+      "name": "actual_module_with_adapter",
+      "passed": true,
+      "details": {
+        "actual_module_plus_actual_adapter_Hfree_and_POV": true,
+        "own_turn_readback_not_misidentified_as_external_change": true
+      }
+    }
+  ],
+  "source_sha256": {
+    "view_rotation.lua": "b2a0c74dce6bda7f1f8a13f521fe5f74e3dcc34a57fd70fd196f7a798c1e39d0",
+    "adapter.lua": "a4c4df74e03c08fc83ffee823ca4ff52b65d0824d4fd8635195ddeeed9674af4",
+    "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
+  },
+  "source_unchanged_during_verification": true,
+  "limits": "Offline behavior and callback contracts only; no game, headset, hardware, native Enhanced Input consumption or comfort outcome verified."
+}
