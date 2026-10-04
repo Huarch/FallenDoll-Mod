@@ -1,0 +1,12 @@
+{
+  "mod_name": "fd_skip_startup",
+  "version": "1.0",
+  "main_sha256": "510cb8ac9fa9f13dc67575c75a66da5c18df59467b61396e0c97bb7e0fe1dda7",
+  "runtime_verified": true,
+  "desktop_verified": true,
+  "vr_verified": true,
+  "verification_basis": {
+    "desktop": "runtime log and user confirmation",
+    "vr": "user confirmation"
+  }
+}
