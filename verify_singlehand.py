@@ -48,14 +48,28 @@ end
 function subsystem:HasMappingContext(context,out)
  assert(type(out)=='table');return f.active_context==context
 end
+f.subsystem=subsystem;f.interface_calls={AddMappingContext=0,RemoveMappingContext=0,HasMappingContext=0}
+local interface={}
+for name in pairs(f.interface_calls)do
+ interface[name]=subsystem[name]
+ subsystem[name]=object('TrivialObject') -- UE4SS interface-member lookup is not callable.
+end
 local getter=object('Getter')
 setmetatable(getter,{__call=function(_,actual_library,actual_pc,class)
  assert(actual_library==library and actual_pc==pc);return subsystem
 end})
 function StaticFindObject(path)
+ if path==f.missing_interface then return nil end
  if path=='/Script/Engine.Default__SubsystemBlueprintLibrary'then return library end
  if path=='/Script/Engine.SubsystemBlueprintLibrary:GetLocalPlayerSubSystemFromPlayerController'then return getter end
- if not f.classes[path]then f.classes[path]=object(path)end
+ if not f.classes[path]then
+  local o=object(path);f.classes[path]=o
+  local name=path:match('^/Script/EnhancedInput%.EnhancedInputSubsystemInterface:(.+)$')
+  if interface[name]then setmetatable(o,{__call=function(_,owner,...)
+   assert(owner==subsystem,'interface UFunction must receive the local subsystem owner')
+   f.interface_calls[name]=f.interface_calls[name]+1;return interface[name](owner,...)
+  end})end
+ end
  return f.classes[path]
 end
 function StaticConstructObject(class,outer,...)
@@ -212,6 +226,8 @@ def native_context_shape_and_gate():
     chord.ChordAction=f.ctx.pc;combo(f,m)
     assert actions(f)==[] and m.readiness().consumer_ready==False
     m.discard();assert f.removes==1
+    assert f.interface_calls.AddMappingContext==1 and f.interface_calls.RemoveMappingContext==1
+    assert f.interface_calls.HasMappingContext>1
     return {'actual_native_constructor_creates_six_expected_mappings_and_consumption_flags':True,
             'Trigger_has_reflected_ChordAction_and_Down_threshold_readback':True,
             'menu_gate_changes_0_8_to_1_1_and_restores_without_context_readd':True,
@@ -255,6 +271,17 @@ def callable_FName_contract():
             'uncallable_or_invalid_Name_rejected_before_mapping_polling_and_actions':True}
 
 
+def reflected_interface_contract():
+    for name in ('AddMappingContext','RemoveMappingContext','HasMappingContext'):
+        f,m,_=fixture(native=True)
+        f.missing_interface='/Script/EnhancedInput.EnhancedInputSubsystemInterface:'+name
+        result=tick(f,m)
+        assert result.error is not None and f.creates==0 and f.adds==0 and not list(f.queries.keys())
+    return {'noncallable_subsystem_members_are_default_in_all_native_cases':True,
+            'reflected_UFunctions_receive_exact_subsystem_and_cover_add_query_cleanup':True,
+            'missing_interface_entrypoint_refused_before_construction_or_polling':True}
+
+
 cases=[]
 for name,fn in [('Demo_A_combo_stick_press_edges',Demo_edges_and_repeat),
                 ('selected_hand_and_B_Y_native_preservation',selected_hand_and_native_buttons),
@@ -263,7 +290,8 @@ for name,fn in [('Demo_A_combo_stick_press_edges',Demo_edges_and_repeat),
                 ('reset_shared_Grip_consumer_and_discard',reset_shared_consumer_and_discard),
                 ('actual_native_six_mapping_Chord_constructor',native_context_shape_and_gate),
                 ('actual_native_constructor_failure_rollback',native_construction_failure_rollback),
-                ('callable_FName_and_invalid_constructor_contract',callable_FName_contract)]:
+                ('callable_FName_and_invalid_constructor_contract',callable_FName_contract),
+                ('reflected_interface_with_TrivialObject_members',reflected_interface_contract)]:
     try:cases.append({'name':name,'passed':True,'details':fn()})
     except Exception as exc:
         cases.append({'name':name,'passed':False,'error':str(exc),'traceback':traceback.format_exc()})

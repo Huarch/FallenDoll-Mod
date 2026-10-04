@@ -81,8 +81,7 @@ LoopInGameThreadAfterFrames(1,function()
             if action=='menu' then
                 if current.in_dance then return dance.toggle(current,config.singlehand.hand=='Right') end
                 if current.menu_ready~=true then return false end
-                current.pawn:ToggleMenu(config.singlehand.hand=='Right')
-                return true
+                return adapter.menu_command(current,config.singlehand.hand=='Right')
             end
             if current.in_dance then
                 if action=='cycle' and not dance.active() then return adapter.dance_command(current) end
@@ -152,4 +151,4 @@ if config.shortcuts then
     bind(config.toggle_key,'toggle');bind(config.cycle_key,'cycle');bind(config.recenter_key,'recenter')
     bind(config.menu_key,'menu')
 end
-log('v0.5.2 candidate loaded. Native Playtest VR: owner-based VR helper binding, callable FName compatibility, Demo single-hand controls and bounded touch feedback. B/Y native exit retained. No keyboard required. Headset/input consumption unverified.')
+log('v0.5.3 candidate loaded. Native Playtest VR: reflected input and command entry points, owner-based camera calibration, Demo single-hand controls and bounded touch haptics. B/Y native exit retained. No keyboard required. Headset/input consumption unverified.')

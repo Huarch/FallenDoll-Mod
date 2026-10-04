@@ -69,15 +69,16 @@ manager.bInPOV=true;manager.PovComp=object('POV',world);manager.PovComp.POVCurre
 manager.PovComp.PovAnimInstanceList={}
 function manager.PovComp.PovAnimInstanceList:GetArrayNum()return 1 end
 function manager.PovComp.PovAnimInstanceList:ForEach(fn)fn(0,{get=function()return participant end})end
-function pawn:ToggleMenu(right)
+local function native_menu(right)
  event('native.menu');f.native_menu=(f.native_menu or 0)+1
- if f.menu then f.menu.bVisible=not f.menu.bVisible end
+ if f.menu and not f.menu_decline then f.menu.bVisible=not f.menu.bVisible end
 end
-function pawn:GrabEnd()event('native.grab_end');self.GrabIndex=0;f.drag=false;f.revision=f.revision+1 end
-function pawn:GrabStart(index)event('native.grab_start');self.GrabIndex=index;f.drag=true end
-function pawn:Grabing(index)event('native.grabbing');f.revision=f.revision+1 end
+local function native_grab_end()event('native.grab_end');pawn.GrabIndex=0;f.drag=false;f.revision=f.revision+1 end
+pawn.ToggleMenu=object('UnreflectedHelper',world);pawn.GrabEnd=object('UnreflectedHelper',world)
+pawn.GrabStart=object('UnreflectedHelper',world);pawn.Grabing=object('UnreflectedHelper',world)
+pawn.IsValidMoveLocation=object('UnreflectedHelper',world)
 function pawn:SetActorHiddenInGame(value)event('native.hidden');self.bHidden=value end
-function pawn:PawnRotate(value)event('native.turn');f.revision=f.revision+1 end
+pawn.PawnRotate=object('UnreflectedHelper',world)
 function manager:VR_POV_Leave()event('native.leave');self.bInPOV=false end
 function manager:VR_POV_Enter()event('native.enter');self.bInPOV=true end
 function manager:VR_POV_Change()event('native.cycle')end
@@ -104,11 +105,15 @@ end
 manager.IMC_Default=object('IMC_Default',world)
 local subsystem=object('EnhancedInputSubsystem',world)
 f.default_active=false
-function subsystem:HasMappingContext(mapping,outpriority)
- assert(mapping==manager.IMC_Default and type(outpriority)=='table','mapping query contract mismatch')
+subsystem.HasMappingContext=object('TrivialObject',world) -- Interface member is not callable.
+local mapping_query=object('MappingQuery',world)
+setmetatable(mapping_query,{__call=function(_,receiver,mapping,outpriority)
+ assert(receiver==subsystem and mapping==manager.IMC_Default and type(outpriority)=='table'
+  and next(outpriority)==nil,'explicit mapping query receiver/out contract mismatch')
+ f.mapping_query_calls=(f.mapping_query_calls or 0)+1
  if f.default_unknown then error('subsystem unavailable')end
  return f.default_active
-end
+end})
 local library=object('SubsystemLibrary',world)
 local subsystemclass=object('SubsystemClass',world)
 local getter=object('SubsystemGetter',world)
@@ -119,11 +124,38 @@ end})
 local xr=object('XR',world)
 function xr:IsHeadMountedDisplayEnabled()return true end
 function xr:HasValidTrackingPosition()return true end
+local input_wrappers={}
+for name,action in pairs({
+ ['InpActEvt_IA_Menu_Open_Left_K2Node_EnhancedInputActionEvent_43']=function()native_menu(false)end,
+ ['InpActEvt_IA_Menu_Open_Right_K2Node_EnhancedInputActionEvent_42']=function()native_menu(true)end,
+ ['InpActEvt_IA_Move_Grab_Left_K2Node_EnhancedInputActionEvent_5']=native_grab_end,
+ ['InpActEvt_IA_Move_Grab_Right_K2Node_EnhancedInputActionEvent_2']=native_grab_end,
+})do
+ local fn=object('InputWrapper',world)
+ setmetatable(fn,{__call=function(_,receiver,value,elapsed,triggered,source)
+  assert(receiver==pawn and type(value)=='table' and next(value)==nil and elapsed==0 and triggered==0 and source==nil,'reflected input wrapper parameters mismatch')
+  f.last_input_wrapper=name;action()
+ end});input_wrappers['/Script/Angelscript.A_VR_MainPawn:'..name]=fn
+end
+local collision_library=object('CollisionLibrary',world)
+local collision_trace=object('CollisionTrace',world)
+setmetatable(collision_trace,{__call=function(_,receiver,...)
+ assert(receiver==collision_library,'wrong SphereTrace CDO')
+ if f.sphere_trace then return f.sphere_trace(...)end
+ return false
+end})
 function StaticFindObject(path)
+ if input_wrappers[path]then return f.missing_wrapper~=path and input_wrappers[path]or nil end
+ if path=='/Script/Engine.Default__KismetSystemLibrary'then if f.missing_collision then return nil end;return collision_library end
+ if path=='/Script/Engine.KismetSystemLibrary:SphereTraceSingleForObjects'then if f.missing_collision then return nil end;return collision_trace end
  if path:find('Default__HeadMountedDisplayFunctionLibrary',1,true)then return xr end
  if path=='/Script/Engine.Default__SubsystemBlueprintLibrary'then return library end
  if path=='/Script/Engine.SubsystemBlueprintLibrary:GetLocalPlayerSubSystemFromPlayerController'then return getter end
  if path=='/Script/EnhancedInput.EnhancedInputLocalPlayerSubsystem'then return subsystemclass end
+ if path=='/Script/EnhancedInput.EnhancedInputSubsystemInterface:HasMappingContext'then
+  if f.mapping_reflection_missing then return nil end
+  return mapping_query
+ end
  return {path=path,IsValid=function()return true end}
 end
 function FindAllOf(name)
@@ -179,6 +211,8 @@ local function attach_grip(ctx)
  ctx.singlehand_tracked=f.hand_tracked;ctx.singlehand_allowed=ctx.tracking==true
  ctx.menu_allowed=ctx.in_dance==true and f.dance_allowed or ctx.in_dance~=true
  ctx.menu_ready=ctx.menu_allowed
+ ctx.menu_command=function(right)native_menu(right);return true end
+ ctx.stop_grab=function()native_grab_end();return true end
  return ctx
 end
 local function context()
@@ -213,6 +247,8 @@ local adapter={
   return ctx~=nil
  end,
  dance_command=function(ctx,action)event('adapter.dance_command.'..(action or 'cycle'),ctx);f.dance_camera=(f.dance_camera or 0)+1;return true end,
+ menu_command=function(ctx,right)return ctx.menu_command(right)end,
+ stop_grab=function(ctx)return ctx.stop_grab()end,
 }
 local controller={
  step=function(ctx)event('controller.step',ctx);if f.fail_step then error('calibration failed')end end,
@@ -495,16 +531,16 @@ def actual_controls_not_ready_gate():
             'uncalibrated_menu_request_allowed_without_unhide_or_grip':True}
 
 def actual_drag_gesture_reset():
-    # Keep the reversible legacy configuration covered independently of the
-    # new default consumer; modern ownership is exercised below.
+    # Unreflected legacy helpers must not be replayed by the compatibility path.
     f,_=fixture(actual_controls=True,grip_enabled=False)
     f.frame();f.analog.OculusTouch_Left_Grip_Axis=1;f.frame()
-    assert f.pawn.GrabIndex==1 and f.drag
+    assert f.pawn.GrabIndex==0 and not f.drag
+    assert not any(x.startswith('native.grab') for x in events(f))
     f.gesture=True;f.frame()
-    assert f.pawn.GrabIndex==0 and not f.drag and f.recenter_ctx.revision==2
-    order=events(f);end=order.index('native.grab_end');recenter=order.index('controller.recenter')
-    assert end<recenter and 'adapter.observe' in order[end:recenter]
-    return {'actual_controls_GrabStart_Grabing_GrabEnd_executed':True,'gesture_fresh_observation_after_drag_release':True}
+    assert f.pawn.GrabIndex==0 and not f.drag and f.recenter_ctx is not None
+    order=events(f);recenter=order.index('controller.recenter')
+    assert 'controls.reset' in order[:recenter] and 'adapter.observe' in order[:recenter]
+    return {'unreflected_legacy_Grab_helpers_never_called':True,'gesture_remains_available_with_fresh_context':True}
 
 def actual_controller_readiness():
     lua=LuaRuntime(unpack_returned_tuples=True)
@@ -537,7 +573,13 @@ def actual_adapter_input_context():
     assert c.menu_open==False and c.default_input_active==False and c.in_h_mode==True
     f.default_active=True;assert a.input_context(a.observe()).default_input_active==True
     f.default_unknown=True;assert a.input_context(a.observe()).default_input_active is None
-    f.default_unknown=False;f.menu.bVisible=True
+    f.default_unknown=False;f.mapping_reflection_missing=True
+    count=f.mapping_query_calls
+    assert a.input_context(a.observe()).default_input_active is None and f.mapping_query_calls==count
+    f.mapping_reflection_missing=False;f.default_active=1
+    assert a.input_context(a.observe()).default_input_active is None
+    f.default_active=False;assert a.input_context(a.observe()).default_input_active==False
+    f.menu.bVisible=True
     assert a.input_context(a.observe()).menu_open==True
     f.menu.bVisible=False;f.menu.Widget.collision=1
     assert a.input_context(a.observe()).menu_open==True # Closing animation still collides.
@@ -551,7 +593,9 @@ def actual_adapter_input_context():
     assert a.input_context(a.observe()).menu_open==False
     assert a.input_context(None) is None
     return {'default_config_POV_controls_scans_native_menu':True,'closing_collision_hover_drag_unknown_keep_menu_blocking':True,
-            'local_subsystem_default_mapping_boolean_and_unknown_propagated':True,'nil_context_supported':True}
+            'local_subsystem_default_mapping_boolean_and_unknown_propagated':True,'nil_context_supported':True,
+            'noncallable_interface_member_bypassed_by_explicit_UFunction_receiver':True,
+            'missing_reflection_native_error_or_nonboolean_remain_unknown_then_recover':True}
 
 def actual_menu_transition_fresh():
     f,_=fixture(actual_adapter=True,actual_controls=True)

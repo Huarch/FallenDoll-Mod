@@ -38,6 +38,12 @@ f.subsystem=object({
     end,
     HasMappingContext=function(_,c)return f.contexts[c.address]==true end,
 })
+f.interface_calls={AddMappingContext=0,RemoveMappingContext=0,HasMappingContext=0}
+local interface={}
+for name in pairs(f.interface_calls)do
+ interface[name]=f.subsystem[name]
+ f.subsystem[name]=object({kind='TrivialObject'})
+end
 local found={}
 local known={
     ['/Script/EnhancedInput.InputMappingContext']=true,
@@ -52,6 +58,7 @@ local known={
 }
 function StaticFindObject(path)
     assert(known[path],'unknown reflection path: '..path)
+    if path==f.missing_interface then return nil end
     if f.fail=='missing_reflection' and path=='/Script/EnhancedInput.InputAction' then return nil end
     if not found[path] then
         local o=object({path=path})
@@ -60,6 +67,11 @@ function StaticFindObject(path)
                 assert(pc.address==f.pc.address,'wrong local player');return f.subsystem
             end})
         end
+        local name=path:match('^/Script/EnhancedInput%.EnhancedInputSubsystemInterface:(.+)$')
+        if interface[name]then setmetatable(o,{__call=function(_,owner,...)
+            assert(owner==f.subsystem,'interface UFunction must receive exact local subsystem')
+            f.interface_calls[name]=f.interface_calls[name]+1;return interface[name](owner,...)
+        end})end
         found[path]=o
     end
     return found[path]
@@ -132,6 +144,19 @@ return f
 '''
 
 CASES = [
+('Reflected interface functions work despite TrivialObject members and missing entrypoints fail closed', r'''
+f.tick();assert(f.adds==1 and f.mod.readiness().consumer_ready)
+f.tick();f.mod.discard()
+assert(f.interface_calls.AddMappingContext==1 and f.interface_calls.RemoveMappingContext==1)
+assert(f.interface_calls.HasMappingContext>1 and next(f.contexts)==nil)
+for _,name in ipairs({'AddMappingContext','RemoveMappingContext','HasMappingContext'})do
+ f.missing_interface='/Script/EnhancedInput.EnhancedInputSubsystemInterface:'..name
+ f.new();local adds,reads,maps=f.adds,f.reads,#f.maps;local result=f.tick()
+ assert(result.error and f.adds==adds and f.reads==reads and #f.maps==maps)
+ assert(not f.mod.readiness().consumer_ready);f.mod.discard()
+end
+return 'All native fixtures expose noncallable interface members; callable reflected UFunctions validate exact subsystem receiver, query/readiness/cleanup, and reject missing APIs before mapping or polling.'
+'''),
 ('Callable FName and function constructors work; invalid results fail before input mutation', r'''
 local saved=FName
 FName=function(value)return f.name(value)end

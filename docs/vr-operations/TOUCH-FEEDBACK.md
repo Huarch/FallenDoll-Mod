@@ -9,7 +9,7 @@
 - 使用瞬态 `HapticFeedbackEffect_Buffer`，有限样本以零结束，`PlayHapticEffect(..., bLoop=false)` 自动结束。不使用需要后续停振回调的持续 `SetHapticsByValue`。
 - 菜单、手势调整视角、POV 校准未就绪、追踪失效、目标切换、传送/重新居中和明显位置跳变时取消接触状态。恢复后先离开角色，再触碰。
 
-接触查询使用选中手原生 `CollisionSphere` 的实际球心/半径，对本地女性角色的 `GetMainBodyPart()` 主体执行 `K2_SphereOverlapComponent`。每秒刷新一次最多 16 个角色引用，采样最多 30 Hz。只接受有效主体、明确成功的查询、有效骨名和有限接触位置；两角色同时命中时不猜测目标。
+接触查询使用选中手原生 `CollisionSphere` 的实际球心/半径，对本地女性角色的主体执行 `K2_SphereOverlapComponent`。v0.5.2 实际日志证明内部 `GetMainBodyPart()` 未开放反射；v0.5.3 从角色已有 `U_AC_Suit.MainMesh` 或角色 `BodyParts` 首项获取主体，与内部函数前两个选择分支相同。每次使用检查组件类型、所属和同世界，不任选服装或猜测未确认的标签备用路径。每秒刷新一次最多 16 个角色引用，采样最多 30 Hz。只接受有效主体、明确成功的查询、有效骨名和有限接触位置；两角色同时命中时不猜测目标。
 
 这是主体 Mesh 接触反馈，不是原软组织的实际受力测量。衣服/主体配置和 UE4SS 输出参数兼容性会影响命中；没有命中不会用最近骨距离制造反馈。原碰撞球和身体物理开关保持原样。
 
@@ -27,7 +27,7 @@ Playtest 的 VR 预览管理器 `ChangeCharacter` 是空实现，不能依赖桌
 4. IdleManager 的 `currentState=1`，是原 `IsNormalIdlePlaying` 的保守子集。原函数是 void＋bool 输出参数，本候选不依赖不确定的 bool-out 封送，也不扩大到状态 2。
 5. 对应已有 montage 列表非空。
 
-通过后设置原 AnimType 并调用已有 IdleManager 的 `PlayTouch(false)`。成功动作及结束回待机由原状态机管理；不强停当前动作，不调测试管理器 `PlayTouchPart`、完整桌面 `TouchCharacter`、账号好感代理或镜头覆盖。这是新 VR 触碰入口，沿用原待机状态约束，不依赖桌面预览管理器的触摸许可字段。
+当前构建的 IdleManager `PlayTouch(false)` 未标记为 UFunction，缺少安全的本地角色反射入口，因此本版尚不能提供新增角色反应，新增反馈以震动为主。预留的反应路径只有在原入口开放反射时才会被调用；缺少或调用失败返回拒绝，不关闭接触震动。通过时设置原 AnimType，成功动作及结束回待机由原状态机管理；不强停当前动作，不借用测试关卡脚本、`PlayTouchPart`、完整桌面 `TouchCharacter`、账号好感代理或镜头覆盖。
 
 原 `PlayTouch` 可能显示/清理角色已有道具，这是原待机动画行为，不能承诺只改变表情。原 `PlayFirstMontage` 没有读取 Exp 参数；本候选不新增独立表情系统、配音或兴奋值。动画自带面部曲线需实际确认。小腿和其他未知骨名目前不新增角色动作；有效主体接触仍可震动。
 

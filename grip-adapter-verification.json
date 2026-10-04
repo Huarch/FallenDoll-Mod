@@ -1,12 +1,12 @@
 {
-  "scope": "actual adapter.lua callbacks executed via Lupa; strict local UObject, native FVector-out and transform mocks",
+  "scope": "actual adapter.lua callbacks executed via Lupa; strict local UObject, reflected input wrappers, native sphere-trace FHitResult and transform mocks",
   "passed": true,
   "cases": [
     {
-      "name": "FVector_out_collision_move",
+      "name": "reflected_SphereTrace_collision_move",
       "passed": true,
       "details": {
-        "empty_FVector_out_populated_and_Z100_query_offset_removed": true,
+        "engine_SphereTrace_8cm_object10_location_plus_normal_and_Z100_offset": true,
         "collision_corrected_vector_applied_and_actual_Pawn_read_back": true
       }
     },
@@ -14,7 +14,7 @@
       "name": "invalid_movement_no_write",
       "passed": true,
       "details": {
-        "missing_out_overstep_stale_Pawn_or_other_view_fail_before_write": true,
+        "missing_hit_out_overstep_stale_view_unknown_hit_missing_reflection_or_invalid_normal_fail_before_write": true,
         "native_SetActorLocation_false_rejected": true
       }
     },
@@ -52,6 +52,15 @@
       }
     },
     {
+      "name": "reflected_menu_and_grab_completion",
+      "passed": true,
+      "details": {
+        "Left_Right_true_UFunction_wrapper_and_four_unused_args": true,
+        "internal_ToggleMenu_GrabEnd_are_noncallable_and_never_used": true,
+        "missing_wrapper_owner_change_tracking_or_dance_gate_prevent_side_effects": true
+      }
+    },
+    {
       "name": "owned_ViewTarget_runtime_write_scope",
       "passed": true,
       "details": {
@@ -62,7 +71,7 @@
     }
   ],
   "source_sha256": {
-    "adapter.lua": "6b334412965eefa47f57d506193d814542334fc42923788236c580994f50f1e0",
+    "adapter.lua": "bfa5a4cd642d4572a4e737d3bf494382fe981a73c680711055f7cb0e43250a30",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,

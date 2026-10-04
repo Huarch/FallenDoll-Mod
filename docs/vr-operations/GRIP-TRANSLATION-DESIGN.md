@@ -1,5 +1,7 @@
 # v0.3.0：Grip 平移与摇杆转向
 
+2026-10-04 v0.5.3 修正：本文下方的 `IsValidMoveLocation` 是内部脚本 helper，不能从当前 UE4SS 直接调用。默认 Grip 现用已反射的引擎 SphereTraceSingleForObjects，保持半径 8 cm、对象类型 10、Z+100、命中 Location+Normal／未命中目标位置的原规则。输入 Add／Remove／HasMappingContext 同步改显式接口 UFunction 调用。原辅助 Grab／PawnRotate 补充模式不支持，默认独立主手移动与 POV 摇杆转向保留。
+
 v0.4.0 当前更新见 [单手 Demo 控制设计](SINGLEHAND-DEMO-CONTROLS.md)：主手 Grip／Trigger／A 已统一消费映射；只等待主手释放，只校验主手 Hand＋Aim。下文保留 v0.3.0 的双手基线。
 
 范围是当前校验构建的 Playtest 原生单人 VR、Quest/Oculus Touch。Demo 的实用分工作为参考，Demo 的全局双手状态等缺陷不照搬。游戏和头显测试尚未完成。

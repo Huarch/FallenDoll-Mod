@@ -17,14 +17,11 @@ local function obj(t)t.IsValid=function()return true end;return t end
 local hand=obj({IsTracked=function()return true end})
 local pawn=obj({GrabIndex=0,bOperateDisabled=false,bHidden=true,L_MC_Hand=hand,R_MC_Hand=hand})
 pawn.SetActorHiddenInGame=function(self,hidden)visibility_events[#visibility_events+1]=hidden;self.bHidden=hidden end
-pawn.GrabStart=function(self,index)events[#events+1]='start'..index;self.GrabIndex=index end
-pawn.Grabing=function(self,index)assert(index==self.GrabIndex);events[#events+1]='drag'..index end
-pawn.GrabEnd=function(self)events[#events+1]='end'..self.GrabIndex;self.GrabIndex=0 end
-pawn.PawnRotate=function(_,left)events[#events+1]=left and 'turnleft' or 'turnright' end
-pawn.ToggleMenu=function(_,right)events[#events+1]=right and 'menuright' or 'menuleft' end
+pawn.GrabStart={};pawn.Grabing={};pawn.GrabEnd={};pawn.PawnRotate={};pawn.ToggleMenu={}
 local pc=obj({GetInputAnalogKeyState=function(_,key)local name=key.KeyName:ToString();reads=reads+1;read_keys[name]=true;return values[name] or 0 end,
  IsInputKeyDown=function(_,key)local name=key.KeyName:ToString();reads=reads+1;read_keys[name]=true;return values[name]==1 end})
 local ctx={key='localWorld:PC:Pawn:Scene',pc=pc,pawn=pawn,in_pov=true,in_h_mode=true,tracking=true,menu_open=false,target_key='participant1',calibrated=true,tracking_ready=true,default_input_active=false}
+ctx.menu_command=function(right)events[#events+1]=right and 'menuright' or 'menuleft';return true end
 local input=M.open({pov_controls={turn=true}},function()end)
 local function v(hand,part,x)values['OculusTouch_'..hand..'_'..part]=x end
 local function last()return events[#events]end
@@ -38,59 +35,32 @@ check('Held grip/menu/turn on attach must release before acting',function()
  v('Left','Grip_Axis',1);v('Right','Thumbstick_Click',1);v('Right','Thumbstick_X',1)
  input.tick(ctx);assert(#events==0);values={};input.tick(ctx)
 end)
-check('Left grip starts one native drag with index 1 and updates original movement',function()
- v('Left','Grip_Axis',1);local r=input.tick(ctx);assert(last()=='start1' and r.grabbing)
- r=input.tick(ctx);assert(last()=='drag1' and r.moved and r.grabbing)
-end)
-check('Grip hysteresis holds through jitter and releases native drag once',function()
- v('Left','Grip_Axis',0.5);input.tick(ctx);assert(last()=='drag1')
- v('Left','Grip_Axis',0);input.tick(ctx);assert(last()=='end1' and pawn.GrabIndex==0)
- local n=#events;input.tick(ctx);assert(#events==n)
-end)
-check('Right grip uses index 2 and avoids synthetic hand enum guesses',function()
- v('Right','Grip_Axis',1);input.tick(ctx);assert(last()=='start2');v('Right','Grip_Axis',0);input.tick(ctx);assert(last()=='end2')
-end)
 check('Another native owner is neither overwritten nor ended',function()
  pawn.GrabIndex=2;v('Left','Grip_Axis',1);local n=#events;input.tick(ctx);assert(#events==n)
  v('Left','Grip_Axis',0);input.tick(ctx);assert(pawn.GrabIndex==2);pawn.GrabIndex=0
 end)
-check('Thumbstick menu click stops owned drag and invokes native menu once',function()
- v('Left','Grip_Axis',1);input.tick(ctx);assert(last()=='start1')
- v('Right','Thumbstick_Click',1);local r=input.tick(ctx);assert(r.menu_requested and last()=='menuright' and pawn.GrabIndex==0)
- ctx.menu_open=true;local n=#events;input.tick(ctx);assert(#events==n)
- v('Right','Thumbstick_Click',0);input.tick(ctx);v('Right','Thumbstick_Click',1);input.tick(ctx);assert(last()=='menuright')
+check('Legacy internal Grip and turn helpers are refused with a clear reason',function()
+ local messages={};local legacy=M.open({pov_controls={turn=true}},function(v)messages[#messages+1]=v end)
+ values={};ctx.menu_open=false;ctx.grip_active=false;legacy.tick(ctx)
+ local n=#events;v('Left','Grip_Axis',1);local r=legacy.tick(ctx)
+ assert(not r.error and not r.moved and not r.grabbing and #events==n and pawn.GrabIndex==0)
+ values={};legacy.tick(ctx);v('Right','Thumbstick_X',1);r=legacy.tick(ctx)
+ assert(not r.error and not r.moved and #events==n)
+ assert(table.concat(messages,' '):find('legacy native Grip replay unsupported',1,true))
+ assert(table.concat(messages,' '):find('legacy native turn helper is not reflected',1,true))
+ values={};legacy.reset(ctx)
 end)
-check('Closing menu while grip remains held cannot resume an old drag',function()
- ctx.menu_open=false;v('Right','Thumbstick_Click',0);local n=#events;input.tick(ctx);assert(#events==n)
- v('Left','Grip_Axis',0);input.tick(ctx);v('Left','Grip_Axis',1);input.tick(ctx);assert(last()=='start1')
- v('Left','Grip_Axis',0);input.tick(ctx)
-end)
-check('Right joystick uses original PawnRotate for both turn directions',function()
- v('Right','Thumbstick_X',1);assert(input.tick(ctx).moved and last()=='turnright')
- local n=#events;input.tick(ctx);assert(#events==n)
- v('Right','Thumbstick_X',-1);assert(not input.tick(ctx).moved and #events==n)
- v('Right','Thumbstick_X',0);input.tick(ctx)
- v('Right','Thumbstick_X',-1);assert(input.tick(ctx).moved and last()=='turnleft')
- v('Right','Thumbstick_X',0);input.tick(ctx)
+check('Menu callbacks toggle once and missing wrappers never call internal ToggleMenu',function()
+ values={};ctx.menu_open=false;input.reset(ctx);input.tick(ctx)
+ local n=#events;v('Right','Thumbstick_Click',1)
+ assert(input.tick(ctx).menu_requested and #events==n+1 and last()=='menuright')
+ input.tick(ctx);assert(#events==n+1)
+ values={};input.tick(ctx);local saved=ctx.menu_command;ctx.menu_command=nil
+ v('Left','Thumbstick_Click',1);assert(not input.tick(ctx).menu_requested and #events==n+1)
+ ctx.menu_command=saved;values={};input.reset(ctx)
 end)
 check('No Trigger X A Y B or IMC_Default action is read or replayed',function()
  for key in pairs(read_keys)do assert(not key:find('Trigger',1,true) and not key:find('_A_',1,true) and not key:find('_X_',1,true) and not key:find('_B_',1,true) and not key:find('_Y_',1,true))end
-end)
-check('Exit and participant change release only same-binding owned drag',function()
- v('Left','Grip_Axis',1);input.tick(ctx);assert(pawn.GrabIndex==1)
- ctx.target_key='participant2';input.tick(ctx);assert(last()=='end1' and pawn.GrabIndex==0)
- v('Left','Grip_Axis',0);input.tick(ctx);v('Left','Grip_Axis',1);input.tick(ctx)
- ctx.in_pov=false;ctx.target_key=nil;input.tick(ctx);assert(last()=='end1' and pawn.GrabIndex==0)
- ctx.in_pov=true;ctx.target_key='participant2';values={};input.tick(ctx)
-end)
-check('A new world discards the old pointer and never writes its drag state',function()
- v('Left','Grip_Axis',1);input.tick(ctx);local n=#events;assert(pawn.GrabIndex==1)
- ctx.key='newworld:newpawn';input.tick(ctx);assert(#events==n and pawn.GrabIndex==1)
- pawn.GrabIndex=0;values={};input.tick(ctx)
-end)
-check('Tracking loss stops owned drag and rejects further movement',function()
- v('Left','Grip_Axis',1);input.tick(ctx);ctx.tracking=false;input.tick(ctx);assert(last()=='end1')
- local n=#events;input.tick(ctx);assert(#events==n);ctx.tracking=true;values={};input.tick(ctx)
 end)
 check('Invalid analog data fails closed until a fresh POV session',function()
  v('Left','Grip_Axis',0/0);local r=input.tick(ctx);assert(r.error and not input.readiness().active)
@@ -108,10 +78,10 @@ check('Tracking alignment failure refuses drag or unhide but preserves menu fall
  ctx.menu_open=false;ctx.tracking_ready=true;local n=#events;input.tick(ctx);assert(#events==n)
  values={};input.tick(ctx)
 end)
-check('Calibration loss ends owned drag and restores visibility without moving',function()
- v('Left','Grip_Axis',1);input.tick(ctx);assert(pawn.GrabIndex==1 and not pawn.bHidden)
+check('Calibration loss restores owned grip-display visibility without legacy movement',function()
+ ctx.grip_active=true;input.tick(ctx);assert(pawn.GrabIndex==0 and not pawn.bHidden)
  ctx.calibrated=false;input.tick(ctx);assert(pawn.GrabIndex==0 and pawn.bHidden)
- local n=#events;input.tick(ctx);assert(#events==n);ctx.calibrated=true;values={};input.tick(ctx)
+ local n=#events;input.tick(ctx);assert(#events==n);ctx.calibrated=true;ctx.grip_active=false;values={};input.tick(ctx)
 end)
 check('Active or unknown Default mapping never duplicates original grip dispatch',function()
  for _,active in ipairs({true,'unknown'})do
@@ -190,6 +160,33 @@ check('Selected-hand POV turn and no duplicate menu work with unused controller 
   assert(dedicated.tick(single_ctx).moved and turns[1]==30)
   dedicated.tick(single_ctx);assert(#turns==1)
  end
+end)
+check('Partially failed key construction retries with a complete fresh cache after session reset',function()
+ local saved=FName
+ for _,failure_index in ipairs({2,5})do
+  local constructions={};local failed=false
+  FName=setmetatable({},{__call=function(_,name)
+   constructions[#constructions+1]=name
+   if not failed and #constructions==failure_index then failed=true;error('transient FName failure')end
+   return make_name(name)
+  end})
+  values={};ctx.menu_open=false;ctx.in_pov=true;ctx.grip_active=false;pawn.GrabIndex=0
+  ctx.pov_turn=function(degrees)events[#events+1]=degrees<0 and 'turnleft' or 'turnright';return true end
+  local recovering=M.open({grip_controls={enabled=true},pov_controls={turn=true}},function()end)
+  local before=reads;assert(recovering.tick(ctx).error and not recovering.readiness().active)
+  assert(reads==before and #constructions==failure_index)
+  recovering.tick(ctx);assert(#constructions==failure_index) -- Preserve blocked-session behavior.
+  ctx.in_pov=false;recovering.tick(ctx);ctx.in_pov=true
+  local ready=recovering.tick(ctx)
+  assert(not ready.error and recovering.readiness().active and reads>before)
+  assert(#constructions==failure_index+5)
+  assert(constructions[failure_index+1]=='OculusTouch_Left_Grip_Axis')
+  assert(constructions[#constructions]=='OculusTouch_Right_Thumbstick_X')
+  local n=#constructions;v('Right','Thumbstick_X',1)
+  assert(recovering.tick(ctx).moved and last()=='turnright' and #constructions==n)
+  values={};recovering.reset(ctx)
+ end
+ FName=saved;values={}
 end)
 check('Callable FName and function constructors retain Name objects; malformed constructors never poll or act',function()
  local saved=FName;values={};ctx.menu_open=false;ctx.in_pov=true;ctx.grip_active=false;pawn.GrabIndex=0

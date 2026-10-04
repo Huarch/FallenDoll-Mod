@@ -1,5 +1,7 @@
 # Playtest 原生 VR：舞蹈中打开服装菜单的实现契约
 
+2026-10-04 v0.5.3 反射审查修正：下文记录的 PushDanceInput／PopDanceInput、ShowUI／HiddenUI、VR_StepViewIndex、ReassertCurrentPage、RefreshTable、RefreshCharacter 是内部脚本 helper，不能直接 Lua 调用。当前候选通过已注册的 PlayerControllerInputScriptMixinLibrary 管理原两个输入组件，以现有菜单字段和 Timeline 复现原 Show／Hide 生命周期，切机位走原已反射输入回调。衣服页只使用已反射 SetOnSelected_Event 自带刷新广播；不再主动调用 RefreshCharacter。因此打开菜单不保证舞者即时换衣，原服装应用和回舞蹈后的外观需实测。原 ToggleMenu 舞蹈 guard 保留，不以移除 MyDanceSystem 的方式绕过。
+
 调查日期：2026-10-03。范围为当前安装的 Playtest，原生 VR，钢管舞/舞蹈交互。本文给出静态证据和候选实现边界；未启动游戏，未验证真实头显、菜单点选、联网同步或换衣后的实际外观。
 
 ## 当前版本来源

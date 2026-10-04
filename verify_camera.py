@@ -368,10 +368,51 @@ component.PovAnimInstanceList={}
 function component.PovAnimInstanceList:GetArrayNum() return 1 end
 function component.PovAnimInstanceList:ForEach(fn) fn(97,{get=function() return participant end}) end
 manager.PovComp=component;manager.bInPOV=false
-local native_calls={enter=0,leave=0,cycle=0}
-function manager:VR_POV_Enter() native_calls.enter=native_calls.enter+1 end
-function manager:VR_POV_Leave() native_calls.leave=native_calls.leave+1 end
-function manager:VR_POV_Change() native_calls.cycle=native_calls.cycle+1 end
+local native_calls={enter=0,leave=0,cycle=0,dance=0,events={}}
+function manager:VR_POV_Enter() error('non-reflected AS helper must not be called') end
+function manager:VR_POV_Leave() error('non-reflected AS helper must not be called') end
+function manager:VR_POV_Change() error('non-reflected AS helper must not be called') end
+local main=obj('/Script/Angelscript.U_VR_UI_Main')
+local camera_ui=obj('/Script/Angelscript.U_VR_UI_Camera')
+for _,o in ipairs({main,camera_ui})do
+ o.world=world;o.owning=pc
+ function o:GetOwningPlayer()return self.owning end
+end
+pc.VR_MainWidget=main;main.VR_UI_Camera=camera_ui
+local dance=obj('/Script/Angelscript.A_DanceManager');dance.world=world
+local system=obj('DanceSystem');system.world=world;system.PlayerID=72;dance.MyDanceSystem=system
+function dance:VR_StepViewIndex()error('non-reflected dance helper must not be called')end
+local functions={}
+local function reflected(path,callback)
+ local fn=obj('Function');setmetatable(fn,{__call=function(_,...)return callback(...)end})
+ functions[path]=fn;return fn
+end
+reflected('/Script/Angelscript.U_VR_UI_Camera:OnSwitchViewSelected',function(owner,index)
+ assert(owner==camera_ui and index==0,'wrong local native enter UI receiver/argument')
+ native_calls.enter=native_calls.enter+1
+ if native_calls.enter_accept~=false then manager.bInPOV=true end
+end)
+for _,hand in ipairs({'Left','Right'})do
+ local h=hand
+ for _,action in ipairs({'Change','Close'})do
+  local a=action
+  local suffix=a=='Close' and (h=='Right' and '1' or '0') or (h=='Right' and '3' or '2')
+  local event='InpActEvt_IA_POV_'..a..'_'..h..'_K2Node_EnhancedInputActionEvent_'..suffix
+  reflected('/Script/Angelscript.A_VR_HManager:'..event,function(owner,value,elapsed,triggered,source)
+   assert(owner==manager and type(value)=='table' and next(value)==nil and elapsed==0 and triggered==0 and source==nil,
+    'wrong real POV UFunction receiver or parameter shape')
+   native_calls.events[#native_calls.events+1]=event
+   if a=='Close'then native_calls.leave=native_calls.leave+1;manager.bInPOV=false
+   else native_calls.cycle=native_calls.cycle+1 end
+  end)
+ end
+ local event='InputEvent__IA_Menu_Open_'..h
+ reflected('/Script/Angelscript.A_DanceManager:'..event,function(owner,value,elapsed,triggered,source)
+  assert(owner==dance and type(value)=='table' and next(value)==nil and elapsed==0 and triggered==0 and source==nil,
+   'wrong real Dance UFunction receiver or parameter shape')
+  native_calls.events[#native_calls.events+1]=event;native_calls.dance=native_calls.dance+1
+ end)
+end
 local xr=obj('XR');xr.tracked=true
 function xr:IsHeadMountedDisplayEnabled() return true end
 function xr:HasValidTrackingPosition() return self.tracked end
@@ -380,15 +421,18 @@ function FindAllOf(name)
  scans=scans+1
  if name=='A_VR_HManager' then return managers end
  if name=='A_VR_RoomManager' then return rooms end
+ if name=='A_VR_Actor_MainMenu'then return {} end
  error('unexpected class scan '..tostring(name))
 end
 function StaticFindObject(path)
  if path:find('Default__HeadMountedDisplayFunctionLibrary',1,true) then return xr end
+ if path:find(':',1,true)then return functions[path] end
  return {path=path}
 end
 return {world=world,other_world=other_world,pc=pc,pawn=pawn,manager=manager,room=room,custom=custom,
  parent=parent,scene=scene,camera=camera,xr=xr,written=written,native_calls=native_calls,
- scans=function() return scans end, managers=managers}
+ scans=function() return scans end, managers=managers,rooms=rooms,main=main,camera_ui=camera_ui,
+ dance=dance,system=system,functions=functions,obj=obj}
 '''
 
 def adapter_integration():
@@ -426,6 +470,7 @@ def adapter_integration():
     assert ctx.target_key is not None
     assert adapter.command(ctx,'leave') is True and f.native_calls.leave==1
     f.custom.InHMode=True
+    f.manager.bInPOV=True
     ctx=adapter.observe()
     assert adapter.command(ctx,'cycle') is True and f.native_calls.cycle==1
     # Execute adapter-produced callbacks through actual controller too.
@@ -457,6 +502,118 @@ def adapter_integration():
             'owned_VRPawn_and_HManager_owner_changes_revalidated_before_scene_write_and_refresh':True,
             'animation_camera_world_position_plus_native_forward_10_cm':True}
 
+def command_fixture(hand='Right'):
+    f=lua.execute(ADAPTER_FIXTURE)
+    adapter=load_module('adapter.lua').open(math3d,to_lua({
+        'require_valid_tracking':True,'singlehand':{'enabled':True,'hand':hand}}),lambda _:None)
+    adapter.refresh()
+    ctx=adapter.observe()
+    assert ctx is not None
+    return f,adapter,ctx
+
+
+def reflected_pov_commands():
+    events={}
+    for hand in ('Right','Left'):
+        f,adapter,ctx=command_fixture(hand)
+        assert adapter.command(ctx,'enter') is True and f.manager.bInPOV is True
+        ctx=adapter.observe()
+        assert adapter.command(ctx,'cycle') is True
+        assert adapter.command(ctx,'leave') is True and f.manager.bInPOV is False
+        events[hand]=list(f.native_calls.events.values())
+        assert ('Change_'+hand) in events[hand][0]
+        assert ('Close_'+hand) in events[hand][1]
+        assert f.native_calls.enter==1 and f.native_calls.cycle==1 and f.native_calls.leave==1
+    f,adapter,ctx=command_fixture()
+    f.native_calls.enter_accept=False
+    assert adapter.command(ctx,'enter') is False and f.native_calls.enter==1 and f.manager.bInPOV is False
+    return {'selected_hand_real_UFunction_events':events,
+            'enter_uses_local_camera_widget_int_index':True,'native_entry_boolean_readback_required':True,
+            'non_reflected_AS_helpers_throw_if_called':True,
+            'unused_FInputActionValue_table_float_float_nullable_SourceAction_shape_checked':True}
+
+
+def pov_enter_scope():
+    checks=[]
+    for field,value in [('main_class','ClassDefaultObject'),('camera_class','ClassDefaultObject'),
+                        ('main_world','foreign'),('camera_world','foreign'),('main_cdo',None),('camera_cdo',None),
+                        ('main_owner','foreign'),('camera_owner','foreign'),
+                        ('main_missing',None),('camera_missing',None),
+                        ('duplicate_room',None),('duplicate_manager',None)]:
+        f,adapter,ctx=command_fixture()
+        if field=='main_class':f.main['class']=value
+        elif field=='camera_class':f.camera_ui['class']=value
+        elif field=='main_world':f.main.world=f.other_world
+        elif field=='camera_world':f.camera_ui.world=f.other_world
+        elif field=='main_cdo':f.main.world=None
+        elif field=='camera_cdo':f.camera_ui.world=None
+        elif field=='main_owner':f.main.owning=f.pawn
+        elif field=='camera_owner':f.camera_ui.owning=f.pawn
+        elif field=='main_missing':f.pc.VR_MainWidget=None
+        elif field=='camera_missing':f.main.VR_UI_Camera=None
+        else:
+            is_room=field=='duplicate_room'
+            other=f.obj('/Script/Angelscript.A_VR_RoomManager' if is_room else '/Script/Angelscript.A_VR_HManager')
+            other.world=f.world
+            collection=f.rooms if is_room else f.managers
+            collection[2]=other
+        assert adapter.command(ctx,'enter') is False,(field,'unsafe UI/native lookup accepted')
+        assert f.native_calls.enter==0 and f.manager.bInPOV is False
+        checks.append(field)
+    f,adapter,ctx=command_fixture()
+    f.main.owning=None;f.camera_ui.owning=None
+    assert adapter.command(ctx,'enter') is True
+    f,adapter,ctx=command_fixture()
+    for collection,path in [(f.rooms,'/Script/Angelscript.A_VR_RoomManager'),
+                            (f.managers,'/Script/Angelscript.A_VR_HManager')]:
+        other=f.obj(path);other.world=f.other_world;collection[2]=other
+    assert adapter.command(ctx,'enter') is True
+    return {'rejected_before_native_call':checks,'other_world_objects_do_not_make_lookup_ambiguous':True,
+            'null_widget_owning_player_accepted_only_through_exact_local_room_field_chain':True}
+
+
+def missing_pov_reflection():
+    for action,path in [('enter','/Script/Angelscript.U_VR_UI_Camera:OnSwitchViewSelected'),
+                        ('cycle','/Script/Angelscript.A_VR_HManager:InpActEvt_IA_POV_Change_Right_K2Node_EnhancedInputActionEvent_3'),
+                        ('leave','/Script/Angelscript.A_VR_HManager:InpActEvt_IA_POV_Close_Right_K2Node_EnhancedInputActionEvent_1')]:
+        f,adapter,ctx=command_fixture()
+        if action!='enter':f.manager.bInPOV=True;ctx=adapter.observe()
+        f.functions[path]=None
+        try:adapter.command(ctx,action)
+        except Exception as exc:assert 'wrapper unavailable' in str(exc)
+        else:raise AssertionError('missing original UFunction did not fail closed: '+action)
+        assert f.native_calls.enter==0 and f.native_calls.cycle==0 and f.native_calls.leave==0
+    return {'all_three_required_native_entrypoints_missing_fail_without_fallback_to_AS_helper':True}
+
+
+def reflected_dance_commands():
+    events={}
+    for hand in ('Right','Left'):
+        f,adapter,ctx=command_fixture(hand)
+        ctx.in_dance=True;ctx.menu_open=False
+        ctx.dance=to_lua({'manager':f.dance,'system':f.system,'player_id':72,'owned':True})
+        assert adapter.dance_command(ctx) is True and f.native_calls.dance==1
+        events[hand]=f.native_calls.events[1]
+        assert events[hand]=='InputEvent__IA_Menu_Open_'+hand
+    rejected=[]
+    for gate in ('watcher','menu','system_identity','player_id','system_world','manager_world','pc_owner'):
+        f,adapter,ctx=command_fixture()
+        ctx.in_dance=True;ctx.menu_open=False
+        ctx.dance=to_lua({'manager':f.dance,'system':f.system,'player_id':72,'owned':True})
+        if gate=='watcher':ctx.dance.owned=False
+        elif gate=='menu':ctx.menu_open=True
+        elif gate=='system_identity':f.dance.MyDanceSystem=f.pawn
+        elif gate=='player_id':f.system.PlayerID=73
+        elif gate=='system_world':f.system.world=f.other_world
+        elif gate=='manager_world':f.dance.world=f.other_world
+        elif gate=='pc_owner':f.pawn.owner=f.other_world
+        assert adapter.dance_command(ctx) is False and f.native_calls.dance==0,gate
+        rejected.append(gate)
+    return {'selected_hand_native_menu_open_events_cycle_original_dance_camera':events,
+            'existing_local_dancer_identity_and_menu_gates_retained':rejected,
+            'direct_non_reflected_VR_StepViewIndex_never_used':True}
+
+
 case('native_positive_xy_and_origin_minus_88_drift',native_drift)
 case('full_parent_frame_uniform_scale_nonuniform_scene_scale',parent_chain)
 case('preserve_post_entry_6dof_and_head_pitch_roll',physical_delta)
@@ -473,11 +630,15 @@ case('unsupported_nonuniform_parent_rejected',unsupported_parent)
 case('unreasonable_or_invalid_tracking_pose_rejected',bounds)
 case('unreal_rotator_pitch_roll_signs_and_roundtrip',rotator_signs_roundtrip)
 case('adapter_local_world_scope_flags_and_real_write_callbacks',adapter_integration)
+case('real_reflected_pov_wrappers_selected_hand_and_enter_readback',reflected_pov_commands)
+case('native_pov_enter_ui_ownership_world_class_and_unique_lookup',pov_enter_scope)
+case('missing_pov_reflection_does_not_call_non_reflected_helpers',missing_pov_reflection)
+case('real_dance_camera_input_wrappers_and_local_dancer_gates',reflected_dance_commands)
 
-source_hashes={name:hashlib.sha256(data).hexdigest() for name,data in tested_sources.items()}
 unchanged=all((SCRIPTS/name).read_bytes()==data for name,data in tested_sources.items())
 result={'scope':'pure Lua executed via Lupa; independent NumPy affine transform oracle; no game/headset execution',
-        'passed':all(c['passed'] for c in cases) and unchanged,'cases':cases,'source_sha256':source_hashes,
+        'passed':all(c['passed'] for c in cases) and unchanged,'cases':cases,
+        'source_sha256':{name:hashlib.sha256(data).hexdigest() for name,data in tested_sources.items()},
         'source_unchanged_during_verification':unchanged,
         'runtime_api_validation':'Not established by these pure module tests. Adapter reflection and game-thread calls require explicit UFunction contracts or a later runtime test.'}
 OUT.write_text(json.dumps(result,indent=2,ensure_ascii=False),encoding='utf-8')

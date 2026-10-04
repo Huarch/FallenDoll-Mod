@@ -2,8 +2,13 @@
   "passed": true,
   "offline_only": true,
   "actual_lua_executed": true,
-  "count": 32,
+  "count": 33,
   "groups": [
+    {
+      "name": "Reflected interface functions work despite TrivialObject members and missing entrypoints fail closed",
+      "passed": true,
+      "details": "All native fixtures expose noncallable interface members; callable reflected UFunctions validate exact subsystem receiver, query/readiness/cleanup, and reject missing APIs before mapping or polling."
+    },
     {
       "name": "Callable FName and function constructors work; invalid results fail before input mutation",
       "passed": true,
@@ -166,7 +171,7 @@
     }
   ],
   "source_sha256": {
-    "grip_controls.lua": "ee02f003dfbd2033e7e21d8460717de53a0c17d14e8745967862324bd334d1a6",
+    "grip_controls.lua": "d5f01f7fcc4032e394ec471904d484b4fb93f779cbade651d9430ad6a0489bba",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
   },
   "source_unchanged_during_verification": true,

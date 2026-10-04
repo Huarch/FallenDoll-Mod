@@ -4,7 +4,7 @@ import hashlib, json, zipfile, sys
 ROOT=Path(__file__).resolve().parent
 MOD=ROOT/'fd_firstperson_stabilizer'
 FILES=['main.lua','adapter.lua','controller.lua','math3d.lua','config.lua','input.lua','tracking.lua','pov_controls.lua','dance_menu.lua','grip_controls.lua','singlehand.lua','touch_feedback.lua','touch_adapter.lua']
-manifest={'version':'0.5.2-vr-candidate','edition':'Playtest-native-VR',
+manifest={'version':'0.5.3-vr-candidate','edition':'Playtest-native-VR',
           'exe_sha256':'290760a7b8c57d4a841fb3484f3159aec8f3164cb9a797e185c60f851b51f57d',
           'pak02_sha256':'1bd834d1bd5992e8c65436b21687527a53c3ad2e58aa7651e877a876738978ea',
           'pak29_sha256':'c307c372a19451433d83b5d9229e4526eab5ab652c12ca53a44ae994f411caaf',
@@ -16,6 +16,7 @@ manifest={'version':'0.5.2-vr-candidate','edition':'Playtest-native-VR',
           'default_singlehand':True,'default_primary_hand':'Right','default_keyboard_shortcuts':False,
           'default_demo_menu_and_pov_gesture':True,
           'default_touch_haptics':True,'default_permitted_idle_reactions':True,
+          'current_build_idle_reaction_entry_available':False,
           'touch_native_dispatch_verified':False,
           'payload':{'Scripts\\'+name:hashlib.sha256((MOD/'Scripts'/name).read_bytes()).hexdigest() for name in FILES}}
 (ROOT/'package-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
@@ -66,7 +67,7 @@ deliver=['README.md','ANALYSIS.md','Install-Mod.ps1','Uninstall-Mod.ps1','packag
          'pov-controls-verification.json','integration-verification.json','dance-menu-verification.json','dance-adapter-verification.json',
          'installation-verification.json','launcher-verification.json','grip-controls-verification.json','grip-adapter-verification.json','singlehand-verification.json',
          'touch-feedback-verification.json','touch-adapter-verification.json',*launchers]
-package_name='FallenDoll-BetterVR-Playtest-v0.5.2'
+package_name='FallenDoll-BetterVR-Playtest-v0.5.3'
 archive=ROOT/(package_name+'-candidate.zip')
 with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
     for relative in deliver:

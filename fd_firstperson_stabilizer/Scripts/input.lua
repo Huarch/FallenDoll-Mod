@@ -60,17 +60,17 @@ function M.open(config,log)
         assert(valid(subsystem),'current local player Enhanced Input subsystem unavailable')
         -- Validate rollback and query entry points before any input mutation.
         find('/Script/EnhancedInput.InputMappingContext:MapKey')
-        find('/Script/EnhancedInput.EnhancedInputSubsystemInterface:AddMappingContext')
-        find('/Script/EnhancedInput.EnhancedInputSubsystemInterface:RemoveMappingContext')
-        find('/Script/EnhancedInput.EnhancedInputSubsystemInterface:HasMappingContext')
+        local add_context=find('/Script/EnhancedInput.EnhancedInputSubsystemInterface:AddMappingContext')
+        local remove_context=find('/Script/EnhancedInput.EnhancedInputSubsystemInterface:RemoveMappingContext')
+        local has_context=find('/Script/EnhancedInput.EnhancedInputSubsystemInterface:HasMappingContext')
         local context=StaticConstructObject(classes.context,pc,0,0,0)
         assert(valid(context),'transient InputMappingContext construction failed')
         local added=false
         local function remove()
             -- Remove only this newly allocated context; native game mappings stay.
             if added and valid(subsystem) and valid(context) then
-                subsystem:RemoveMappingContext(context,{bIgnoreAllPressedKeysUntilRelease=true,bForceImmediately=true,bNotifyUserSettings=false})
-                assert(subsystem:HasMappingContext(context,{})~=true,'native input context cleanup did not remove the candidate')
+                remove_context(subsystem,context,{bIgnoreAllPressedKeysUntilRelease=true,bForceImmediately=true,bNotifyUserSettings=false})
+                assert(has_context(subsystem,context,{})~=true,'native input context cleanup did not remove the candidate')
             end
             added=false
         end
@@ -127,15 +127,15 @@ function M.open(config,log)
             end
             -- Mark first so a throw after an engine-side add still rolls back.
             added=true
-            subsystem:AddMappingContext(context,priority,{bIgnoreAllPressedKeysUntilRelease=true,bForceImmediately=true,bNotifyUserSettings=false})
+            add_context(subsystem,context,priority,{bIgnoreAllPressedKeysUntilRelease=true,bForceImmediately=true,bNotifyUserSettings=false})
             local found_priority={}
-            assert(subsystem:HasMappingContext(context,found_priority)==true,'new chord InputMappingContext is not active')
+            assert(has_context(subsystem,context,found_priority)==true,'new chord InputMappingContext is not active')
         end)
         if not okay then pcall(remove);error('transient chord mapping preparation failed: '..tostring(problem)) end
         return {profile=profile_name,prepared=true,objects=objects,context=context,
             ready=function()
                 if not added or not valid(pc) or not valid(context) or not valid(subsystem) then return false end
-                if subsystem:HasMappingContext(context,{})~=true then return false end
+                if has_context(subsystem,context,{})~=true then return false end
                 for _,item in ipairs(expected) do
                     if not same(item.chord.ChordAction,item.grip) or item.action.bConsumeInput~=true then return false end
                 end

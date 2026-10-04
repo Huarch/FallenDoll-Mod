@@ -70,9 +70,10 @@ function M.open(math3d,config,log)
         local library=find('/Script/Engine.Default__SubsystemBlueprintLibrary')
         local getter=find('/Script/Engine.SubsystemBlueprintLibrary:GetLocalPlayerSubSystemFromPlayerController')
         find('/Script/EnhancedInput.InputMappingContext:MapKey')
-        find('/Script/EnhancedInput.EnhancedInputSubsystemInterface:AddMappingContext')
-        find('/Script/EnhancedInput.EnhancedInputSubsystemInterface:RemoveMappingContext')
-        find('/Script/EnhancedInput.EnhancedInputSubsystemInterface:HasMappingContext')
+        -- Call reflected interface functions with their explicit subsystem owner.
+        local add_context=find('/Script/EnhancedInput.EnhancedInputSubsystemInterface:AddMappingContext')
+        local remove_context=find('/Script/EnhancedInput.EnhancedInputSubsystemInterface:RemoveMappingContext')
+        local has_context=find('/Script/EnhancedInput.EnhancedInputSubsystemInterface:HasMappingContext')
         local subsystem=getter(library,controller,subsystem_class)
         assert(valid(subsystem),'local Enhanced Input subsystem unavailable')
         local priority=options.mapping_priority or 20000
@@ -85,9 +86,9 @@ function M.open(math3d,config,log)
         local function remove()
             -- This exact newly allocated context is the only removable object.
             if added and valid(subsystem) and valid(context) then
-                subsystem:RemoveMappingContext(context,{bIgnoreAllPressedKeysUntilRelease=true,
+                remove_context(subsystem,context,{bIgnoreAllPressedKeysUntilRelease=true,
                     bForceImmediately=true,bNotifyUserSettings=false})
-                assert(subsystem:HasMappingContext(context,{})~=true,'own Grip context was not removed')
+                assert(has_context(subsystem,context,{})~=true,'own Grip context was not removed')
             end
             added=false
         end
@@ -104,14 +105,14 @@ function M.open(math3d,config,log)
             end
             -- Mark before the engine call, so an exception after Add still removes.
             added=true
-            subsystem:AddMappingContext(context,priority,{bIgnoreAllPressedKeysUntilRelease=true,
+            add_context(subsystem,context,priority,{bIgnoreAllPressedKeysUntilRelease=true,
                 bForceImmediately=true,bNotifyUserSettings=false})
-            assert(subsystem:HasMappingContext(context,{})==true,'owned Grip context is not active')
+            assert(has_context(subsystem,context,{})==true,'owned Grip context is not active')
         end)
         if not okay then pcall(remove);error('Grip consumer preparation failed: '..tostring(problem)) end
         return {profile='touch',prepared=true,ready=function()
             if not valid(controller) or not valid(subsystem) or not valid(context)
-                or subsystem:HasMappingContext(context,{})~=true then return false end
+                or has_context(subsystem,context,{})~=true then return false end
             for _,action in ipairs(actions) do
                 if not valid(action) or action.ValueType~=1 or action.bConsumeInput~=true
                     or action.Triggers==nil or #action.Triggers~=0 then return false end

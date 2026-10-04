@@ -88,12 +88,23 @@ local subsystem=obj({
  RemoveMappingContext=function(_,context)contexts[context.address]=nil;removed=removed+1 end,
  HasMappingContext=function(_,context)return contexts[context.address]==true end,
 })
+local reflected_calls={AddMappingContext=0,RemoveMappingContext=0,HasMappingContext=0}
+local interface={}
+for name in pairs(reflected_calls)do
+ interface[name]=subsystem[name];subsystem[name]=obj({kind='TrivialObject'})
+end
 local find_cache={}
 StaticFindObject=function(path)
+ if native_fail==path then return nil end
  if native_fail=='missing_chord' and path=='/Script/EnhancedInput.InputTriggerChordAction' then return nil end
  if not find_cache[path] then
   local v=obj({path=path})
   if path:find(':GetLocalPlayerSubSystemFromPlayerController',1,true) then setmetatable(v,{__call=function()return subsystem end})end
+  local name=path:match('^/Script/EnhancedInput%.EnhancedInputSubsystemInterface:(.+)$')
+  if interface[name]then setmetatable(v,{__call=function(_,owner,...)
+   assert(owner==subsystem,'interface UFunction must receive exact subsystem')
+   reflected_calls[name]=reflected_calls[name]+1;return interface[name](owner,...)
+  end})end
   find_cache[path]=v
  end
  return find_cache[path]
@@ -115,6 +126,16 @@ check('Native candidate constructs real transient chord context before raw polli
  input.tick(ctx,cb);assert(construct_count==before+11 and input.readiness().active)
  v('Left','Grip',1);v('Left','Trigger',1);input.tick(ctx,cb);assert(fired==3)
  input.reset();assert(next(contexts)==nil)
+ assert(reflected_calls.AddMappingContext==1 and reflected_calls.RemoveMappingContext==1 and reflected_calls.HasMappingContext>1)
+end)
+check('TrivialObject interface members are bypassed; missing reflected interfaces never construct or poll',function()
+ for _,name in ipairs({'AddMappingContext','RemoveMappingContext','HasMappingContext'})do
+  native_fail='/Script/EnhancedInput.EnhancedInputSubsystemInterface:'..name
+  local before,constructed=reads,construct_count
+  local invalid=fresh(native_options);invalid.tick(ctx,cb)
+  assert(reads==before and construct_count==constructed and not invalid.readiness().active and next(contexts)==nil)
+ end
+ native_fail=nil
 end)
 check('Missing chord reflection causes no input reads or mapping mutation',function()
  native_fail='missing_chord';local before=reads;fresh(native_options).tick(ctx,cb)

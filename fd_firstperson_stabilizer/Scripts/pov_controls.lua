@@ -29,7 +29,7 @@ function M.open(config,log)
         -- A map/Pawn/participant change never writes back through old references.
         if ctx and ctx.key==state.key and ctx.pawn==state.pawn and valid(ctx.pawn)
             and ctx.pawn.GrabIndex==index then
-            ctx.pawn:GrabEnd()
+            assert(type(ctx.stop_grab)=='function' and ctx.stop_grab()==true,'native grab completion adapter unavailable')
             assert(ctx.pawn.GrabIndex==0,'native GrabEnd did not release owned POV drag')
         end
     end
@@ -72,13 +72,14 @@ function M.open(config,log)
     local function prepare_keys()
         if keys then return end
         assert((options.profile or 'touch')=='touch','POV controls require the confirmed Oculus Touch profile')
-        keys={}
+        local prepared={}
         for _,hand in ipairs({'Left','Right'}) do
             local prefix='OculusTouch_'..hand..'_'
-            keys[hand]={grip=key(prefix..'Grip_Axis'),menu=key(prefix..'Thumbstick_Click')}
+            prepared[hand]={grip=key(prefix..'Grip_Axis'),menu=key(prefix..'Thumbstick_Click')}
         end
         assert(not single or primary=='Left' or primary=='Right','invalid selected hand')
-        keys.turn=key('OculusTouch_'..(primary or 'Right')..'_Thumbstick_X')
+        prepared.turn=key('OculusTouch_'..(primary or 'Right')..'_Thumbstick_X')
+        keys=prepared -- Publish only a completely constructed key set.
     end
     local function analog(ctx,k)
         local value=ctx.pc:GetInputAnalogKeyState(k)
@@ -141,7 +142,8 @@ function M.open(config,log)
                     h.menu_armed=false;end_owned(ctx)
                     if type(ctx.before_menu)=='function' then ctx.before_menu() end
                     if dance then result.menu_requested=ctx.menu_toggle(hand=='Right')==true
-                    else ctx.pawn:ToggleMenu(hand=='Right');result.menu_requested=true end
+                    elseif type(ctx.menu_command)=='function' then result.menu_requested=ctx.menu_command(hand=='Right')==true
+                    else report('native menu input wrapper unavailable');return result end
                     report('native menu requested by '..hand..' thumbstick click')
                     return result -- menu state/visibility can change synchronously
                 end
@@ -169,27 +171,9 @@ function M.open(config,log)
         -- Unknown mapping state also disables raw Grip replay to prevent doubles.
         local custom_grip=config.grip_controls and config.grip_controls.enabled==true
         if not custom_grip and options.grip~=false and ctx.default_input_active==false then
-            if state.owned then
-                local hand=state.owned==1 and 'Left' or 'Right'
-                if not state.hands[hand].grip or not tracked(ctx.pawn,hand) then end_owned(ctx);visibility(ctx,false)
-                elseif ctx.pawn.GrabIndex~=state.owned then state.owned=nil
-                else
-                    ctx.pawn:Grabing(state.owned)
-                    result.moved=true;result.grabbing=true;return result
-                end
-            end
-            if ctx.pawn.GrabIndex==0 then
-                for _,hand in ipairs({'Left','Right'}) do
-                    local h=state.hands[hand]
-                    if changes[hand].grip and h.grip_armed and tracked(ctx.pawn,hand) then
-                        local index=hand=='Left' and 1 or 2
-                        h.grip_armed=false;ctx.pawn:GrabStart(index)
-                        assert(ctx.pawn.GrabIndex==index,'native GrabStart refused the selected hand')
-                        state.owned=index;result.grabbing=true
-                        visibility(ctx,true)
-                        report('native '..hand..' POV grip drag started');return result
-                    end
-                end
+            end_owned(ctx)
+            if state.hands.Left.grip or state.hands.Right.grip then
+                report('legacy native Grip replay unsupported; enable the dedicated Grip controller')
             end
         elseif state.owned then
             end_owned(ctx);visibility(ctx,false)
@@ -208,7 +192,7 @@ function M.open(config,log)
                     local degrees=options.snap_turn_degrees or 30
                     assert(finite(degrees) and degrees>0 and degrees<=90,'invalid snap-turn angle')
                     assert(ctx.pov_turn(x<0 and -degrees or degrees)==true,'POV snap turn failed')
-                else ctx.pawn:PawnRotate(x<0) end
+                else report('legacy native turn helper is not reflected; enable the dedicated Grip controller');return result end
                 result.moved=true;report('native POV thumbstick turn')
             end
         else

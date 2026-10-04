@@ -155,20 +155,89 @@
         "owned_VRPawn_and_HManager_owner_changes_revalidated_before_scene_write_and_refresh": true,
         "animation_camera_world_position_plus_native_forward_10_cm": true
       }
+    },
+    {
+      "name": "real_reflected_pov_wrappers_selected_hand_and_enter_readback",
+      "passed": true,
+      "details": {
+        "selected_hand_real_UFunction_events": {
+          "Right": [
+            "InpActEvt_IA_POV_Change_Right_K2Node_EnhancedInputActionEvent_3",
+            "InpActEvt_IA_POV_Close_Right_K2Node_EnhancedInputActionEvent_1"
+          ],
+          "Left": [
+            "InpActEvt_IA_POV_Change_Left_K2Node_EnhancedInputActionEvent_2",
+            "InpActEvt_IA_POV_Close_Left_K2Node_EnhancedInputActionEvent_0"
+          ]
+        },
+        "enter_uses_local_camera_widget_int_index": true,
+        "native_entry_boolean_readback_required": true,
+        "non_reflected_AS_helpers_throw_if_called": true,
+        "unused_FInputActionValue_table_float_float_nullable_SourceAction_shape_checked": true
+      }
+    },
+    {
+      "name": "native_pov_enter_ui_ownership_world_class_and_unique_lookup",
+      "passed": true,
+      "details": {
+        "rejected_before_native_call": [
+          "main_class",
+          "camera_class",
+          "main_world",
+          "camera_world",
+          "main_cdo",
+          "camera_cdo",
+          "main_owner",
+          "camera_owner",
+          "main_missing",
+          "camera_missing",
+          "duplicate_room",
+          "duplicate_manager"
+        ],
+        "other_world_objects_do_not_make_lookup_ambiguous": true,
+        "null_widget_owning_player_accepted_only_through_exact_local_room_field_chain": true
+      }
+    },
+    {
+      "name": "missing_pov_reflection_does_not_call_non_reflected_helpers",
+      "passed": true,
+      "details": {
+        "all_three_required_native_entrypoints_missing_fail_without_fallback_to_AS_helper": true
+      }
+    },
+    {
+      "name": "real_dance_camera_input_wrappers_and_local_dancer_gates",
+      "passed": true,
+      "details": {
+        "selected_hand_native_menu_open_events_cycle_original_dance_camera": {
+          "Right": "InputEvent__IA_Menu_Open_Right",
+          "Left": "InputEvent__IA_Menu_Open_Left"
+        },
+        "existing_local_dancer_identity_and_menu_gates_retained": [
+          "watcher",
+          "menu",
+          "system_identity",
+          "player_id",
+          "system_world",
+          "manager_world",
+          "pc_owner"
+        ],
+        "direct_non_reflected_VR_StepViewIndex_never_used": true
+      }
     }
   ],
   "source_sha256": {
-    "adapter.lua": "6b334412965eefa47f57d506193d814542334fc42923788236c580994f50f1e0",
+    "adapter.lua": "bfa5a4cd642d4572a4e737d3bf494382fe981a73c680711055f7cb0e43250a30",
     "config.lua": "f38bc3bb7a68103ccac4585246a765d617929525ea7136875728235bc3d3ed73",
     "controller.lua": "6cf0ea26f82e600d4d163c0fdbef7fc58d1e5fa85983a0eeb78b376602ceb3b4",
-    "dance_menu.lua": "a0b421b043f3388fda78d6fd2861078bffb9b9858252156a6a0b6eccda36342d",
-    "grip_controls.lua": "ee02f003dfbd2033e7e21d8460717de53a0c17d14e8745967862324bd334d1a6",
-    "input.lua": "935e866941c14c8edf0bead97430f891fbe5ca04958dcbb47e230b6e1af21035",
-    "main.lua": "7a5242661adec97e1fe37e98dcea8dd290450bd04c266a2f3076bf7df95e9e83",
+    "dance_menu.lua": "d09f644bb17f2d7f38cbf51a5145139e604b94b7eaa51b0bdb78c6aad852558b",
+    "grip_controls.lua": "d5f01f7fcc4032e394ec471904d484b4fb93f779cbade651d9430ad6a0489bba",
+    "input.lua": "0bca4138f76d0a8061a61c7dc7aced56c5343d4225fc5eb4bc545ade779e0b15",
+    "main.lua": "570864cf234998bd111a20771093c707aa628cdaecadf646072583c74a393048",
     "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c",
-    "pov_controls.lua": "c552fb7a208600822d1a08d2525979c8bc2e79cb47a12bcd9fb7b3a68cd0008d",
-    "singlehand.lua": "e465ecc316a5d0abc7fef2292ab5651e4b72ed4633caf9683fda8996dde46e46",
-    "touch_adapter.lua": "4f4cba69bb7c0dd9f4cd19d66d6cd79157d53da61eb4bfa5f0ff2b459d38d2ab",
+    "pov_controls.lua": "2a7f7f49026cc501b3f43acfc71e6841c036151cdcc897848e5c2a99524cb421",
+    "singlehand.lua": "94337b97c7914b316c9fce40b4352a0584147213cbd912fd47033ed0a9885597",
+    "touch_adapter.lua": "fc22a65700ee9bdcca71ad32a3b18a2c7016535ea53cf8369305c254de1a73cc",
     "touch_feedback.lua": "151d997ef516de4e075be94a7452fc4ddcfb7255216da52e54dc395dd4b74216",
     "tracking.lua": "cb608d1e66b9b5d4dd582d3616fc009d2369486c5e1210e4462cd77edb8e243e"
   },

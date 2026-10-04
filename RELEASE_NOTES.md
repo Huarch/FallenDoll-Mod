@@ -1,3 +1,15 @@
+# v0.5.3-candidate · 修复实际 VR 输入与触碰入口
+
+- v0.5.2 实际单人 VR 日志已确认 POV 校准与主手挂接／恢复运行，单手按键准备却因 `AddMappingContext` 不可调用而失败。
+- Enhanced Input 接口的添加、移除及状态查询统一通过反射 UFunction 显式传入 subsystem，覆盖单手、共享 Grip、旧组合与菜单状态查询；模拟成员默认不可调用，防止同类漏检。
+- 移除对未反射 `GetMainBodyPart` 的依赖，沿原生身体选择顺序读取现有服装组件 MainMesh 或角色 BodyParts 首项，保留类型、所属和世界核对。
+- 角色原动作入口缺少反射或调用失败时只跳过新增动作，保留接触震动；不强开待机或打断 H／舞蹈。
+- POV 按键仅在全部构建成功后缓存；失败后退出重进可完整重建。
+- 扩大审查后，菜单／POV／结束抓取和舞蹈机位改用真实开放的原生回调，Grip 球形碰撞改用引擎接口；舞蹈菜单保留原动画生命周期及输入栈顺序。
+- 当前构建未开放安全角色反应入口，新增触碰以震动为主；舞者主动换装刷新及旧原生 Grab 补充模式尚不支持，不再直接调用内部 helper。
+
+**修复后的实际按键消费、身体碰撞、Quest 震动与角色动作仍需实测。** 下载 `FallenDoll-BetterVR-Playtest-v0.5.3-candidate.zip`，关闭游戏后备份卸载旧版，再更新并保留原配置。
+
 # v0.5.2-candidate · 修复 UE4SS FName 构造器兼容
 
 - v0.5.1 实机日志已确认普通 VR 的本地 Owner／VRPawn 绑定可用，但单手和 Grip 初始化被 `FName/FKey constructor unavailable` 拒绝。

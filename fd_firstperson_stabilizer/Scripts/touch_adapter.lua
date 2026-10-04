@@ -44,11 +44,30 @@ function M.open(config,log)
     end
     local paths={pawn='/Script/Angelscript.A_VR_MainPawn',pc='/Script/Angelscript.A_VR_RoomManager',
         female='/Script/Angelscript.A_CharacterFemale',actor='/Script/Engine.Actor',
-        idle='/Script/Angelscript.U_AC_CharacterIdleManager'}
+        idle='/Script/Angelscript.U_AC_CharacterIdleManager',suit='/Script/Angelscript.U_AC_Suit',
+        mesh='/Script/Engine.SkeletalMeshComponent'}
     local function report(s)if s~=last_error then last_error=s;log('TOUCH '..s)end end
     local function find(path)
         if not valid(reflected[path])then reflected[path]=StaticFindObject(path)end
         assert(valid(reflected[path]),'reflection unavailable: '..path);return reflected[path]
+    end
+    local function main_body(actor)
+        -- GetMainBodyPart/GetSuitCom are AngelScript helpers, not reflected
+        -- UFunctions. Follow their native first two routes using exposed data.
+        local world=actor:GetWorld()
+        local suit=actor:GetComponentByClass(find(paths.suit))
+        local function owned_mesh(mesh)
+            return exact(mesh,paths.mesh) and same(mesh:GetOwner(),actor) and same(mesh:GetWorld(),world)
+        end
+        if valid(suit) then
+            if not exact(suit,paths.suit) or not same(suit:GetOwner(),actor) or not same(suit:GetWorld(),world)then return nil end
+            local mesh=suit.MainMesh
+            if valid(mesh)then return owned_mesh(mesh) and mesh or nil end
+        end
+        local ok,parts=pcall(function()return values(actor.BodyParts,64)end)
+        if ok and owned_mesh(parts[1])then return parts[1]end
+        -- Never choose an arbitrary outfit mesh or infer the unpublished tag.
+        return nil
     end
     local function authorize(ctx,hand,mc,sphere)
         local pawn,pc=ctx.pawn,ctx.pc
@@ -110,7 +129,8 @@ function M.open(config,log)
             state={key=key,targets={},last_scan=-math.huge,effect=nil}
             find('/Script/Engine.PrimitiveComponent:K2_SphereOverlapComponent')
             find('/Script/Engine.SphereComponent:GetScaledSphereRadius')
-            find('/Script/Angelscript.A_CharacterFemale:GetMainBodyPart')
+            find('/Script/Engine.Actor:GetComponentByClass')
+            find(paths.suit);find(paths.mesh)
         end
         if now<state.last_scan then state.targets={};state.last_scan=-math.huge end
         if now-state.last_scan<1 then return end
@@ -119,7 +139,7 @@ function M.open(config,log)
         for _,actor in pairs(FindAllOf('A_CharacterFemale') or {})do
             if exact(actor,paths.female) and same(actor:GetWorld(),world) then
                 count=count+1;assert(count<=16,'too many local touch targets')
-                local body=actor:GetMainBodyPart()
+                local body=main_body(actor)
                 if valid(body) and same(body:GetOwner(),actor) and same(body:GetWorld(),world) then
                     local id=tostring(actor:GetAddress())
                     if not seen[id] then seen[id]=true;state.targets[#state.targets+1]={actor=actor,body=body,id=id}end
@@ -146,7 +166,7 @@ function M.open(config,log)
         for _,target in ipairs(state.targets)do
             local actor,body=target.actor,target.body
             if exact(actor,paths.female) and same(actor:GetWorld(),ctx.pawn:GetWorld())
-                and same(actor:GetMainBodyPart(),body) and same(body:GetOwner(),actor)
+                and same(main_body(actor),body) and same(body:GetOwner(),actor)
                 and actor.bHidden==false and body:GetCollisionEnabled()~=0 then
                 local point,normal,bone,hit={},{},FName('None'),{}
                 local yes=body:K2_SphereOverlapComponent(center,radius,false,false,false,point,normal,bone,hit)
@@ -207,7 +227,7 @@ function M.open(config,log)
         if not state or state.key~=key or contact.token~=state or ctx.in_pov==true
             or ctx.in_h_mode~=false or ctx.in_dance==true or ctx.pawn.bOperateDisabled~=false then return false end
         local actor,body=contact.actor,contact.body
-        if not exact(actor,paths.female) or not same(actor:GetMainBodyPart(),body)then return false end
+        if not exact(actor,paths.female) or not same(main_body(actor),body)then return false end
         if not same(actor:GetWorld(),ctx.pawn:GetWorld()) or not same(body:GetWorld(),ctx.pawn:GetWorld())
             or actor.bHidden~=false or part(contact.bone)~=contact.part then return false end
         local current=sample(ctx,hand,mc,sphere,key,ctx.touch_time)
@@ -235,13 +255,23 @@ function M.open(config,log)
         local fields={[0]='TouchHeadMontages',[1]='TouchBreastMontages',[2]='TouchuHipMontages'}
         local data=idle.data
         if not data or #values(data[fields[contact.part]],64)==0 then return false end
-        find('/Script/Angelscript.U_AC_CharacterIdleManager:PlayTouch')
+        local play_path='/Script/Angelscript.U_AC_CharacterIdleManager:PlayTouch'
+        local play=reflected[play_path]
+        if play==nil then
+            play=StaticFindObject(play_path)
+            reflected[play_path]=valid(play) and play or false
+        end
+        if not valid(play)then
+            report('reaction entry is not reflected; contact haptics remain available')
+            return false
+        end
         local previous=idle.AnimType;idle.AnimType=kind
         assert(idle.AnimType==kind,'touch animation type readback failed')
-        local ok,problem=pcall(function()idle:PlayTouch(false)end)
+        local ok,problem=pcall(function()play(idle,false)end)
         if not ok then
             if idle.currentState==1 and idle.AnimType==kind then idle.AnimType=previous end
-            error(problem)
+            report('reaction call unavailable: '..tostring(problem)..'; contact haptics remain available')
+            return false
         end
         if idle.currentState~=3 or not valid(idle.CurrMontage) then
             if idle.currentState==1 and idle.AnimType==kind then idle.AnimType=previous end

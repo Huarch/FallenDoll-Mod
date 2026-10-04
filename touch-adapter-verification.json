@@ -68,6 +68,25 @@
       }
     },
     {
+      "name": "native_main_mesh_component_routes_identity",
+      "passed": true,
+      "details": {
+        "native_U_AC_Suit_MainMesh_and_exact_mesh_class_owner_world_checked": true,
+        "BodyParts_first_item_fallback_only_for_absent_suit_or_invalid_MainMesh": true,
+        "valid_foreign_suit_or_mesh_refused_without_arbitrary_mesh_selection": true,
+        "nonreflected_GetMainBodyPart_GetSuitCom_and_instance_PlayTouch_never_called": true
+      }
+    },
+    {
+      "name": "unavailable_reflected_reaction_preserves_haptics",
+      "passed": true,
+      "details": {
+        "missing_or_noncallable_reflected_PlayTouch_returns_false_without_native_helper_fallback": true,
+        "native_call_failure_only_restores_owned_AnimType_in_state_one": true,
+        "finite_contact_haptics_continue_after_reaction_unavailability_or_failure": true
+      }
+    },
+    {
       "name": "existing_idle_discovery_routes_stale_identity",
       "passed": true,
       "details": {
@@ -96,7 +115,7 @@
     }
   ],
   "source_sha256": {
-    "touch_adapter.lua": "4f4cba69bb7c0dd9f4cd19d66d6cd79157d53da61eb4bfa5f0ff2b459d38d2ab"
+    "touch_adapter.lua": "fc22a65700ee9bdcca71ad32a3b18a2c7016535ea53cf8369305c254de1a73cc"
   },
   "source_unchanged_during_verification": true,
   "limits": "Fixtures verify argument shape, reflected readback and guard logic only; no real SphereOverlap out marshalling, engine physics, buffer dispatch, body-part skeleton data, PlayTouch execution or headset comfort was tested."

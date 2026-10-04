@@ -1,4 +1,4 @@
-"""Execute actual adapter callbacks; native vector-out and transform mocks only."""
+"""Execute actual adapter callbacks; reflected input, sphere-hit and transform mocks."""
 import ast
 import hashlib
 import json
@@ -24,13 +24,21 @@ f.eye={X=120,Y=210,Z=460};f.move_calls=0;f.transform_calls=0
 function f.pawn:K2_GetActorLocation()return f.pose.Translation end
 function f.pawn:K2_GetActorTransform()return f.pose end
 function f.camera:K2_GetComponentLocation()return f.eye end
-function f.pawn:IsValidMoveLocation(old,proposed,out)
- assert(type(out)=='table' and next(out)==nil,'FVector out must start as an empty table')
+f.sphere_trace=function(world,old,proposed,radius,types,complex,ignore,debug,out,ignoreself,color,hitcolor,time)
+ assert(world==f.pawn and radius==8 and #types==1 and types[1]==10 and complex==false
+  and next(ignore)==nil and debug==0 and ignoreself==true and color.R==1 and color.G==0
+  and color.B==0 and color.A==1 and hitcolor.R==0 and hitcolor.G==1 and hitcolor.B==0
+  and hitcolor.A==1 and time==5,'native collision trace parameters changed')
+ assert(type(out)=='table' and next(out)==nil,'FHitResult out must start as an empty table')
  f.query_old=old;f.query_proposed=proposed
- if f.missing_out then return false end
- local result=f.corrected or proposed
- out.X=result.X;out.Y=result.Y;out.Z=result.Z
- return false -- The vector-out contract is independent of this native boolean.
+ if f.unknown_hit then return nil end
+ if f.missing_out then return true end
+ if f.corrected then
+  local normal=f.normal or {X=0,Y=0,Z=1}
+  out.Location={X=f.corrected.X-normal.X,Y=f.corrected.Y-normal.Y,Z=f.corrected.Z-normal.Z}
+  out.Normal=normal;return true
+ end
+ return false
 end
 function f.pawn:K2_SetActorLocation(location,sweep,hit,teleport)
  assert(sweep==false and type(hit)=='table' and teleport==true)
@@ -89,18 +97,21 @@ def vector_out_collision():
     close(f.query_proposed, {'X': 110, 'Y': 208, 'Z': 405})
     close(actual, {'X': 103, 'Y': 202, 'Z': 301})
     assert f.move_calls == 1
-    return {'empty_FVector_out_populated_and_Z100_query_offset_removed': True,
+    return {'engine_SphereTrace_8cm_object10_location_plus_normal_and_Z100_offset': True,
             'collision_corrected_vector_applied_and_actual_Pawn_read_back': True}
 
 
 def invalid_moves_no_write():
-    for kind in ('missing', 'overstep', 'stale', 'other_view'):
+    for kind in ('missing', 'overstep', 'stale', 'other_view', 'unknown_hit', 'missing_reflection', 'invalid_normal'):
         f, lua, _, ctx = fixture()
         old, target = vec(lua, 100, 200, 300), vec(lua, 101, 202, 303)
         if kind == 'missing': f.missing_out = True
         elif kind == 'overstep': f.corrected = vec(lua, 200, 200, 400)
         elif kind == 'stale': old.X = 99
-        else: f.pc.view_target = f.manager
+        elif kind=='other_view': f.pc.view_target = f.manager
+        elif kind=='unknown_hit': f.unknown_hit=True
+        elif kind=='missing_reflection': f.missing_collision=True
+        else: f.corrected=vec(lua,101,202,403);f.normal=vec(lua,float('nan'),0,1)
         rejected(lambda: ctx.grip_move(old, target))
         assert f.move_calls == 0 and f.transform_calls == 0
         close(f.pose.Translation, {'X': 100, 'Y': 200, 'Z': 300})
@@ -108,7 +119,7 @@ def invalid_moves_no_write():
     rejected(lambda: ctx.grip_move(vec(lua, 100, 200, 300), vec(lua, 101, 202, 303)))
     assert f.move_calls == 1
     close(f.pose.Translation, {'X': 100, 'Y': 200, 'Z': 300})
-    return {'missing_out_overstep_stale_Pawn_or_other_view_fail_before_write': True,
+    return {'missing_hit_out_overstep_stale_view_unknown_hit_missing_reflection_or_invalid_normal_fail_before_write': True,
             'native_SetActorLocation_false_rejected': True}
 
 
@@ -189,8 +200,18 @@ def dance_cycle_is_owned_and_menu_closed():
      local f,ctx=...
      local system={PlayerID=17,IsValid=function()return true end,GetWorld=function()return f.world end,GetAddress=function()return 700 end}
      local manager={MyDanceSystem=system,IsValid=function()return true end,
-       VR_StepViewIndex=function()f.dance_steps=(f.dance_steps or 0)+1 end}
+       GetWorld=function()return f.world end,VR_StepViewIndex={}}
      ctx.in_dance=true;ctx.dance={owned=true,system=system,manager=manager,player_id=17}
+     local original=StaticFindObject
+     function StaticFindObject(path)
+      if path=='/Script/Angelscript.A_DanceManager:InputEvent__IA_Menu_Open_Right'then
+       return setmetatable({IsValid=function()return true end},{__call=function(_,receiver,value,e,t,source)
+        assert(receiver==manager and type(value)=='table' and next(value)==nil and e==0 and t==0 and source==nil)
+        f.dance_steps=(f.dance_steps or 0)+1
+       end})
+      end
+      return original(path)
+     end
     ''', f, ctx)
     adapter = lua.execute(SOURCES['adapter.lua'].decode()).open(math3d, f.config, lambda _: None)
     assert adapter.dance_command(ctx) is True and f.dance_steps == 1
@@ -201,6 +222,38 @@ def dance_cycle_is_owned_and_menu_closed():
     ctx.dance.owned = True;ctx.dance.system.PlayerID = 18
     assert adapter.dance_command(ctx) is False and f.dance_steps == 1
     return {'only_current_owned_dancer_and_closed_menu_can_step_native_camera': True}
+
+
+def reflected_menu_and_grab_completion():
+    for hand in ('Left','Right'):
+        f,lua,math3d,ctx=fixture()
+        f.config.singlehand=lua.table_from({'enabled':True,'hand':hand})
+        adapter=lua.execute(SOURCES['adapter.lua'].decode()).open(math3d,f.config,lambda _:None)
+        adapter.refresh() # Bind the native menu before exercising its callback.
+        assert adapter.menu_command(ctx,hand=='Right') is True and f.native_menu==1
+        assert hand in f.last_input_wrapper
+        f.menu_decline=True
+        assert adapter.menu_command(ctx,hand=='Right') is False and f.native_menu==2
+        f.menu_decline=False
+        f.pawn.GrabIndex=1 if hand=='Left' else 2
+        assert adapter.stop_grab(ctx) is True and f.pawn.GrabIndex==0
+        expected='InpActEvt_IA_Move_Grab_'+hand+'_K2Node_EnhancedInputActionEvent_'+('5' if hand=='Left' else '2')
+        assert f.last_input_wrapper==expected
+        count=len(f.events);assert adapter.stop_grab(ctx) is True and len(f.events)==count
+        ctx.tracking=False;assert adapter.menu_command(ctx,True) is False and len(f.events)==count
+        ctx.tracking=True;ctx.in_dance=True;assert adapter.menu_command(ctx,True) is False
+        ctx.in_dance=False;f.pawn.owner=f.world
+        assert adapter.menu_command(ctx,True) is False and adapter.stop_grab(ctx) is False
+        assert len(f.events)==count
+    f,lua,math3d,ctx=fixture();adapter=lua.execute(SOURCES['adapter.lua'].decode()).open(math3d,f.config,lambda _:None)
+    adapter.refresh()
+    f.missing_wrapper='/Script/Angelscript.A_VR_MainPawn:InpActEvt_IA_Menu_Open_Right_K2Node_EnhancedInputActionEvent_42'
+    rejected(lambda:adapter.menu_command(ctx,True));assert f.native_menu is None
+    f.missing_wrapper='/Script/Angelscript.A_VR_MainPawn:InpActEvt_IA_Move_Grab_Right_K2Node_EnhancedInputActionEvent_2'
+    f.pawn.GrabIndex=2;rejected(lambda:adapter.stop_grab(ctx));assert f.pawn.GrabIndex==2
+    return {'Left_Right_true_UFunction_wrapper_and_four_unused_args':True,
+            'internal_ToggleMenu_GrabEnd_are_noncallable_and_never_used':True,
+            'missing_wrapper_owner_change_tracking_or_dance_gate_prevent_side_effects':True}
 
 
 def owned_viewtarget_scope_rechecked_before_writes():
@@ -227,18 +280,19 @@ def owned_viewtarget_scope_rechecked_before_writes():
 
 
 cases = []
-for name, fn in [('FVector_out_collision_move', vector_out_collision),
+for name, fn in [('reflected_SphereTrace_collision_move', vector_out_collision),
                  ('invalid_movement_no_write', invalid_moves_no_write),
                  ('local_tracking_sample_and_clench', tracking_sample_and_clench),
                  ('eye_pivot_complete_transform', eye_pivot_full_transform),
                  ('selected_hand_adapter_scope', selected_adapter_has_no_unused_hand_dependency),
                  ('owned_dance_view_cycle', dance_cycle_is_owned_and_menu_closed),
+                 ('reflected_menu_and_grab_completion', reflected_menu_and_grab_completion),
                  ('owned_ViewTarget_runtime_write_scope', owned_viewtarget_scope_rechecked_before_writes)]:
     try: cases.append({'name': name, 'passed': True, 'details': fn()})
     except Exception as exc:
         cases.append({'name': name, 'passed': False, 'error': str(exc), 'traceback': traceback.format_exc()})
 unchanged = all((SCRIPTS / name).read_bytes() == data for name, data in SOURCES.items())
-result = {'scope': 'actual adapter.lua callbacks executed via Lupa; strict local UObject, native FVector-out and transform mocks',
+result = {'scope': 'actual adapter.lua callbacks executed via Lupa; strict local UObject, reflected input wrappers, native sphere-trace FHitResult and transform mocks',
           'passed': all(c['passed'] for c in cases) and unchanged, 'cases': cases,
           'source_sha256': {name: hashlib.sha256(data).hexdigest() for name, data in SOURCES.items()},
           'source_unchanged_during_verification': unchanged,

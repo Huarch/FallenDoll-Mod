@@ -41,6 +41,37 @@ function M.open(math3d,config,log)
     local function report(message)
         if message~=last_error then last_error=message;log(message) end
     end
+    local function input_event(ctx,name)
+        assert(ctx and local_vr_owner(ctx.pc,ctx.pawn),'local VR input owner changed')
+        local fn=StaticFindObject(paths.pawn..':'..name)
+        assert(valid(fn),'native VR input wrapper unavailable: '..name)
+        fn(ctx.pawn,{},0,0,nil) -- Original wrappers do not read these four parameters.
+    end
+    local function menu_command(ctx,right)
+        if not ctx or not local_vr_owner(ctx.pc,ctx.pawn) or ctx.tracking~=true
+            or ctx.in_dance==true or type(right)~='boolean' then return false end
+        if not exact(menu,paths.menu) or not same(menu:GetWorld(),ctx.pawn:GetWorld())
+            or type(menu.bVisible)~='boolean' then return false end
+        local before=menu.bVisible
+        local name=right and 'InpActEvt_IA_Menu_Open_Right_K2Node_EnhancedInputActionEvent_42'
+            or 'InpActEvt_IA_Menu_Open_Left_K2Node_EnhancedInputActionEvent_43'
+        input_event(ctx,name)
+        if menu.bVisible==before then report('MENU ignored: native wrapper did not change visibility');return false end
+        return menu.bVisible==not before
+    end
+    local function stop_grab(ctx)
+        if not ctx or not local_vr_owner(ctx.pc,ctx.pawn) then return false end
+        local index=ctx.pawn.GrabIndex
+        if index==0 then return true end
+        if index~=1 and index~=2 then return false end
+        local hand=config.singlehand and config.singlehand.enabled==true and config.singlehand.hand or 'Right'
+        if hand==nil then hand='Right' end
+        assert(hand=='Right' or hand=='Left','invalid selected stop-grab hand')
+        input_event(ctx,hand=='Right' and 'InpActEvt_IA_Move_Grab_Right_K2Node_EnhancedInputActionEvent_2'
+            or 'InpActEvt_IA_Move_Grab_Left_K2Node_EnhancedInputActionEvent_5')
+        assert(ctx.pawn.GrabIndex==0,'native grab completion wrapper did not release drag')
+        return true
+    end
     local function clear() binding=nil;room=nil;menu=nil;subsystem_binding=nil;menu_binding=nil;client_instance=nil end
     local function needs_menu()
         return (config.gesture and config.gesture.enabled==true)
@@ -171,30 +202,78 @@ function M.open(math3d,config,log)
         end
         return ctx
     end
+    local function primary_hand()
+        local hand=config.singlehand and config.singlehand.enabled==true and config.singlehand.hand or 'Right'
+        if hand==nil then hand='Right' end
+        assert(hand=='Right' or hand=='Left','invalid selected POV hand')
+        return hand
+    end
+    local function pov_event(ctx,close)
+        local hand=primary_hand()
+        local suffix=close and (hand=='Right' and '1' or '0') or (hand=='Right' and '3' or '2')
+        local name='InpActEvt_IA_POV_'..(close and 'Close_' or 'Change_')..hand..'_K2Node_EnhancedInputActionEvent_'..suffix
+        local fn=StaticFindObject(paths.manager..':'..name)
+        assert(valid(fn),'native POV input wrapper unavailable: '..name)
+        fn(ctx.manager,{},0,0,nil)
+        return ctx.manager.bInPOV==(not close)
+    end
+    local function enter_pov(ctx)
+        local world=ctx.pawn:GetWorld()
+        -- The original UI handler uses GetActorOfClass. Require a unique
+        -- same-world room and manager so it resolves our validated binding.
+        for _,entry in ipairs({{name='A_VR_RoomManager',path=paths.room,object=ctx.pc},
+            {name='A_VR_HManager',path=paths.manager,object=ctx.manager}}) do
+            local count,chosen=0,nil
+            for _,object in pairs(FindAllOf(entry.name) or {}) do
+                if exact(object,entry.path) and same(object:GetWorld(),world) then count=count+1;chosen=object end
+            end
+            if count~=1 or not same(chosen,entry.object) then
+                report('SHORTCUT ignored: native POV lookup is ambiguous: '..entry.name);return false
+            end
+        end
+        local main=ctx.pc.VR_MainWidget
+        local camera=valid(main) and main.VR_UI_Camera or nil
+        if not exact(main,'/Script/Angelscript.U_VR_UI_Main')
+            or not exact(camera,'/Script/Angelscript.U_VR_UI_Camera')
+            or not same(main:GetWorld(),world) or not same(camera:GetWorld(),world) then
+            report('SHORTCUT ignored: local native POV camera widget unavailable');return false
+        end
+        local main_owner,camera_owner=main:GetOwningPlayer(),camera:GetOwningPlayer()
+        if (valid(main_owner) and not same(main_owner,ctx.pc))
+            or (valid(camera_owner) and not same(camera_owner,ctx.pc)) then
+            report('SHORTCUT ignored: native POV camera widget belongs to another controller');return false
+        end
+        local fn=StaticFindObject('/Script/Angelscript.U_VR_UI_Camera:OnSwitchViewSelected')
+        assert(valid(fn),'native POV enter UI wrapper unavailable')
+        assert(same(ctx.pc.VR_MainWidget,main) and same(main.VR_UI_Camera,camera),'native POV camera widget changed')
+        fn(camera,0) -- Original reflected handler keeps the native H-mode guard.
+        if ctx.manager.bInPOV~=true then report('SHORTCUT ignored: native POV enter did not activate');return false end
+        return true
+    end
     local function command(ctx,action)
         local current=observe()
         if not ctx or not binding or not current or ctx.key~=current.key or not local_vr_owner(ctx.pc,ctx.pawn)
             or not same(ctx.manager,binding.manager) then report('SHORTCUT ignored: VR context unavailable');return false end
         if current.in_dance==true then report('POV shortcut ignored: dance uses a separate camera/menu route');return false end
         if action=='leave' or (action=='toggle' and ctx.in_pov) then
-            ctx.manager:VR_POV_Leave();return true
+            return pov_event(ctx,true)
         end
         if not room_state(ctx.pawn) then report('SHORTCUT ignored: current VR room is outside H mode');return false end
         if action=='menu' then
             if not ctx.in_pov then return false end
-            ctx.pawn:ToggleMenu(true);return true
+            return menu_command(ctx,true)
         end
         local component=ctx.manager.PovComp
         if not valid(component) or component.PovAnimInstanceList:GetArrayNum()<1 then report('SHORTCUT ignored: no original POV participants');return false end
-        if action=='cycle' and ctx.in_pov then ctx.manager:VR_POV_Change();return true end
+        if action=='cycle' and ctx.in_pov then return pov_event(ctx,false) end
         if action=='toggle' or action=='enter' then
             -- A mode transition ends the currently active native grab before
             -- its input context disappears; it must not resume on POV exit.
             local index=ctx.pawn.GrabIndex
             if index==1 or index==2 then
-                ctx.pawn:GrabEnd();assert(ctx.pawn.GrabIndex==0,'native GrabEnd did not complete')
+                assert(stop_grab(ctx),'native grab completion unavailable')
             end
-            ctx.manager:VR_POV_Enter();return true
+            return enter_pov(ctx)
         end
         return false
     end
@@ -213,7 +292,11 @@ function M.open(math3d,config,log)
             if not valid(ctx.manager) then return nil end
             local default=ctx.manager.IMC_Default
             assert(valid(default),'original IMC_Default unavailable')
-            local active=subsystem_binding.subsystem:HasMappingContext(default,{})
+            -- Interface members can be TrivialObject wrappers on UE4SS; call
+            -- the reflected UFunction with its actual subsystem receiver.
+            local query=StaticFindObject('/Script/EnhancedInput.EnhancedInputSubsystemInterface:HasMappingContext')
+            assert(valid(query),'Enhanced Input mapping query unavailable')
+            local active=query(subsystem_binding.subsystem,default,{})
             assert(type(active)=='boolean','mapping state is not boolean')
             return active
         end)
@@ -317,12 +400,21 @@ function M.open(math3d,config,log)
                 current();old=math3d.vec(old);proposed=math3d.vec(proposed)
                 local actual=math3d.vec(pawn:K2_GetActorLocation())
                 for _,axis in ipairs({'X','Y','Z'}) do assert(math.abs(actual[axis]-old[axis])<0.01,'Pawn moved before drag write') end
-                -- Keep the original 8 cm sphere collision route, including its
-                -- +100 cm query offset. FVector out parameters populate X/Y/Z.
+                -- IsValidMoveLocation is an internal AS helper. Reproduce its
+                -- engine trace contract through the actual reflected function.
+                local library=StaticFindObject('/Script/Engine.Default__KismetSystemLibrary')
+                local trace=StaticFindObject('/Script/Engine.KismetSystemLibrary:SphereTraceSingleForObjects')
+                assert(valid(library) and valid(trace),'native Grip collision reflection unavailable')
                 local out={}
-                pawn:IsValidMoveLocation({X=old.X,Y=old.Y,Z=old.Z+100},
-                    {X=proposed.X,Y=proposed.Y,Z=proposed.Z+100},out)
-                local safe=math3d.vec(out);safe.Z=safe.Z-100
+                local hit=trace(library,pawn,{X=old.X,Y=old.Y,Z=old.Z+100},
+                    {X=proposed.X,Y=proposed.Y,Z=proposed.Z+100},8,{10},false,{},0,out,true,
+                    {R=1,G=0,B=0,A=1},{R=0,G=1,B=0,A=1},5)
+                assert(type(hit)=='boolean','native Grip collision hit result is not boolean')
+                local safe
+                if hit then
+                    local location,normal=math3d.vec(out.Location),math3d.vec(out.Normal)
+                    safe={X=location.X+normal.X,Y=location.Y+normal.Y,Z=location.Z+normal.Z-100}
+                else safe={X=proposed.X,Y=proposed.Y,Z=proposed.Z} end
                 local distance=math.sqrt((safe.X-old.X)^2+(safe.Y-old.Y)^2+(safe.Z-old.Z)^2)
                 assert(distance<=(config.grip_controls.max_step_cm or 25)+0.01,'collision result exceeds drag step bound')
                 current()
@@ -393,15 +485,20 @@ function M.open(math3d,config,log)
         if not ctx or ctx.in_dance~=true or not d or d.owned~=true or ctx.menu_open~=false
             or not valid(d.manager) or not valid(d.system) or not same(d.manager.MyDanceSystem,d.system)
             or d.system.PlayerID~=d.player_id or not same(d.system:GetWorld(),ctx.pawn:GetWorld())
+            or not same(d.manager:GetWorld(),ctx.pawn:GetWorld())
             or not local_vr_owner(ctx.pc,ctx.pawn) then return false end
-        local path='/Script/Angelscript.A_DanceManager:VR_StepViewIndex'
-        assert(valid(StaticFindObject(path)),'original dance view step unavailable')
-        d.manager:VR_StepViewIndex()
+        local path='/Script/Angelscript.A_DanceManager:InputEvent__IA_Menu_Open_'..primary_hand()
+        local fn=StaticFindObject(path)
+        assert(valid(fn),'original dance view input wrapper unavailable')
+        fn(d.manager,{},0,0,nil)
         return true
     end
-    return {refresh=refresh,observe=observe,observe_menu=observe_menu,command=command,dance_command=dance_command,reset=clear,
+    return {refresh=refresh,observe=observe,observe_menu=observe_menu,command=command,dance_command=dance_command,
+        menu_command=menu_command,stop_grab=stop_grab,reset=clear,
         input_context=function(ctx)
             if not ctx or not local_vr_owner(ctx.pc,ctx.pawn) then return nil end
+            ctx.menu_command=function(right)return menu_command(ctx,right)end
+            ctx.stop_grab=function()return stop_grab(ctx)end
             ctx.in_h_mode=room_state(ctx.pawn)
             ctx.menu_open=nil
             ctx.menu_visible=nil

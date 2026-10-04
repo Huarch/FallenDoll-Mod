@@ -1,9 +1,9 @@
 {
   "scope": "offline actual dance_menu.lua via Lupa, instrumented native UObject/transaction contracts; not real-game/XR validation",
   "source": "D:\\zhifu\\Desktop\\code\\MotionBridge-GameMod\\private-repos\\FallenDoll-VRComfort\\fd_firstperson_stabilizer\\Scripts\\dance_menu.lua",
-  "source_sha256": "a0b421b043f3388fda78d6fd2861078bffb9b9858252156a6a0b6eccda36342d",
-  "tests_passed": 19,
-  "tests_total": 19,
+  "source_sha256": "d09f644bb17f2d7f38cbf51a5145139e604b94b7eaa51b0bdb78c6aad852558b",
+  "tests_passed": 22,
+  "tests_total": 22,
   "all_passed": true,
   "cases": [
     {
@@ -24,7 +24,7 @@
     {
       "name": "pop_two_then_pawn_view_and_show",
       "passed": true,
-      "details": "PopKey,PopEnhanced,SetViewTarget,ShowUI"
+      "details": "PopEnhanced,PopKey,SetViewTarget,ShowUI"
     },
     {
       "name": "already_pawn_view_does_not_rewrite_camera",
@@ -34,7 +34,7 @@
     {
       "name": "wardrobe_page_waits_for_native_transitions",
       "passed": true,
-      "details": "waits both transition flags; table/page refresh once only after wardrobe ready"
+      "details": "waits both transition flags; reflected page selection delegates own refresh; unavailable helpers are not called"
     },
     {
       "name": "collision_closed_and_keys_released_before_restore",
@@ -77,9 +77,9 @@
       "details": "failed Show retains pending rollback; waits collision/key release; returns original inputs/view"
     },
     {
-      "name": "refresh_once_existing_dancer_avatar_unchanged",
+      "name": "unreflected_refresh_skipped_existing_dancer_avatar_unchanged",
       "passed": true,
-      "details": "one native RefreshCharacter; no actor replacement/animation restart/camera function/PlayerAvatar writes"
+      "details": "unreflected RefreshCharacter never called; original dancer continues; native wardrobe application remains subject to real-game verification"
     },
     {
       "name": "actor_replacement_does_not_refresh_new_dancer",
@@ -97,14 +97,29 @@
       "details": "selected A/B/stick and Trigger release only; no keyboard or inactive controller dependency"
     },
     {
+      "name": "native_timeline_equivalence_and_only_reflected_routes",
+      "passed": true,
+      "details": "Exact ShowUI states/selected Aim/QueryOnly/direction/Play current progress; exact HiddenUI Reverse; original finished callback clears collision/hide before input restore; all old helpers remain noncallable."
+    },
+    {
+      "name": "native_menu_preflight_all_apis_and_owned_components",
+      "passed": true,
+      "details": "All actual reflected entrypoints and exact menu widget/timeline/selected Aim owner-world identity are required before input/camera/menu mutation."
+    },
+    {
+      "name": "partial_native_pop_restores_only_removed_components",
+      "passed": true,
+      "details": "Native Pop order Enhanced then Key, native restore Key then Enhanced; throw after either removal returns only the components whose removal was attempted."
+    },
+    {
       "name": "option_disabled_preflight_and_refresh_opt_out",
       "passed": true,
-      "details": "feature default entry gate and dancer refresh opt-out respected"
+      "details": "feature entry gate respected; no unreflected automatic dancer refresh with either option value"
     }
   ],
   "limitations": [
-    "Native PopDanceInput/PushDanceInput internals are instrumented contracts, not native engine execution.",
-    "Native RefreshCharacter body was separately statically audited; this test verifies invocation count and untouched actor/Avatar identity.",
+    "Reflected PlayerControllerInputScriptMixinLibrary Push/Pop calls and native Timeline Play/Reverse use strict receiver/argument mocks, not native engine execution.",
+    "Unreflected PushDanceInput/PopDanceInput/ShowUI/HiddenUI/ReassertCurrentPage/RefreshTable/RefreshCharacter are noncallable in fixtures; original UI delegates own clothing application and no automatic dancer refresh is attempted.",
     "No headset, tracking, real menu timeline/collision, backend wardrobe synchronization, or interactive input-stack behavior tested."
   ],
   "source_unchanged_during_verification": true,

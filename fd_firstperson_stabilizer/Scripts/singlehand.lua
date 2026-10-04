@@ -53,10 +53,11 @@ function M.open(config,log)
         local sc=find('/Script/EnhancedInput.EnhancedInputLocalPlayerSubsystem')
         local lib=find('/Script/Engine.Default__SubsystemBlueprintLibrary')
         local getter=find('/Script/Engine.SubsystemBlueprintLibrary:GetLocalPlayerSubSystemFromPlayerController')
-        for _,path in ipairs({'/Script/EnhancedInput.InputMappingContext:MapKey',
-            '/Script/EnhancedInput.EnhancedInputSubsystemInterface:AddMappingContext',
-            '/Script/EnhancedInput.EnhancedInputSubsystemInterface:RemoveMappingContext',
-            '/Script/EnhancedInput.EnhancedInputSubsystemInterface:HasMappingContext'})do find(path)end
+        find('/Script/EnhancedInput.InputMappingContext:MapKey')
+        -- Interface members on the subsystem may be noncallable TrivialObjects.
+        local add_context=find('/Script/EnhancedInput.EnhancedInputSubsystemInterface:AddMappingContext')
+        local remove_context=find('/Script/EnhancedInput.EnhancedInputSubsystemInterface:RemoveMappingContext')
+        local has_context=find('/Script/EnhancedInput.EnhancedInputSubsystemInterface:HasMappingContext')
         local subsystem=getter(lib,controller,sc);assert(valid(subsystem),'local Enhanced Input subsystem unavailable')
         local priority=options.mapping_priority or options.priority or 30000
         assert(finite(priority) and priority>=1000 and priority<2147483647 and priority%1==0,'invalid single-hand mapping priority')
@@ -65,8 +66,8 @@ function M.open(config,log)
         local added=false;local objects={context};local expected={}
         local function remove()
             if added and valid(subsystem) and valid(context)then
-                subsystem:RemoveMappingContext(context,{bIgnoreAllPressedKeysUntilRelease=true,bForceImmediately=true,bNotifyUserSettings=false})
-                assert(subsystem:HasMappingContext(context,{})~=true,'own single-hand context was not removed')
+                remove_context(subsystem,context,{bIgnoreAllPressedKeysUntilRelease=true,bForceImmediately=true,bNotifyUserSettings=false})
+                assert(has_context(subsystem,context,{})~=true,'own single-hand context was not removed')
             end
             added=false
         end
@@ -117,8 +118,8 @@ function M.open(config,log)
             set_triggers(trigger,ti,{chord,trigger_down});map(trigger,keys.trigger)
             map(action(0,true),keys.a);map(action(0,true),keys.stick)
             added=true -- roll back even if Add throws after its engine-side effect
-            subsystem:AddMappingContext(context,priority,{bIgnoreAllPressedKeysUntilRelease=true,bForceImmediately=true,bNotifyUserSettings=false})
-            assert(subsystem:HasMappingContext(context,{})==true,'owned single-hand context is not active')
+            add_context(subsystem,context,priority,{bIgnoreAllPressedKeysUntilRelease=true,bForceImmediately=true,bNotifyUserSettings=false})
+            assert(has_context(subsystem,context,{})==true,'owned single-hand context is not active')
         end)
         if not ok then pcall(remove);error('single-hand consumer preparation failed: '..tostring(problem))end
         return {profile='touch',hand=hand,prepared=true,objects=objects,context=context,
@@ -130,7 +131,7 @@ function M.open(config,log)
             end,
             ready=function()
                 if not added or not valid(controller) or not valid(subsystem) or not valid(context)
-                    or subsystem:HasMappingContext(context,{})~=true then return false end
+                    or has_context(subsystem,context,{})~=true then return false end
                 for _,item in ipairs(expected)do
                     if not valid(item.action) or item.action.ValueType~=item.kind or item.action.bConsumeInput~=item.consume
                         or not retained(item.action,item.triggers)then return false end

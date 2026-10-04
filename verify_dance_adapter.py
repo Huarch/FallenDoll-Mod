@@ -32,7 +32,11 @@ function pawn:GetController()error('VR ViewTarget is not possessed')end
 function pawn:IsLocallyControlled()error('VR ViewTarget is not possessed')end
 pawn.bVRReady=true;pawn.bOperateDisabled=true;pawn.bHBlending=false;pawn.GrabIndex=0
 pc.customManager=obj('CustomManager',world);pc.customManager.InHMode=false
-pc.VR_MainWidget=obj('MainWidget',world)
+pc.VR_MainWidget=obj('/Script/Angelscript.U_VR_UI_Main',world)
+local camera_ui=obj('/Script/Angelscript.U_VR_UI_Camera',world)
+pc.VR_MainWidget.VR_UI_Camera=camera_ui
+function pc.VR_MainWidget:GetOwningPlayer()return pc end
+function camera_ui:GetOwningPlayer()return pc end
 local manager=obj('/Script/Angelscript.A_VR_HManager',world);manager.owner=pc
 function manager:GetOwner()return self.owner end
 manager.bInPOV=true
@@ -59,18 +63,32 @@ local gameplay=obj('GameplayStatics',world)
 function gameplay:GetGameInstance(actual)assert(actual==pawn,'GI query was not scoped to the local Pawn');return f.gi end
 local library=obj('SubsystemLibrary',world);local subsystem_class=obj('SubsystemClass',world)
 local subsystem=obj('EnhancedInputSubsystem',world)
-function subsystem:HasMappingContext(mapping,priority)assert(mapping==manager.IMC_Default and type(priority)=='table');return false end
+subsystem.HasMappingContext=obj('TrivialObject',world) -- The actual interface member is not callable.
+local mapping_query=obj('MappingQuery',world);f.default_active=false
+setmetatable(mapping_query,{__call=function(_,receiver,mapping,priority)
+ assert(receiver==subsystem and mapping==manager.IMC_Default and type(priority)=='table' and next(priority)==nil,
+  'explicit HasMappingContext receiver/out contract mismatch')
+ f.mapping_queries=(f.mapping_queries or 0)+1
+ if f.mapping_unknown then error('mapping state unavailable')end
+ return f.default_active
+end})
 local getter=obj('SubsystemGetter',world)
 setmetatable(getter,{__call=function(_,actual_library,actual_pc,actual_class)
  assert(actual_library==library and actual_pc==pc and actual_class==subsystem_class);return subsystem
 end})
+local native_functions={}
 function StaticFindObject(path)
+ if native_functions[path]then return native_functions[path]end
  if path=='/Script/Engine.Default__GameplayStatics'then return gameplay end
  if path=='/Script/Paralogue.PlayerClientInstance:GetPlayerId'and not f.reflect_id then return nil end
  if path:find('Default__HeadMountedDisplayFunctionLibrary',1,true)then return xr end
  if path=='/Script/Engine.Default__SubsystemBlueprintLibrary'then return library end
  if path=='/Script/Engine.SubsystemBlueprintLibrary:GetLocalPlayerSubSystemFromPlayerController'then return getter end
  if path=='/Script/EnhancedInput.EnhancedInputLocalPlayerSubsystem'then return subsystem_class end
+ if path=='/Script/EnhancedInput.EnhancedInputSubsystemInterface:HasMappingContext'then
+  if f.mapping_reflection_missing then return nil end
+  return mapping_query
+ end
  return {path=path,IsValid=function()return true end}
 end
 function FindAllOf(name)
@@ -96,11 +114,33 @@ pawn.Scene=scene;pawn.Camera=camera
 function scene:K2_SetRelativeTransform(...)f.scene_writes=(f.scene_writes or 0)+1 end
 function pawn:K2_GetActorLocation()return {X=0,Y=0,Z=100}end
 function pawn:K2_GetActorRotation()return {Pitch=0,Yaw=0,Roll=0}end
-function pawn:GrabEnd()f.grab_ends=(f.grab_ends or 0)+1;self.GrabIndex=0 end
-function pawn:ToggleMenu(right)f.native_menu=(f.native_menu or 0)+1 end
-function manager:VR_POV_Enter()f.enters=(f.enters or 0)+1;self.bInPOV=true end
-function manager:VR_POV_Leave()f.leaves=(f.leaves or 0)+1;self.bInPOV=false end
-function manager:VR_POV_Change()f.cycles=(f.cycles or 0)+1 end
+pawn.GrabEnd=obj('UnreflectedHelper',world);pawn.ToggleMenu=obj('UnreflectedHelper',world)
+manager.VR_POV_Enter=obj('UnreflectedHelper',world);manager.VR_POV_Leave=obj('UnreflectedHelper',world)
+manager.VR_POV_Change=obj('UnreflectedHelper',world)
+local function reflected(path,callback)
+ local fn=obj('UFunction',world)
+ setmetatable(fn,{__call=function(_,...)return callback(...)end});native_functions[path]=fn
+end
+reflected('/Script/Angelscript.U_VR_UI_Camera:OnSwitchViewSelected',function(receiver,index)
+ assert(receiver==camera_ui and index==0,'wrong native POV camera widget receiver')
+ f.enters=(f.enters or 0)+1;manager.bInPOV=true
+end)
+for _,side in ipairs({'Left','Right'})do
+ local hand=side
+ local menu_event=hand=='Right' and 'InpActEvt_IA_Menu_Open_Right_K2Node_EnhancedInputActionEvent_42'
+  or 'InpActEvt_IA_Menu_Open_Left_K2Node_EnhancedInputActionEvent_43'
+ local grab_event=hand=='Right' and 'InpActEvt_IA_Move_Grab_Right_K2Node_EnhancedInputActionEvent_2'
+  or 'InpActEvt_IA_Move_Grab_Left_K2Node_EnhancedInputActionEvent_5'
+ for _,item in ipairs({{name=menu_event,menu=true},{name=grab_event,menu=false}})do
+  local selected=item
+  reflected('/Script/Angelscript.A_VR_MainPawn:'..selected.name,function(receiver,value,e,t,source)
+   assert(receiver==pawn and type(value)=='table' and next(value)==nil and e==0 and t==0 and source==nil,
+    'native Pawn input wrapper receiver/parameter mismatch')
+   if selected.menu then f.native_menu=(f.native_menu or 0)+1;menu.bVisible=not menu.bVisible
+   else f.grab_ends=(f.grab_ends or 0)+1;pawn.GrabIndex=0 end
+  end)
+ end
+end
 manager.IMC_Default=obj('DefaultContext',world)
 local participant=obj('Participant',world);participant.Camera=camera
 manager.PovComp=obj('POV',world);manager.PovComp.POVCurrentIndex=0
@@ -195,6 +235,12 @@ f.adapter.refresh();local c=f.context()
 assert(c and not c.menu_only and c.in_pov and c.in_h_mode and not c.in_dance and c.menu_allowed)
 assert(c.target_key and c.target_anchor and c.default_input_active==false and c.camera==f.pawn.Camera)
 assert(f.scans.PlayerClientInstance==nil)
+assert(f.mapping_queries==1) -- Successful query bypasses the noncallable interface member.
+f.default_active=true;assert(f.context().default_input_active==true)
+f.mapping_unknown=true;assert(f.context().default_input_active==nil);f.mapping_unknown=false
+f.mapping_reflection_missing=true;local calls=f.mapping_queries
+assert(f.context().default_input_active==nil and f.mapping_queries==calls)
+f.mapping_reflection_missing=false;f.default_active=false;assert(f.context().default_input_active==false)
 '''),
 ('Existing H-POV transition releases native drag and preserves the native menu route',r'''
 f.has_manager=true;f.dance.MyDanceSystem=nil;f.pc.customManager.InHMode=true;f.pawn.bOperateDisabled=false

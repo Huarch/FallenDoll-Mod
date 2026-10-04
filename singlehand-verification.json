@@ -71,10 +71,19 @@
         "case_insensitive_Name_semantics_keep_original_object": true,
         "uncallable_or_invalid_Name_rejected_before_mapping_polling_and_actions": true
       }
+    },
+    {
+      "name": "reflected_interface_with_TrivialObject_members",
+      "passed": true,
+      "details": {
+        "noncallable_subsystem_members_are_default_in_all_native_cases": true,
+        "reflected_UFunctions_receive_exact_subsystem_and_cover_add_query_cleanup": true,
+        "missing_interface_entrypoint_refused_before_construction_or_polling": true
+      }
     }
   ],
   "source_sha256": {
-    "singlehand.lua": "e465ecc316a5d0abc7fef2292ab5651e4b72ed4633caf9683fda8996dde46e46"
+    "singlehand.lua": "94337b97c7914b316c9fce40b4352a0584147213cbd912fd47033ed0a9885597"
   },
   "source_unchanged_during_verification": true,
   "limits": "Reflection and factory mocks check contract/state logic only. They do not prove real Enhanced Input consumption, original native Trigger dispatch, game or headset behavior."

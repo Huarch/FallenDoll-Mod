@@ -16,6 +16,23 @@ FIXTURE = r'''
 local f={now=0,scans={},queries={},plays={},reactions={},constructs=0,
  forbidden=0,read_keys={},missing={},actors={},previews={},objects={}}
 local serial=0;local classes={}
+local known={
+ ['/Script/Angelscript.A_VR_MainPawn']=true,
+ ['/Script/Angelscript.A_VR_RoomManager']=true,
+ ['/Script/Angelscript.A_CharacterFemale']=true,
+ ['/Script/Angelscript.U_AC_CharacterIdleManager']=true,
+ ['/Script/Angelscript.U_AC_Suit']=true,
+ ['/Script/Engine.Actor']=true,
+ ['/Script/Engine.SkeletalMeshComponent']=true,
+ ['/Script/Engine.Actor:GetComponentByClass']=true,
+ ['/Script/Engine.PrimitiveComponent:K2_SphereOverlapComponent']=true,
+ ['/Script/Engine.SphereComponent:GetScaledSphereRadius']=true,
+ ['/Script/Engine.PlayerController:PlayHapticEffect']=true,
+ ['/Script/Engine.HapticFeedbackEffect_Buffer']=true,
+ ['/Script/Angelscript.U_AC_CharacterIdleManager:PlayTouch']=true,
+ ['/Script/Engine.Default__GameplayStatics']=true,
+ ['/Script/Engine.GameplayStatics:GetRealTimeSeconds']=true,
+}
 local function object(class,world,owner)
  serial=serial+1
  local o={address=serial,class=class,world=world,owner=owner,valid=true}
@@ -31,8 +48,17 @@ local function object(class,world,owner)
  return o
 end
 function StaticFindObject(path)
+ assert(known[path],'unapproved/non-reflected helper lookup: '..path)
  if f.missing[path]then return nil end
- if not classes[path]then local c=object(path);c.path=path;c.reflection=true;classes[path]=c end
+ if not classes[path]then
+  local c=object(path);c.path=path;c.reflection=true;classes[path]=c
+  if path=='/Script/Angelscript.U_AC_CharacterIdleManager:PlayTouch' and not f.uncallable_play then
+   setmetatable(c,{__call=function(_,idle,affinity)
+    assert(idle.class=='/Script/Angelscript.U_AC_CharacterIdleManager' and idle.valid)
+    f.reflected_plays=(f.reflected_plays or 0)+1;return f.playtouch(idle,affinity)
+   end})
+  end
+ end
  return classes[path]
 end
 function FName(s)return {text=s,ToString=function(self)return self.text end}end
@@ -81,7 +107,7 @@ end
 function f.replace_hand(side,mc,sphere)fields[side..'_MC_Hand']=mc;fields[side..'_CollisionSphere']=sphere end
 function f.female(world)
  local actor=object('/Script/Angelscript.A_CharacterFemale',world or f.world);actor.bHidden=false
- local body=object('SkeletalMeshComponent',actor.world,actor);body.collision=3;body.overlap=false;body.bone='head';body.blocking=true
+ local body=object('/Script/Engine.SkeletalMeshComponent',actor.world,actor);body.collision=3;body.overlap=false;body.bone='head';body.blocking=true
  function body:GetCollisionEnabled()return self.collision end
  function body:K2_SphereOverlapComponent(center,radius,bTraceComplex,bShowTrace,bPersistent,point,normal,bone,hit)
   assert(type(center)=='table' and radius==(f.config.singlehand.hand=='Left' and f.L_sphere.radius or f.R_sphere.radius))
@@ -97,9 +123,14 @@ function f.female(world)
   return self.overlap
  end
  actor.body=body
- function actor:GetMainBodyPart()return self.body end
+ actor.suit=object('/Script/Angelscript.U_AC_Suit',actor.world,actor);actor.suit.MainMesh=body
+ actor.BodyParts={body}
+ actor.GetMainBodyPart={kind='TrivialObject'};actor.GetSuitCom={kind='TrivialObject'}
  function actor:GetComponentByClass(class)
-  assert(class==StaticFindObject('/Script/Angelscript.U_AC_CharacterIdleManager'))
+  if class==StaticFindObject('/Script/Angelscript.U_AC_Suit')then
+   f.suit_queries=(f.suit_queries or 0)+1;return self.suit
+  end
+  assert(class==StaticFindObject('/Script/Angelscript.U_AC_CharacterIdleManager'),'unexpected component lookup')
   f.component_queries=(f.component_queries or 0)+1;return self.idle_component
  end
  return actor
@@ -109,7 +140,7 @@ f.idle=object('/Script/Angelscript.U_AC_CharacterIdleManager',f.world,f.actor)
 f.idle.Character=f.actor;f.idle.currentState=1;f.idle.AnimType='Original'
 f.idle.data={TouchHeadMontages={object('Montage')},TouchBreastMontages={object('Montage')},TouchuHipMontages={object('Montage')}}
 f.actor.idle_component=f.idle;f.idles={f.idle}
-function f.idle:PlayTouch(affinity)
+function f.playtouch(self,affinity)
  assert(affinity==false,'account affinity reaction forbidden')
  f.reactions[#f.reactions+1]={affinity=affinity,kind=self.AnimType}
  if f.reaction_throw then
@@ -119,6 +150,7 @@ function f.idle:PlayTouch(affinity)
  end
  if not f.reaction_noop then self.currentState=3;self.CurrMontage=object('Montage')end
 end
+f.idle.PlayTouch={kind='TrivialObject'}
 function f.existing_idle(owner,world)
  local idle=object('/Script/Angelscript.U_AC_CharacterIdleManager',world or owner:GetWorld(),owner)
  idle.Character=f.actor;idle.currentState=1;idle.AnimType='Original'
@@ -232,6 +264,7 @@ def scan_cache_target_identity_and_ambiguity():
     replacement.body.owner = f.actor
     replacement.body.overlap = True
     f.actor.body = replacement.body
+    f.actor.suit.MainMesh = replacement.body
     assert context(f, module, 1.1).touch_sample().contact is False
     assert context(f, module, 2.0).touch_sample().contact is True
     wrong_world = f.female(f.other_world)
@@ -254,7 +287,7 @@ def scan_cache_target_identity_and_ambiguity():
     f, module, lua = fixture()
     f.actors = lua.table_from([f.female() for _ in range(16)])
     assert context(f, module).touch_sample().contact is False
-    f, module, _ = fixture();f.actor.body = None
+    f, module, lua = fixture();f.actor.suit.MainMesh = None;f.actor.BodyParts = lua.table_from([])
     assert context(f, module).touch_sample().contact is False and len(f.queries) == 0
     return {'native_actor_existing_idle_scan_at_most_once_per_second': True,
             'cached_body_replacement_wrong_world_and_ambiguous_contacts_fail_closed': True,
@@ -292,7 +325,9 @@ def owner_tracking_menu_and_collision_guards():
     assert module.context(f.ctx).touch_ready is False
     for path in ('/Script/Engine.PrimitiveComponent:K2_SphereOverlapComponent',
                  '/Script/Engine.SphereComponent:GetScaledSphereRadius',
-                 '/Script/Angelscript.A_CharacterFemale:GetMainBodyPart'):
+                 '/Script/Engine.Actor:GetComponentByClass',
+                 '/Script/Angelscript.U_AC_Suit',
+                 '/Script/Engine.SkeletalMeshComponent'):
         f, module, _ = fixture();f.missing[path] = True
         raises(lambda: context(f, module).touch_sample())
         assert len(f.queries) == 0 and len(f.plays) == 0
@@ -440,18 +475,67 @@ def native_reaction_failure_restores_only_owned_anim_type():
     assert f.ctx.touch_react(hit) is False
     assert f.idle.AnimType == 'Original' and f.idle.currentState == 1
     f, module, _ = fixture();hit = contact(f, module);f.reaction_throw = True
-    raises(lambda: f.ctx.touch_react(hit))
+    assert f.ctx.touch_react(hit) is False
     assert f.idle.AnimType == 'Original' and f.idle.currentState == 1
     f, module, _ = fixture();hit = contact(f, module)
     f.reaction_throw = True;f.throw_state = 3
-    raises(lambda: f.ctx.touch_react(hit))
+    assert f.ctx.touch_react(hit) is False
     assert f.idle.currentState == 3 and f.idle.AnimType == 'Head'
     f, module, _ = fixture();hit = contact(f, module)
     f.reaction_throw = True;f.throw_anim = 'ExternalOwner'
-    raises(lambda: f.ctx.touch_react(hit))
+    assert f.ctx.touch_react(hit) is False
     assert f.idle.currentState == 1 and f.idle.AnimType == 'ExternalOwner'
     return {'failed_native_reaction_restores_AnimType_only_while_state_one_and_written_value_owned': True,
             'never_force_restores_idle_state_or_overwrites_external_animation_owner': True}
+
+
+def main_mesh_native_component_routes_and_guards():
+    f, module, _ = fixture();hit = contact(f, module)
+    assert hit.body.address == f.actor.suit.MainMesh.address
+    assert f.queries[1].body.address == f.actor.suit.MainMesh.address
+    assert f.ctx.touch_react(hit) is True and f.reflected_plays == 1
+    for mutate in [lambda f: setattr(f.actor.suit, 'class', '/Script/Engine.Actor'),
+                   lambda f: setattr(f.actor.suit, 'owner', f.pawn),
+                   lambda f: setattr(f.actor.suit, 'world', f.other_world),
+                   lambda f: setattr(f.actor.body, 'class', '/Script/Engine.Actor'),
+                   lambda f: setattr(f.actor.body, 'owner', f.pawn),
+                   lambda f: setattr(f.actor.body, 'world', f.other_world)]:
+        f, module, _ = fixture();f.actor.body.overlap = True;mutate(f)
+        assert context(f, module).touch_sample().contact is False and len(f.queries) == 0
+    for route in ('no_suit', 'nil_MainMesh', 'invalid_MainMesh'):
+        f, module, _ = fixture()
+        if route == 'no_suit':f.actor.suit = None
+        elif route == 'nil_MainMesh':f.actor.suit.MainMesh = None
+        else:
+            bad = f.female().body;bad.valid = False;f.actor.suit.MainMesh = bad
+        hit = contact(f, module)
+        assert hit.body.address == f.actor.BodyParts[1].address, route
+    f, module, lua = fixture();f.actor.suit.MainMesh = None
+    bad = f.female().body;bad.owner = f.pawn
+    f.actor.BodyParts = lua.table_from([bad, f.actor.body]);f.actor.body.overlap = True
+    assert context(f, module).touch_sample().contact is False and len(f.queries) == 0
+    return {'native_U_AC_Suit_MainMesh_and_exact_mesh_class_owner_world_checked': True,
+            'BodyParts_first_item_fallback_only_for_absent_suit_or_invalid_MainMesh': True,
+            'valid_foreign_suit_or_mesh_refused_without_arbitrary_mesh_selection': True,
+            'nonreflected_GetMainBodyPart_GetSuitCom_and_instance_PlayTouch_never_called': True}
+
+
+def unavailable_reflected_reaction_preserves_finite_haptics():
+    for failure in ('missing', 'noncallable', 'native_throw'):
+        f, module, _ = fixture()
+        if failure == 'missing':f.missing['/Script/Angelscript.U_AC_CharacterIdleManager:PlayTouch'] = True
+        elif failure == 'noncallable':f.uncallable_play = True
+        else:f.reaction_throw = True
+        hit = contact(f, module)
+        assert f.ctx.touch_haptic(0.2, 0.04) is True
+        assert f.ctx.touch_react(hit) is False
+        assert f.idle.currentState == 1 and f.idle.AnimType == 'Original'
+        assert len(f.reactions) == (1 if failure == 'native_throw' else 0)
+        assert f.ctx.touch_haptic(0.16, 0.04) is True and len(f.plays) == 2
+        assert f.forbidden == 0 and f.constructs == 1
+    return {'missing_or_noncallable_reflected_PlayTouch_returns_false_without_native_helper_fallback': True,
+            'native_call_failure_only_restores_owned_AnimType_in_state_one': True,
+            'finite_contact_haptics_continue_after_reaction_unavailability_or_failure': True}
 
 
 def existing_idle_component_routes_and_stale_identity():
@@ -499,7 +583,7 @@ def existing_idle_component_routes_and_stale_identity():
     hit = contact(f, module)
     assert f.ctx.touch_haptic(0.2, 0.04) is True and f.ctx.touch_react(hit) is False
     f, module, _ = fixture()
-    f.missing['/Script/Engine.Actor:GetComponentByClass'] = True
+    f.missing['/Script/Angelscript.U_AC_CharacterIdleManager'] = True
     hit = contact(f, module)
     assert f.ctx.touch_haptic(0.2, 0.04) is True and f.ctx.touch_react(hit) is False
     return {'actor_owned_and_manager_owned_existing_idle_routes_conditionally_reachable': True,
@@ -532,6 +616,8 @@ def run():
             ('finite_native_haptic_buffer_failure', finite_native_haptic_buffer_and_failures),
             ('native_reaction_permission_part_contract', native_reaction_permissions_and_exact_parts),
             ('native_reaction_fresh_contact_world_name', reaction_fresh_contact_world_and_name_equivalence),
+            ('native_main_mesh_component_routes_identity', main_mesh_native_component_routes_and_guards),
+            ('unavailable_reflected_reaction_preserves_haptics', unavailable_reflected_reaction_preserves_finite_haptics),
             ('existing_idle_discovery_routes_stale_identity', existing_idle_component_routes_and_stale_identity),
             ('shipped_configuration_exact_native_bones', shipped_configuration_exact_native_bones),
             ('native_reaction_failure_CAS_restore', native_reaction_failure_restores_only_owned_anim_type)]:
