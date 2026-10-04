@@ -18,11 +18,31 @@ function M.open(math3d,config,log)
             if ctx.target_anchor then eye,heading=ctx.target_anchor()
             elseif ctx.target_position then eye=ctx.target_position end
         end
-        local centered=math3d.center(ctx.parent_pose,eye,heading,ctx.head_pose,state.baseline.Scale3D,config.max_tracking_cm)
+        local solved,centered=pcall(math3d.center,ctx.parent_pose,eye,heading,ctx.head_pose,state.baseline.Scale3D,config.max_tracking_cm)
+        if not solved then
+            state.calibrated=false;state.target=nil
+            local scale=ctx.parent_pose and ctx.parent_pose.Scale3D or {}
+            local captured,value=pcall(math3d.vec,scale)
+            state.blocked_target=ctx.target_key;state.blocked_scale=captured and value or nil
+            report(string.format('CALIBRATION WAIT: native POV placement retained; parent_scale=(%s,%s,%s); %s',
+                tostring(scale.X),tostring(scale.Y),tostring(scale.Z),tostring(centered)))
+            return false
+        end
         apply(ctx,centered,reason)
         state.written=centered;state.target=ctx.target_key;state.calibrated=true
+        state.blocked_target=nil;state.blocked_scale=nil
         state.anchor=ctx.target_position and math3d.vec(ctx.target_position) or nil;state.follow_suspended=false
         state.follow_parent=ctx.parent_pose and math3d.transform(ctx.parent_pose) or nil
+        return true
+    end
+    local function same_blocked_calibration(ctx)
+        if not state or state.blocked_target~=ctx.target_key or state.blocked_scale==nil
+            or ctx.parent_pose==nil or ctx.parent_pose.Scale3D==nil then return false end
+        local okay,current=pcall(math3d.vec,ctx.parent_pose.Scale3D)
+        if not okay then return false end
+        for _,axis in ipairs({'X','Y','Z'})do
+            if math.abs(current[axis]-state.blocked_scale[axis])>0.000001 then return false end
+        end
         return true
     end
     local function follow(ctx)
@@ -142,6 +162,7 @@ function M.open(math3d,config,log)
                     else report('RESTORE skipped: another origin transform superseded the native exit reset') end
                 end
                 state.baseline=ctx.read_scene();state.in_pov=false;state.calibrated=false;state.written=nil;state.target=nil
+                state.blocked_target=nil;state.blocked_scale=nil
                 return
             end
             local entering=not state.in_pov
@@ -149,7 +170,8 @@ function M.open(math3d,config,log)
             if entering then
                 state.calibrated=false;state.target=nil
                 calibrate(ctx,'ENTER')
-            elseif state.baseline and (not state.calibrated or ctx.target_key~=state.target) then
+            elseif state.baseline and (not state.calibrated or ctx.target_key~=state.target)
+                and not same_blocked_calibration(ctx) then
                 calibrate(ctx,state.calibrated and 'PARTICIPANT CHANGE' or 'ENTER RETRY')
             elseif state.calibrated and native_reenter(ctx) then
                 calibrate(ctx,'NATIVE REENTER')

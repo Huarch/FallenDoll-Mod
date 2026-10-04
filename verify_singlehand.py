@@ -30,14 +30,14 @@ f.config.singlehand.consumer_factory=function(actual_pc,profile_name,profile)
  f.creates=f.creates+1
  return {profile='touch',hand=profile.hand,prepared=f.prepared,
    ready=function()f.ready_calls=(f.ready_calls or 0)+1;return f.ready end,close=function()f.closes=f.closes+1 end,
-   set_scope=function(enabled,h_enabled,menu_enabled,view_enabled,turn_axes_active)
-    f.scope=enabled;f.scope_calls=f.scope_calls+1
+   set_scope=function(enabled,combo_enabled,h_enabled,menu_enabled,view_enabled,turn_axes_active)
+    f.scope=enabled;f.combo_scope=combo_enabled;f.scope_calls=f.scope_calls+1
     if f.legacy_scope then return f.scope_failure~=true end
     f.h_scope=h_enabled
-    if f.bad_h_echo then return f.scope_failure~=true,not h_enabled end
+    if f.bad_h_echo then return f.scope_failure~=true,enabled,not h_enabled end
     local axes_echo=turn_axes_active
     if f.bad_axes_echo then axes_echo=not turn_axes_active end
-    return f.scope_failure~=true,h_enabled,menu_enabled,view_enabled,axes_echo
+    return f.scope_failure~=true,enabled,h_enabled,menu_enabled,view_enabled,axes_echo
    end}
 end
 f.ctx={pc=pc,pawn=pawn,key='world:pc:pawn',singlehand_identity='one',singlehand_mode='pov:closed',
@@ -137,23 +137,23 @@ def Demo_edges_and_repeat():
     release(f,m);f.down[key('Right','Thumbstick_Click')]=True;tick(f,m);tick(f,m)
     assert actions(f)==['menu','cycle']
     release(f,m);combo(f,m);tick(f,m)
-    assert actions(f)==['menu','cycle','recenter']
+    assert actions(f)==['menu','cycle','toggle']
     release(f,m);combo(f,m)
-    assert actions(f)==['menu','cycle','recenter','recenter']
+    assert actions(f)==['menu','cycle','toggle','toggle']
     f,m,_=fixture();f.ctx.in_pov=False;f.ctx.singlehand_mode='free:Hclosed';tick(f,m);combo(f,m)
-    assert actions(f)==['enter']
+    assert actions(f)==['toggle']
     return {'A_menu_and_stick_cycle_are_press_edges':True,
-            'same_hand_Grip_Trigger_enters_or_repeatedly_recenters_without_exit':True}
+            'same_hand_Grip_Trigger_enters_or_leaves_from_current_POV_state':True}
 
 
 def selected_hand_and_native_buttons():
     f,m,_=fixture('Left');tick(f,m)
     f.down[akey('Left')]=True;tick(f,m);release(f,m,'Left');combo(f,m,'Left')
-    assert actions(f)==['menu','recenter']
+    assert actions(f)==['menu','toggle']
     assert set(f.queries.keys())=={akey('Left'),key('Left','Thumbstick_Click'),key('Left','Grip_Axis'),key('Left','Trigger_Axis'),key('Left','Thumbstick_X'),key('Left','Thumbstick_Y')}
     f.down[key('Left','Y_Click')]=True;f.down[key('Right','A_Click')]=True
     f.analog[key('Right','Grip_Axis')]=1;f.analog[key('Right','Trigger_Axis')]=1
-    tick(f,m);assert actions(f)==['menu','recenter']
+    tick(f,m);assert actions(f)==['menu','toggle']
     return {'Left_mirrors_menu_to_X_and_uses_only_left_combo_and_stick':True,
             'B_Y_and_other_hand_are_not_polled':True}
 
@@ -168,21 +168,23 @@ def state_recovery_and_trigger_scope():
         else:f.ready=False
         f.analog[key('Right','Trigger_Axis')]=1;tick(f,m)
         assert actions(f)==[],(change,actions(f))
-        if change!='mode':assert f.scope==False,change
+        if change not in ('mode','menu','consumer'):assert f.scope==False,change
         f.ctx.singlehand_tracked=True;f.ctx.menu_open=False;f.ctx.in_h_mode=True;f.ready=True
+        if change=='consumer':f.ctx.singlehand_identity='recovered'
         f.ctx.singlehand_mode='pov:restored';tick(f,m)
         assert actions(f)==[]
-        release(f,m);combo(f,m);assert actions(f)==['recenter']
-        assert f.creates==1 and f.closes==0
+        release(f,m);combo(f,m);assert actions(f)==['toggle']
+        assert f.creates==(2 if change=='consumer' else 1)
+        assert f.closes==(1 if change=='consumer' else 0)
     return {'mode_menu_tracking_Hscope_and_consumer_loss_disarm_combo':True,
-            'recovery_requires_release_without_rebuilding_context':True,
+            'ordinary_scope_recovery_requires_release_and_consumer_loss_requires_new_lifecycle':True,
             'Trigger_chord_disabled_outside_closed_tracked_Hscope':True}
 
 
 def initial_hold_failure_and_exception():
     f,m,_=fixture();f.analog[key('Right','Grip_Axis')]=1;f.analog[key('Right','Trigger_Axis')]=1
     tick(f,m);tick(f,m);assert actions(f)==[]
-    release(f,m);combo(f,m);assert actions(f)==['recenter']
+    release(f,m);combo(f,m);assert actions(f)==['toggle']
     f,m,_=fixture();f.prepared=False;tick(f,m);combo(f,m)
     assert actions(f)==[] and f.creates==1
     f,m,_=fixture();tick(f,m);f.scope_failure=True;combo(f,m)
@@ -263,7 +265,7 @@ def callable_FName_contract():
     lua.globals().constructor_fixture=f
     lua.execute('FName=function(value)return constructor_fixture.name(value)end')
     tick(f,m);combo(f,m)
-    assert f.adds==1 and actions(f)==['recenter']
+    assert f.adds==1 and actions(f)==['toggle']
     f,m,lua=fixture(native=True)
     lua.globals().constructor_fixture=f
     lua.execute('FName=setmetatable({},{__call=function(_,value)return constructor_fixture.name(value:lower())end})')
@@ -329,24 +331,29 @@ def h_scope_native_keys_and_pass_through_gates():
         elif gate=='scope_false':f.ctx.h_controls_scope_ready=False
         else:f.ctx.h_controls_scope_ready='true'
         tick(f,m)
-        assert all(abs(v.Action.Triggers[1].ActuationThreshold-h_off_threshold(v))<1e-6 for v in h_mappings(f,'Right')),gate
-        axis2d=next(v for v in h_mappings(f,'Right') if v.Action.ValueType==2)
-        assert axis2d.Action.Triggers[1].ActuationThreshold>math.hypot(1.01,1.01)
-        assert m.readiness().h_controls_scope is False and f.adds==1 and f.removes==0,gate
+        native_only=gate in ('nonH','dance','unknown_dance','tracking','hand_tracking','singlehand_allowed')
+        if native_only:
+            assert f.active_context is None and f.removes==1 and m.readiness().experiment_scope is False,gate
+        else:
+            assert all(abs(v.Action.Triggers[1].ActuationThreshold-h_off_threshold(v))<1e-6 for v in h_mappings(f,'Right')),gate
+            axis2d=next(v for v in h_mappings(f,'Right') if v.Action.ValueType==2)
+            assert axis2d.Action.Triggers[1].ActuationThreshold>math.hypot(1.01,1.01)
+            assert f.active_context is not None and f.removes==0,gate
+        assert m.readiness().h_controls_scope is False and f.adds==1,gate
         rejected.append(gate)
     return {'primary_Left_and_Right_X_Y_actions_Axis1D_plain_Trigger_remains_off_outside_UI':True,
             'combined_Thumbstick_2D_Axis2D_matches_original_Default_physical_key':True,
             'no_secondary_axis_or_Trigger_and_no_B_Y_consumption_or_polling':True,
-            'strict_scopes_disable_scalar_Down_to_1_1_and_2D_Down_to_1_5':rejected,
+            'idle_dance_preview_tracking_and_unknown_state_physically_remove_the_context':rejected,
             'disabled_2D_threshold_exceeds_full_diagonal_magnitude_including_1_01_per_axis':True,
             'closed_tracked_H_scope_uses_0_01_without_readding_context':True,
             'threshold_contract_mocks_do_not_prove_physical_menu_or_idle_native_dispatch':True}
 
 
 def h_scope_fire_release_and_reentry():
-    for action in ('recenter','cycle','menu'):
+    for action in ('toggle','cycle','menu'):
         f,m,_=fixture(native=True);f.ctx.h_controls_scope_ready=True;tick(f,m)
-        if action=='recenter':combo(f,m)
+        if action=='toggle':combo(f,m)
         elif action=='cycle':f.down[key('Right','Thumbstick_Click')]=True;tick(f,m)
         else:f.down[akey('Right')]=True;tick(f,m)
         assert actions(f)==[action]
@@ -358,20 +365,20 @@ def h_scope_fire_release_and_reentry():
     f.analog[key('Right','Grip_Axis')]=1;f.analog[key('Right','Trigger_Axis')]=1
     tick(f,m);tick(f,m)
     assert actions(f)==[] and m.readiness().h_controls_scope is True
-    release(f,m);combo(f,m);assert actions(f)==['recenter']
+    release(f,m);combo(f,m);assert actions(f)==['toggle']
     f.ctx.menu_open=True;f.ctx.singlehand_mode='H:menu';tick(f,m)
     f.ctx.menu_open=False;f.ctx.singlehand_mode='H:closed';tick(f,m);tick(f,m)
-    assert actions(f)==['recenter'] and m.readiness().h_controls_scope is True
-    release(f,m);combo(f,m);assert actions(f)==['recenter','recenter']
-    return {'camera_recenter_and_cycle_keep_H_axes_but_do_not_consume_plain_Trigger':True,
+    assert actions(f)==['toggle'] and m.readiness().h_controls_scope is True
+    release(f,m);combo(f,m);assert actions(f)==['toggle','toggle']
+    return {'camera_toggle_and_cycle_keep_H_axes_but_do_not_consume_plain_Trigger':True,
             'menu_fire_immediately_disables_H_consumption_for_native_UI_Trigger':True,
             'initial_hold_and_menu_mode_reentry_cannot_fire_combo_until_primary_release':True,
             'H_protection_can_resume_without_firing_the_still_held_combo':True}
 
 
 def h_scope_factory_echo_and_legacy_compatibility():
-    f,m,_=fixture();f.legacy_scope=True;tick(f,m);combo(f,m)
-    assert actions(f)==['recenter'] and f.closes==0 and m.readiness().h_controls_scope is False
+    f,m,_=fixture();f.legacy_scope=True;result=tick(f,m)
+    assert result.error is not None and f.closes==1 and actions(f)==[]
     for failure in ('missing_positive','wrong_positive'):
         f,m,_=fixture();tick(f,m)
         if failure=='missing_positive':f.legacy_scope=True
@@ -385,7 +392,7 @@ def h_scope_factory_echo_and_legacy_compatibility():
     f.ctx.menu_open=True # force a real scope transition, not an unchanged write
     result=tick(f,m)
     assert result.error is not None and f.closes==1
-    return {'legacy_chord_only_factory_works_when_new_scope_is_missing':True,
+    return {'legacy_factory_without_experiment_scope_echo_is_rejected':True,
             'requested_H_scope_requires_positive_second_boolean_readback':True,
             'wrong_false_scope_echo_is_also_rejected_to_protect_native_menu':True,
             'failed_scope_does_not_retry_construction_or_fire_actions':True}
@@ -396,15 +403,14 @@ def h_scope_native_readback_and_lifecycle():
     protected=h_mappings(f,'Right');created=len(f.objects)
     for _ in range(20):tick(f,m)
     assert f.adds==1 and f.removes==0 and len(f.objects)==created
-    m.reset();assert all(abs(v.Action.Triggers[1].ActuationThreshold-h_off_threshold(v))<1e-6 for v in protected)
-    assert f.removes==0 and not m.readiness().h_controls_scope
-    tick(f,m);assert f.adds==1 and m.readiness().h_controls_scope
+    m.reset();assert f.removes==1 and f.active_context is None and not m.readiness().h_controls_scope
+    tick(f,m);assert f.adds==2 and m.readiness().h_controls_scope
     tick_nil=m.tick(None,f.callback)
-    assert tick_nil.error is None and not m.readiness().h_controls_scope
-    assert all(abs(v.Action.Triggers[1].ActuationThreshold-h_off_threshold(v))<1e-6 for v in protected)
-    tick(f,m);f.ctx.singlehand_identity='replacement';tick(f,m)
-    assert f.adds==2 and f.removes==1
-    m.discard();m.discard();assert f.removes==2 and not m.readiness().h_controls_scope
+    assert tick_nil.error is None and f.removes==2 and f.active_context is None and not m.readiness().h_controls_scope
+    tick(f,m);assert f.adds==3
+    f.ctx.singlehand_identity='replacement';tick(f,m)
+    assert f.adds==4 and f.removes==3
+    m.discard();m.discard();assert f.removes==4 and not m.readiness().h_controls_scope
     f,m,_=fixture(native=True);tick(f,m);f.reject_h_scope=True;f.ctx.h_controls_scope_ready=True
     result=tick(f,m)
     assert result.error is not None and f.active_context is None and f.removes==1 and actions(f)==[]
@@ -412,8 +418,8 @@ def h_scope_native_readback_and_lifecycle():
     h_mappings(f,'Right')[0].Action.Triggers[1].ActuationThreshold=.5
     tick(f,m)
     assert not m.readiness().consumer_ready and not m.readiness().h_controls_scope and actions(f)==[]
-    return {'one_owned_context_is_idempotent_across_twenty_frames':True,
-            'reset_and_unknown_context_disable_H_scope_without_reallocating':True,
+    return {'one_active_experiment_context_is_idempotent_across_twenty_frames':True,
+            'reset_and_unknown_context_remove_the_experiment_context':True,
             'identity_replacement_and_discard_remove_only_the_owned_generations_once':True,
             'H_Down_threshold_write_failure_rolls_back_context':True,
             'external_H_trigger_threshold_mutation_loses_readiness_before_actions':True}
@@ -452,16 +458,16 @@ def opposite_native_controls_and_camera_owner_guard():
         f.down[akey(hand)]=False;release(f,m,hand)
         f.ctx.pawn.GrabIndex=0;f.ctx.singlehand_camera_allowed=True
         tick(f,m)
-        combo(f,m,hand);assert actions(f)==['menu','recenter']
+        combo(f,m,hand);assert actions(f)==['menu','toggle']
         release(f,m,hand);f.down[key(hand,'Thumbstick_Click')]=True;tick(f,m)
-        assert actions(f)==['menu','recenter','cycle']
+        assert actions(f)==['menu','toggle','cycle']
     for permission in (False,'true',1):
         f,m,_=fixture();f.ctx.singlehand_camera_allowed=permission
         tick(f,m);combo(f,m);assert actions(f)==[]
     return {'Right_preset_leaves_every_Left_native_key_unmapped_and_Left_preset_mirrors':True,
             'opposite_Grip_and_Trigger_not_polled_even_when_held_or_malformed':True,
             'native_other_hand_drag_owner_preserved_camera_combo_and_cycle_blocked_menu_still_available':True,
-            'native_release_and_fresh_primary_release_resume_recenter_and_cycle':True,
+            'native_release_and_fresh_primary_release_resume_toggle_and_cycle':True,
             'explicit_camera_permission_is_strict_boolean_legacy_absence_keeps_prior_contract':True}
 
 
@@ -501,17 +507,28 @@ def idle_rotation_does_not_consume_stick_and_ui_has_priority():
         for x,y in ((0,1),(1,0),(1,1),(0,0)):
             f.analog[key(hand,'Thumbstick_X')]=x;f.analog[key(hand,'Thumbstick_Y')]=y;tick(f,m)
             assert not m.readiness().view_rotation_scope and not m.readiness().turn_axes_scope
-            assert all(abs(v.Action.Triggers[1].ActuationThreshold-h_off_threshold(v))<1e-6 for v in h_mappings(f,hand))
+            assert f.active_context is None and f.adds==0 and len(f.mappings)==0
+        f.ctx.in_dance=True;tick(f,m)
+        assert f.active_context is None and f.adds==0 and len(f.mappings)==0
+        f.ctx.in_dance=False;f.ctx.in_h_mode=True;f.ctx.native_trigger_priority=True;tick(f,m)
+        assert f.active_context is None and f.adds==0 and len(f.mappings)==0
+        f.ctx.native_trigger_priority=False
         f.ctx.in_h_mode=True;tick(f,m)
+        assert f.active_context is not None and f.adds==1
         assert m.readiness().view_rotation_scope and not m.readiness().turn_axes_scope
         f.analog[key(hand,'Grip_Axis')]=1
-        for x,y,on in ((0,1,False),(1,1,False),(.7,.9,False),(.9,.2,True),(0,0,False)):
+        for x,y,on in ((0,1,True),(1,1,True),(.7,.9,True),(.9,.2,True),(0,0,False)):
             f.analog[key(hand,'Thumbstick_X')]=x;f.analog[key(hand,'Thumbstick_Y')]=y;tick(f,m)
             assert m.readiness().turn_axes_scope==on
             for v in h_mappings(f,hand):
-                eligible=v.Key.KeyName.text.endswith('Thumbstick_X') or v.Key.KeyName.text.endswith('Thumbstick_2D')
+                eligible=v.Key.KeyName.text.endswith('Thumbstick_X') or v.Key.KeyName.text.endswith('Thumbstick_Y') or v.Key.KeyName.text.endswith('Thumbstick_2D')
                 expected=.01 if eligible and on else h_off_threshold(v)
-                assert abs(v.Action.Triggers[1].ActuationThreshold-expected)<1e-6
+            assert abs(v.Action.Triggers[1].ActuationThreshold-expected)<1e-6
+        f.analog[key(hand,'Grip_Axis')]=0;f.ctx.grip_active=True
+        f.analog[key(hand,'Thumbstick_X')]=.9;f.analog[key(hand,'Thumbstick_Y')]=.2;tick(f,m)
+        assert m.readiness().turn_axes_scope and m.readiness().view_grip and f.ctx.view_grip_down==True
+        f.ctx.grip_active=False;f.analog[key(hand,'Thumbstick_X')]=0;tick(f,m)
+        assert not m.readiness().view_grip and f.ctx.view_grip_down==False
         f.analog[key(hand,'Thumbstick_X')]=1;f.analog[key(hand,'Trigger_Axis')]=.3;tick(f,m)
         assert not m.readiness().turn_axes_scope
         f.ctx.menu_click_route_ready=True;f.ctx.menu_pointer_pressed=True;f.ctx.ui_trigger_hover=True;tick(f,m)
@@ -519,9 +536,10 @@ def idle_rotation_does_not_consume_stick_and_ui_has_priority():
         for v in h_mappings(f,hand):
             expected=.01 if v.Key.KeyName.text.endswith('Trigger_Axis') else h_off_threshold(v)
             assert abs(v.Action.Triggers[1].ActuationThreshold-expected)<1e-6
-    return {'idle_X_Y_2D_and_plain_Trigger_all_native_even_when_deflected':True,
-            'H_Grip_horizontal_dominance_only_consumes_X_and_combined_2D':True,
-            'pure_Y_diagonal_Y_priority_neutral_and_held_Trigger_do_not_enable_turn_axes':True,
+    return {'idle_dance_and_deployment_preview_have_no_BetterVR_context_or_mappings':True,
+            'H_Grip_X_or_Y_consumes_both_continuous_view_axes':True,
+            'translation_owner_keeps_turn_chord_when_raw_Grip_snapshot_is_zero':True,
+            'neutral_and_held_Trigger_do_not_enable_turn_axes':True,
             'owned_UI_click_scope_alone_enables_plain_Trigger':True}
 
 
@@ -549,9 +567,9 @@ def unknown_ui_blocks_camera_scopes_but_keeps_menu_access():
         f.ctx.ui_trigger_hover=False;tick(f,m)
         assert actions(f)==[] # Held on recovery cannot become a new POV command.
         release(f,m,hand);combo(f,m,hand)
-        assert actions(f)==['recenter']
+        assert actions(f)==['toggle']
         release(f,m,hand);f.ctx.ui_trigger_hover=None;f.down[akey(hand)]=True
-        tick(f,m);assert actions(f)==['recenter','menu']
+        tick(f,m);assert actions(f)==['toggle','menu']
     return {'unknown_hover_blocks_primary_POV_combo_H_pose_but_stick_permission_is_separate':True,
             'known_false_recovery_requires_release_and_first_A_X_menu_remains_available':True}
 

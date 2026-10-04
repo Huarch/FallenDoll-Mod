@@ -173,8 +173,8 @@
     }
   ],
   "source_sha256": {
-    "adapter.lua": "b556804b907c7d0d4ef30df2dbedc060b7e4ff693df399e10e6fbbb520c38356",
-    "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
+    "adapter.lua": "ab18686bf812d747596bcbddbd410222cb740f1dcb1092163b7270c76dcc3ea5",
+    "math3d.lua": "d3d538dc3f9e5974876b1686ab224be60af873306a9e945dced35f8765b27f33"
   },
   "source_unchanged_during_verification": true,
   "limits": "Actual adapter Lua and reflected native Started/Triggered/Completed callback contracts are mocked. Shared context consumption is supplied as a strict prerequisite. No claim of Quest ray tracing, real physical key consumption or game/headset menu click success."

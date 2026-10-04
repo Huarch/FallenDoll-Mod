@@ -4,7 +4,7 @@ import hashlib, json, zipfile, sys
 ROOT=Path(__file__).resolve().parent
 MOD=ROOT/'fd_firstperson_stabilizer'
 FILES=['main.lua','adapter.lua','controller.lua','math3d.lua','config.lua','input.lua','tracking.lua','pov_controls.lua','dance_menu.lua','grip_controls.lua','singlehand.lua','touch_feedback.lua','touch_adapter.lua','view_rotation.lua','pose_controls.lua','pose_adapter.lua','pov_visibility.lua','pov_visibility_adapter.lua']
-manifest={'version':'0.6.6-vr-candidate','edition':'Playtest-native-VR',
+manifest={'version':'0.6.17','edition':'Playtest-native-VR',
           'exe_sha256':'290760a7b8c57d4a841fb3484f3159aec8f3164cb9a797e185c60f851b51f57d',
           'pak02_sha256':'1bd834d1bd5992e8c65436b21687527a53c3ad2e58aa7651e877a876738978ea',
           'pak29_sha256':'c307c372a19451433d83b5d9229e4526eab5ab652c12ca53a44ae994f411caaf',
@@ -12,7 +12,8 @@ manifest={'version':'0.6.6-vr-candidate','edition':'Playtest-native-VR',
           'default_touch_gesture':False,'default_position_follow':False,
           'default_pov_grip':True,'default_pov_menu':True,'default_shared_tracking_origin':True,
           'default_local_dance_wardrobe':True,
-          'default_grip_translation':True,'default_pov_snap_turn_degrees':30,
+          'default_grip_translation':True,'default_continuous_yaw_degrees_per_second':90,
+          'default_continuous_pitch_degrees_per_second':60,'default_pitch_limit_degrees':90,
           'default_h_stick_pose_speed':True,'default_h_trigger_hand_yaw':False,
           'default_idle_trigger_hand_yaw':False,'default_pose_full_stick_rate':1,
           'default_h_grip_stick_view_turn':True,'default_idle_stick_view_turn':False,
@@ -23,6 +24,9 @@ manifest={'version':'0.6.6-vr-candidate','edition':'Playtest-native-VR',
           'default_touch_haptics':True,'default_permitted_idle_reactions':True,
           'current_build_idle_reaction_entry_available':False,
           'touch_native_dispatch_verified':False,
+          'continuous_view_runtime_verified':True,
+          'continuous_view_headset_verified':True,
+          'pov_visibility_runtime_verified':True,
           'payload':{'Scripts\\'+name:hashlib.sha256((MOD/'Scripts'/name).read_bytes()).hexdigest() for name in FILES}}
 (ROOT/'package-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
 launchers={'Install VR.cmd':('Install-Mod.ps1',False,'Right'),
@@ -77,8 +81,8 @@ deliver=['README.md','ANALYSIS.md','Install-Mod.ps1','Uninstall-Mod.ps1','packag
          'installation-verification.json','launcher-verification.json','grip-controls-verification.json','grip-adapter-verification.json','singlehand-verification.json',
          'touch-feedback-verification.json','touch-adapter-verification.json',
          'view-rotation-verification.json','pose-controls-verification.json','pose-adapter-verification.json','menu-adapter-verification.json','pov-visibility-verification.json',*launchers]
-package_name='FallenDoll-BetterVR-Playtest-v0.6.6'
-archive=ROOT/(package_name+'-candidate.zip')
+package_name='FallenDoll-BetterVR-Playtest-v0.6.17'
+archive=ROOT/(package_name+'.zip')
 with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
     for relative in deliver:
         assert (ROOT/relative).is_file(), 'Missing package document: '+relative

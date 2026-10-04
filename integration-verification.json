@@ -13,6 +13,23 @@
       }
     },
     {
+      "name": "character_visibility_post_command_context_normalized",
+      "passed": true,
+      "details": {
+        "raw_post_command_observation_is_normalized_before_visibility": true,
+        "explicit_H_and_dance_scope_reaches_visibility_adapter": true
+      }
+    },
+    {
+      "name": "actual_main_real_visibility_reentry_and_late_hide",
+      "passed": true,
+      "details": {
+        "actual_main_and_real_visibility_modules_repair_second_entry": true,
+        "late_native_hide_repaired_next_frame_stable_frame_zero_writes": true,
+        "nonselected_actor_display_settings_and_global_hide_preserved": true
+      }
+    },
+    {
       "name": "menu_callback_mutation_reobserve_and_consumption_gates",
       "passed": true,
       "details": {
@@ -42,6 +59,7 @@
       "passed": true,
       "details": {
         "preview_and_unknown_native_priority_disable_mod_H_axes": true,
+        "previous_frame_Grip_translation_owner_reaches_rotation_context": true,
         "stick_turn_suppresses_Grip_after_fresh_observation_until_module_releases": true,
         "new_stick_owner_blocks_duplicate_legacy_POV_turn": true
       }
@@ -51,6 +69,7 @@
       "passed": true,
       "details": {
         "rotation_reobserved_before_pose_grip": true,
+        "continuous_rotation_resets_grip_only_on_start": true,
         "H_axes_owned_prevent_duplicate_snap": true,
         "map_discards_without_old_world_writes": true
       }
@@ -74,7 +93,10 @@
           "single.tick",
           "controls.tick",
           "grip.tick",
-          "input.tick"
+          "input.tick",
+          "adapter.observe",
+          "adapter.observe_menu",
+          "adapter.visibility_context"
         ],
         "calibration_exported_before_tracking": true
       }
@@ -105,7 +127,8 @@
       "name": "failed_or_missing_context_transitions",
       "passed": true,
       "details": {
-        "failed_calibration_aborts_remaining_frame": true,
+        "failed_calibration_keeps_controls_and_post_command_visibility_observation_running": true,
+        "failed_calibration_status_keeps_controls_and_visibility_observation_running": true,
         "missing_context_propagates_without_commands": true,
         "uncalibrated_tracking_not_marked_ready": true
       }
@@ -248,10 +271,10 @@
       }
     },
     {
-      "name": "actual_main_singlehand_Demo_combo_recenter_and_stick_cycle",
+      "name": "actual_main_singlehand_Demo_combo_toggle_and_stick_cycle",
       "passed": true,
       "details": {
-        "same_hand_Grip_Trigger_in_POV_recenters_once_without_exit": true,
+        "same_hand_Grip_Trigger_toggles_POV_only_after_full_release": true,
         "selected_Thumbstick_click_cycles_POV_once_instead_of_menu": true
       }
     },
@@ -259,9 +282,9 @@
       "name": "actual_main_singlehand_free_dance_menu_and_discard",
       "passed": true,
       "details": {
-        "selected_A_free_menu_ends_Grip_before_native_toggle": true,
-        "same_button_keeps_owned_dance_wardrobe_transaction_and_restrictions": true,
-        "map_hook_closes_own_singlehand_context_without_old_Pawn_writes": true
+        "idle_A_is_not_dispatched_by_BetterVR": true,
+        "dance_A_is_not_dispatched_by_BetterVR": true,
+        "map_hook_closes_consumer_wrapper_without_old_Pawn_writes": true
       }
     },
     {
@@ -274,6 +297,14 @@
       }
     },
     {
+      "name": "actual_main_shared_Grip_deferred_until_first_experiment",
+      "passed": true,
+      "details": {
+        "idle_native_passthrough_does_not_poison_shared_Grip_preparation": true,
+        "first_deployed_experiment_binds_once_and_Grip_translation_works": true
+      }
+    },
+    {
       "name": "actual_main_touch_order_menu_and_viewpoint_drag",
       "passed": true,
       "details": {
@@ -282,34 +313,34 @@
       }
     },
     {
-      "name": "actual_main_touch_recenter_failure_and_map_isolation",
+      "name": "actual_main_touch_leave_failure_and_map_isolation",
       "passed": true,
       "details": {
-        "same_target_recenter_disarms_touch_without_waiting_for_large_position_jump": true,
+        "same_target_leave_disarms_touch_without_waiting_for_large_position_jump": true,
         "touch_native_errors_and_startup_failure_preserve_existing_VR_controls": true,
         "map_discard_does_not_emit_feedback_or_write_old_objects": true
       }
     }
   ],
   "source_sha256": {
-    "adapter.lua": "b556804b907c7d0d4ef30df2dbedc060b7e4ff693df399e10e6fbbb520c38356",
-    "config.lua": "ebe2e868eb5fe2e6af4c4b246d6ff6887599d6503b9920dcedf54606587f227b",
-    "controller.lua": "67fff0583db3c9e4f809d8c6318aa76ebe99f55ef0a7432817d8d6c2e83995f9",
+    "adapter.lua": "ab18686bf812d747596bcbddbd410222cb740f1dcb1092163b7270c76dcc3ea5",
+    "config.lua": "8e99e3245b4daeffd9f67c9d3fd7abcd9cbf6e7f6dced3acab77b262937cfbe4",
+    "controller.lua": "61152b74d229c93cdaa468ff9179b11f15e596cda1f51b93697dd481ccdec968",
     "dance_menu.lua": "d09f644bb17f2d7f38cbf51a5145139e604b94b7eaa51b0bdb78c6aad852558b",
-    "grip_controls.lua": "cddf755e3c7abf50491d50ef76dcfde8a2c8a1f2e335b94de8cfe40c99436410",
+    "grip_controls.lua": "da8e3b15dea5954b59ce48883040752c6f2d9ef4240467d5ba8560d31af70dfa",
     "input.lua": "0bca4138f76d0a8061a61c7dc7aced56c5343d4225fc5eb4bc545ade779e0b15",
-    "main.lua": "23a7ffc54fbaa3ea92370776adbd4ae3df3e1201c8b5ea132e6d436b5b57321d",
-    "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c",
-    "pose_adapter.lua": "1eb2480a17dcf14d1349eb6f32cd38f738cf8b1921236428ecca7ffc73043b17",
+    "main.lua": "fb7dce359f32af74fab741d64c20887612028a863b39b104e454db0c0362a85e",
+    "math3d.lua": "d3d538dc3f9e5974876b1686ab224be60af873306a9e945dced35f8765b27f33",
+    "pose_adapter.lua": "904bca354c846db171fac59cdf6ffa5ffff05be1e6635df1b74827f97ec87d0d",
     "pose_controls.lua": "233dabbef2071e4ccd1f9865b4956417b382677031644c7174175dbd98a9a3bf",
     "pov_controls.lua": "4036442226b4f6f7f880dcf65988ae4d5e32d7847994e413c95cdbcc73fba1dd",
-    "pov_visibility.lua": "b3500d0e58dffeccd9070955572d5c9c59cd75cab514c3e251d0cb7ed66e95e9",
-    "pov_visibility_adapter.lua": "df819ba9e9aaca498ab2a7dedac77951d869b6203d6852ef3cacd663ac0212ac",
-    "singlehand.lua": "de0204f0fec2e00112400768d34798aaab264ecfe2934240d26f9007b2cd4bfb",
+    "pov_visibility.lua": "52d8736dc41e9733803650dfcb46243db5a3df50c0728e76bc04c721475c8c89",
+    "pov_visibility_adapter.lua": "933886e75373e174ff5438594d8445dcabc29db8aa042bace48005f55043a891",
+    "singlehand.lua": "64182a8ce652c8f1fd6021280de342c1140f43484494c99bd8172e94e57c3eb6",
     "touch_adapter.lua": "d24d654e7656e6fa39bcf4edc371c0363c43c67816596c0dc604c29f8f92603d",
     "touch_feedback.lua": "44fe47ca2a4b2a48b7e0f1f38edbccfb6a41c7477e27747544c8cfb519e121d2",
     "tracking.lua": "cb608d1e66b9b5d4dd582d3616fc009d2369486c5e1210e4462cd77edb8e243e",
-    "view_rotation.lua": "35eee5aeaf6c2cfd167baeacf38681d935aaa598a728426efae3471471f68d13"
+    "view_rotation.lua": "bfd3bc4edd46cf0532570273054e5d9f5bc99ff78d4b6696d4018183650c56c8"
   },
   "source_unchanged_during_verification": true,
   "limits": "Offline mocks execute the actual main, adapter, POV controls, pure-translation Grip controller and selected-hand button state machine with prepared candidate consumers and a collision adapter. Dance transaction is instrumented; its native behavior needs separate dance verification. These checks do not establish live UE4SS, real Enhanced Input consumption, collision geometry, stereo visibility or headset comfort."

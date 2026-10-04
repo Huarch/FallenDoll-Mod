@@ -123,6 +123,15 @@
       }
     },
     {
+      "name": "controller_nonuniform_parent_native_fallback",
+      "passed": true,
+      "details": {
+        "nonuniform_parent_keeps_native_POV_without_throw_or_write": true,
+        "same_failed_scale_is_not_retried_when_parent_moves_or_rotates": true,
+        "changed_supported_parent_retries_and_calibrates": true
+      }
+    },
+    {
       "name": "unreasonable_or_invalid_tracking_pose_rejected",
       "passed": true,
       "details": {
@@ -280,24 +289,24 @@
     }
   ],
   "source_sha256": {
-    "adapter.lua": "b556804b907c7d0d4ef30df2dbedc060b7e4ff693df399e10e6fbbb520c38356",
-    "config.lua": "ebe2e868eb5fe2e6af4c4b246d6ff6887599d6503b9920dcedf54606587f227b",
-    "controller.lua": "67fff0583db3c9e4f809d8c6318aa76ebe99f55ef0a7432817d8d6c2e83995f9",
+    "adapter.lua": "ab18686bf812d747596bcbddbd410222cb740f1dcb1092163b7270c76dcc3ea5",
+    "config.lua": "8e99e3245b4daeffd9f67c9d3fd7abcd9cbf6e7f6dced3acab77b262937cfbe4",
+    "controller.lua": "61152b74d229c93cdaa468ff9179b11f15e596cda1f51b93697dd481ccdec968",
     "dance_menu.lua": "d09f644bb17f2d7f38cbf51a5145139e604b94b7eaa51b0bdb78c6aad852558b",
-    "grip_controls.lua": "cddf755e3c7abf50491d50ef76dcfde8a2c8a1f2e335b94de8cfe40c99436410",
+    "grip_controls.lua": "da8e3b15dea5954b59ce48883040752c6f2d9ef4240467d5ba8560d31af70dfa",
     "input.lua": "0bca4138f76d0a8061a61c7dc7aced56c5343d4225fc5eb4bc545ade779e0b15",
-    "main.lua": "23a7ffc54fbaa3ea92370776adbd4ae3df3e1201c8b5ea132e6d436b5b57321d",
-    "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c",
-    "pose_adapter.lua": "1eb2480a17dcf14d1349eb6f32cd38f738cf8b1921236428ecca7ffc73043b17",
+    "main.lua": "fb7dce359f32af74fab741d64c20887612028a863b39b104e454db0c0362a85e",
+    "math3d.lua": "d3d538dc3f9e5974876b1686ab224be60af873306a9e945dced35f8765b27f33",
+    "pose_adapter.lua": "904bca354c846db171fac59cdf6ffa5ffff05be1e6635df1b74827f97ec87d0d",
     "pose_controls.lua": "233dabbef2071e4ccd1f9865b4956417b382677031644c7174175dbd98a9a3bf",
     "pov_controls.lua": "4036442226b4f6f7f880dcf65988ae4d5e32d7847994e413c95cdbcc73fba1dd",
-    "pov_visibility.lua": "b3500d0e58dffeccd9070955572d5c9c59cd75cab514c3e251d0cb7ed66e95e9",
-    "pov_visibility_adapter.lua": "df819ba9e9aaca498ab2a7dedac77951d869b6203d6852ef3cacd663ac0212ac",
-    "singlehand.lua": "de0204f0fec2e00112400768d34798aaab264ecfe2934240d26f9007b2cd4bfb",
+    "pov_visibility.lua": "52d8736dc41e9733803650dfcb46243db5a3df50c0728e76bc04c721475c8c89",
+    "pov_visibility_adapter.lua": "933886e75373e174ff5438594d8445dcabc29db8aa042bace48005f55043a891",
+    "singlehand.lua": "64182a8ce652c8f1fd6021280de342c1140f43484494c99bd8172e94e57c3eb6",
     "touch_adapter.lua": "d24d654e7656e6fa39bcf4edc371c0363c43c67816596c0dc604c29f8f92603d",
     "touch_feedback.lua": "44fe47ca2a4b2a48b7e0f1f38edbccfb6a41c7477e27747544c8cfb519e121d2",
     "tracking.lua": "cb608d1e66b9b5d4dd582d3616fc009d2369486c5e1210e4462cd77edb8e243e",
-    "view_rotation.lua": "35eee5aeaf6c2cfd167baeacf38681d935aaa598a728426efae3471471f68d13"
+    "view_rotation.lua": "bfd3bc4edd46cf0532570273054e5d9f5bc99ff78d4b6696d4018183650c56c8"
   },
   "source_unchanged_during_verification": true,
   "runtime_api_validation": "Not established by these pure module tests. Adapter reflection and game-thread calls require explicit UFunction contracts or a later runtime test."

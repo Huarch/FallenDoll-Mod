@@ -33,7 +33,7 @@
       "details": {
         "actual_adapter_rotates_complete_Pawn_transform_around_actual_eye_world_point": true,
         "pitch_roll_scale_preserved_without_legacy_PawnRotate": true,
-        "view_target_change_prevents_snap_write": true
+        "native_POV_view_target_change_keeps_verified_snap_write": true
       }
     },
     {
@@ -73,7 +73,7 @@
       "name": "operation_flag_independent_three_axis_camera_translation",
       "passed": true,
       "details": {
-        "idle_Hfree_and_verified_POV_move_X_Y_Z_with_native_operation_flag_true": true,
+        "idle_Hfree_and_native_camera_ViewTarget_POV_move_X_Y_Z_with_native_operation_flag_true": true,
         "translation_preserves_complete_Pawn_rotation_and_scale_and_operation_flag": true
       }
     },
@@ -83,7 +83,9 @@
       "details": {
         "menu_collision_dance_nonVR_view_tracking_blend_native_grab_live_changes_block_before_movement": true,
         "adapter_observation_exposes_same_boolean_permission_and_specific_blocked_reason": true,
-        "POV_calibration_Hmanager_ownership_native_Hmode_and_participant_checked_before_snap_write": true
+        "POV_Hmanager_ownership_native_Hmode_and_participant_checked_before_snap_write": true,
+        "optional_eye_calibration_and_reparent_tracking_do_not_block_whole_Pawn_turn": true,
+        "unrelated_same_world_POV_ViewTarget_is_rejected": true
       }
     },
     {
@@ -130,13 +132,13 @@
         "no_foreign_manager_fabricated_Hbinding_operation_flag_and_native_left_logic_unchanged": true,
         "cached_same_world_manager_true_unknown_stale_or_world_change_blocks_next_frame_without_scan": true,
         "foreign_world_POV_does_not_poison_local_free_and_foreign_PC_Pawn_ownership_is_rejected": true,
-        "real_local_first_POV_remains_blocked_until_calibration_and_shared_tracking": true
+        "real_local_POV_Pawn_movement_remains_available_without_optional_eye_calibration": true
       }
     }
   ],
   "source_sha256": {
-    "adapter.lua": "b556804b907c7d0d4ef30df2dbedc060b7e4ff693df399e10e6fbbb520c38356",
-    "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
+    "adapter.lua": "ab18686bf812d747596bcbddbd410222cb740f1dcb1092163b7270c76dcc3ea5",
+    "math3d.lua": "d3d538dc3f9e5974876b1686ab224be60af873306a9e945dced35f8765b27f33"
   },
   "source_unchanged_during_verification": true,
   "limits": "Offline callback contracts only. No real sphere trace, Enhanced Input consumption, game, headset or hardware outcome established."

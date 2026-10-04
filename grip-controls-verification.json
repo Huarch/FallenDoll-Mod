@@ -2,8 +2,13 @@
   "passed": true,
   "offline_only": true,
   "actual_lua_executed": true,
-  "count": 34,
+  "count": 35,
   "groups": [
+    {
+      "name": "Shared experiment consumer defers without poisoning later preparation",
+      "passed": true,
+      "details": "Inactive native passthrough does not set the one-shot failure latch; first deployed experiment binds exactly once."
+    },
     {
       "name": "Specific adapter view block reason is surfaced once and no translation occurs",
       "passed": true,
@@ -80,9 +85,9 @@
       "details": "Tracked=false cancels ownership and requires a fresh released-to-pressed transition."
     },
     {
-      "name": "POV calibration, shared tracking, and global tracking are strict movement gates",
+      "name": "Adapter permission decouples Pawn movement from optional POV eye calibration",
       "passed": true,
-      "details": "Unknown calibration/shared-tracking/global-tracking cannot move in POV, and recovery requires release."
+      "details": "Once the adapter approves the owned POV, optional eye calibration flags do not disable Pawn movement; HMD tracking remains strict."
     },
     {
       "name": "External parent or Pawn changes invalidate the old drag baseline",
@@ -176,8 +181,8 @@
     }
   ],
   "source_sha256": {
-    "grip_controls.lua": "cddf755e3c7abf50491d50ef76dcfde8a2c8a1f2e335b94de8cfe40c99436410",
-    "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
+    "grip_controls.lua": "da8e3b15dea5954b59ce48883040752c6f2d9ef4240467d5ba8560d31af70dfa",
+    "math3d.lua": "d3d538dc3f9e5974876b1686ab224be60af873306a9e945dced35f8765b27f33"
   },
   "source_unchanged_during_verification": true,
   "headset_verified": false,

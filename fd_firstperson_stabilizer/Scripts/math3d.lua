@@ -41,6 +41,12 @@ end
 function M.yaw_degrees(q)
     return math.atan(2*(q.W*q.Z+q.X*q.Y),1-2*(q.Y*q.Y+q.Z*q.Z))*180/math.pi
 end
+function M.pitch_degrees(q)
+    q=M.quat(q)
+    local s=2*(q.Z*q.X-q.W*q.Y)
+    s=math.max(-1,math.min(1,s))
+    return math.asin(s)*180/math.pi
+end
 function M.inverse_position(t,p)
     local v=M.rotate(M.inverse(t.Rotation),{X=p.X-t.Translation.X,Y=p.Y-t.Translation.Y,Z=p.Z-t.Translation.Z})
     return {X=v.X/t.Scale3D.X,Y=v.Y/t.Scale3D.Y,Z=v.Z/t.Scale3D.Z}

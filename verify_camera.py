@@ -275,6 +275,29 @@ def unsupported_parent():
         return {'nonuniform_parent_rejected':True}
     raise AssertionError('nonuniform parent was accepted')
 
+def controller_nonuniform_parent_fallback():
+    f=Fixture();f.step()
+    f.ctx['in_pov']=True;f.scene=transform((20,-15,-160))
+    f.ctx['parent_pose']=transform((0,0,-88),quaternion(degrees=45),(1,2,1))
+    f.step()
+    assert not f.controller.is_calibrated(f.context()),'unsupported parent reported calibrated'
+    assert not f.writes,'unsupported parent wrote Scene'
+    waits=[x for x in f.logs if 'CALIBRATION WAIT' in x]
+    assert len(waits)==1,repr(f.logs)
+    assert 'parent_scale=' in waits[0] and 'nonuniform VR parent scale' in waits[0],waits[0]
+    for n in range(5):
+        f.ctx['parent_pose']['Translation']['X']+=1
+        f.ctx['parent_pose']['Rotation']=transform(rotation=quaternion(degrees=46+n))['Rotation']
+        f.step()
+    assert len([x for x in f.logs if 'CALIBRATION WAIT' in x])==1,'same parent retried'
+    assert not f.writes,'same unsupported parent wrote Scene'
+    f.ctx['parent_pose']['Scale3D']=vector((1,1,1));f.step()
+    assert f.controller.is_calibrated(f.context()),'supported parent did not retry'
+    assert len(f.writes)==1,'supported retry write count mismatch'
+    return {'nonuniform_parent_keeps_native_POV_without_throw_or_write':True,
+            'same_failed_scale_is_not_retried_when_parent_moves_or_rotates':True,
+            'changed_supported_parent_retries_and_calibrates':True}
+
 def bounds():
     for head in [transform((1001,0,0)),transform((0,float('nan'),0))]:
         try:center(transform(),(0,0,0),0,head)
@@ -837,6 +860,7 @@ case('optional_target_follow_preserves_head_6dof',follow_translation_and_head_mo
 case('optional_follow_respects_external_origin_and_moving_parent',follow_external_and_parent_movement)
 case('optional_follow_large_target_jump_cutoff_and_recenter',follow_teleport_cutoff)
 case('unsupported_nonuniform_parent_rejected',unsupported_parent)
+case('controller_nonuniform_parent_native_fallback',controller_nonuniform_parent_fallback)
 case('unreasonable_or_invalid_tracking_pose_rejected',bounds)
 case('unreal_rotator_pitch_roll_signs_and_roundtrip',rotator_signs_roundtrip)
 case('adapter_local_world_scope_flags_and_real_write_callbacks',adapter_integration)

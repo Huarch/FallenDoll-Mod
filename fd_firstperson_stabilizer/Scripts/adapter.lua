@@ -718,10 +718,13 @@ function M.open(math3d,config,log)
                 if ctx.in_dance==true or (valid(pc.DanceManager) and valid(pc.DanceManager.MyDanceSystem)) then return 'dance owns the camera' end
                 if pawn.bHBlending~=false then return 'bHBlending='..tostring(pawn.bHBlending) end
                 if pawn.GrabIndex~=0 then return 'native GrabIndex='..tostring(pawn.GrabIndex) end
-                if not same(pc:GetViewTarget(),pawn) then return 'current ViewTarget is not the local VRPawn' end
-                if ctx.in_pov==true and (ctx.in_h_mode~=true or ctx.calibrated~=true or ctx.tracking_ready~=true) then
-                    return 'POV calibration/shared tracking is not ready'
-                end
+                -- Native POV replaces ViewTarget with its selected camera actor.
+                -- The manager/participant checks below remain authoritative.
+                if ctx.in_pov~=true and not same(pc:GetViewTarget(),pawn) then return 'non-POV ViewTarget is not the local VRPawn' end
+                -- Whole-Pawn translation and turn use the controller's current
+                -- tracking parent directly. Automatic eye calibration may be
+                -- unavailable without making those native camera moves unsafe.
+                if ctx.in_pov==true and ctx.in_h_mode~=true then return 'native H mode is not active' end
                 if ctx.in_pov==true then
                     local manager=ctx.manager
                     if not exact(manager,paths.manager) or not same(manager:GetOwner(),pc)
@@ -736,6 +739,10 @@ function M.open(math3d,config,log)
                     if not valid(participant) or not valid(participant.Camera)
                         or ctx.target_key~=tostring(index)..':'..tostring(participant:GetAddress())..':'..tostring(participant.Camera:GetAddress()) then
                         return 'native POV participant changed'
+                    end
+                    local view=pc:GetViewTarget()
+                    if not same(view,pawn) and not same(view,manager) and not same(view,participant) then
+                        return 'POV ViewTarget is outside the verified local participant path'
                     end
                 end
                 -- Native GrabStart/Grabing do not test bOperateDisabled. This
@@ -803,21 +810,35 @@ function M.open(math3d,config,log)
             ctx.view_movement_reason=movement_reason()
             ctx.view_movement_allowed=ctx.view_movement_reason==nil
             ctx.grip_allowed=ctx.view_movement_allowed
-            ctx.view_turn=function(degrees)
+            ctx.view_rotate=function(yaw_degrees,pitch_degrees,pitch_limit)
                 current()
                 assert(native_trigger_priority(ctx)==false and not menu_capture_owner(ctx,menu_click_state),
                     'native preview or owned UI press blocks stick rotation')
-                assert(math3d.finite(degrees) and math.abs(degrees)<=90,'invalid snap turn')
+                assert(math3d.finite(yaw_degrees) and math.abs(yaw_degrees)<=30,'invalid continuous yaw step')
+                assert(math3d.finite(pitch_degrees) and math.abs(pitch_degrees)<=30,'invalid continuous pitch step')
+                assert(math3d.finite(pitch_limit) and pitch_limit>0 and pitch_limit<=90,'invalid pitch limit')
                 local setter=StaticFindObject('/Script/Engine.Actor:K2_SetActorTransform')
                 assert(valid(setter),'native Actor transform setter reflection unavailable')
                 local old=actor_pose()
                 local eye=math3d.vec(camera:K2_GetComponentLocation())
-                local yaw=math3d.yaw(degrees)
-                local offset=math3d.rotate(yaw,{X=old.Translation.X-eye.X,Y=old.Translation.Y-eye.Y,Z=old.Translation.Z-eye.Z})
+                local current_pitch=math3d.pitch_degrees(old.Rotation)
+                local target_pitch=math.max(-pitch_limit,math.min(pitch_limit,current_pitch+pitch_degrees))
+                local applied_pitch=target_pitch-current_pitch
+                local yaw=math3d.yaw(yaw_degrees)
+                local pitch=math3d.from_rotator({Pitch=applied_pitch,Yaw=0,Roll=0})
+                local rotation=math3d.mul(math3d.mul(yaw,old.Rotation),pitch)
+                local delta=math3d.mul(rotation,math3d.inverse(old.Rotation))
+                local changed=math.abs(yaw_degrees)>0.000001 or math.abs(applied_pitch)>0.000001
+                if not changed then return {changed=false,pitch=target_pitch} end
+                local offset=math3d.rotate(delta,{X=old.Translation.X-eye.X,Y=old.Translation.Y-eye.Y,Z=old.Translation.Z-eye.Z})
                 local pose={Translation={X=eye.X+offset.X,Y=eye.Y+offset.Y,Z=eye.Z+offset.Z},
-                    Rotation=math3d.mul(yaw,old.Rotation),Scale3D=old.Scale3D}
-                assert(setter(pawn,pose,false,{},true)==true,'Pawn snap turn was refused')
-                return true
+                    Rotation=rotation,Scale3D=old.Scale3D}
+                assert(setter(pawn,pose,false,{},true)==true,'Pawn continuous rotation was refused')
+                return {changed=true,pitch=target_pitch,yaw_delta=yaw_degrees,pitch_delta=applied_pitch}
+            end
+            ctx.view_turn=function(degrees)
+                local result=ctx.view_rotate(degrees,0,90)
+                return type(result)=='table' and result.changed==true
             end
             ctx.pov_turn=function(degrees)
                 assert(ctx.in_pov==true,'POV turn is not ready')
@@ -842,6 +863,12 @@ function M.open(math3d,config,log)
             if hand=='Right' then mc=ctx.pawn.R_MC_Hand else mc=ctx.pawn.L_MC_Hand end
             assert(valid(mc) and same(mc:GetOwner(),ctx.pawn),'selected rotation controller unavailable')
             assert(mc:IsTracked()==true,'selected stick controller tracking unavailable')
+            local clock_library=StaticFindObject('/Script/Engine.Default__GameplayStatics')
+            local clock=StaticFindObject('/Script/Engine.GameplayStatics:GetRealTimeSeconds')
+            assert(valid(clock_library) and valid(clock),'native view clock unavailable')
+            local now=clock(clock_library,ctx.pawn)
+            assert(math3d.finite(now) and now>=0,'invalid native view clock')
+            ctx.view_rotation_time=now
             ctx.view_rotation_allowed=ctx.in_h_mode==true and ctx.view_movement_allowed==true and ctx.in_dance~=true
                 and ctx.native_trigger_priority==false and ctx.menu_pointer_pressed~=true
             ctx.view_rotation_reason=ctx.view_movement_reason
@@ -892,7 +919,15 @@ function M.open(math3d,config,log)
         fn(d.manager,{},0,0,nil)
         return true
     end
+    local function visibility_context(ctx)
+        if not ctx or not local_vr_owner(ctx.pc,ctx.pawn) then return nil end
+        ctx.in_h_mode=room_state(ctx.pawn)
+        local dance=ctx.pc.DanceManager
+        ctx.in_dance=valid(dance) and valid(dance.MyDanceSystem)
+        return ctx
+    end
     return {refresh=refresh,observe=observe,observe_menu=observe_menu,command=command,dance_command=dance_command,
+        visibility_context=visibility_context,
         menu_command=menu_command,menu_trigger_tick=menu_trigger_tick,stop_grab=stop_grab,reset=clear,
         input_context=function(ctx)
             if not ctx or not local_vr_owner(ctx.pc,ctx.pawn) then return nil end

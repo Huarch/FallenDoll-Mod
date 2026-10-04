@@ -31,6 +31,7 @@ function pc:GetViewTarget()return f.other_view or pawn end
 function pc:GetPawn()error('VR ViewTarget is not the possessed Pawn')end
 function pawn:IsLocallyControlled()error('VR ViewTarget is not possessed')end
 manager.MyHPerformer=performer;manager.PovComp=pov;manager.IsDummy=false;manager.CurrAnimState=4
+manager.PovComp.POVCurrentIndex=0
 performer.IsMyHPerformer=true;performer.IsxHideModeT=false
 local male,female=object('A_BaseAnimCharacter',world),object('A_BaseAnimCharacter',world)
 male.owner=performer;female.owner=performer;male.bHidden=true;female.bHidden=false
@@ -95,6 +96,7 @@ def rejected(callback):
 def selected_visible_preserves_display_modes():
     for mode in range(4):
         f, _, a, m = fixture();f.male.CharacterData.DisplayMode = mode
+        f.other_view = f.male  # Native POV replaces the local VRPawn ViewTarget.
         r = step(f, a, m)
         assert r.changed and r.applied == 1 and f.male.bHidden == False
         assert f.male.CharacterData.DisplayMode == mode and f.male.CharacterData.Opacity == .35
@@ -105,27 +107,23 @@ def selected_visible_preserves_display_modes():
 
 
 def native_settings_immediate_switch_and_exit():
-    f, _, a, m = fixture();step(f, a, m)
-    f.performer.IsxHideModeT = True
-    assert step(f, a, m).applied == 2 and f.male.bHidden and f.female.bHidden
-    f.male.bHidden = False;f.female.bHidden = True  # Native POV switch shows others first.
-    assert step(f, a, m).applied == 1 and f.male.bHidden
-    f.ctx.in_pov = False;f.male.bHidden = False;f.female.bHidden = False  # Native Leave shows all.
-    assert step(f, a, m).applied == 2 and f.male.bHidden and f.female.bHidden
-    f.performer.IsxHideModeT = False
-    assert step(f, a, m).applied == 2 and not f.male.bHidden and not f.female.bHidden
-    return {'same_frame_authoritative_hide_changes_followed_in_POV_and_Hfree': True,
-            'native_switch_and_leave_do_not_override_current_user_hide_setting': True}
+    f, _, a, m = fixture();assert step(f, a, m).applied == 1
+    f.performer.IsxHideModeT = True;f.male.bHidden = True;f.female.bHidden = True
+    before=len(f.writes);assert not step(f, a, m).changed and len(f.writes)==before
+    f.ctx.in_pov = False;f.male.bHidden = False;f.female.bHidden = False
+    assert not step(f, a, m).changed and len(f.writes)==before
+    return {'whole_person_hide_mode_is_never_overridden': True,
+            'POV_exit_never_writes_historical_visibility': True,
+            'nonselected_participant_is_never_written':True}
 
 
 def strict_scope_and_dummy_no_authority():
     changes = ["f.ctx.in_h_mode=false", "f.ctx.in_dance=true", "f.manager.IsDummy=true",
-               "f.manager.IsDummy=nil", "f.manager.CurrAnimState=0", "f.local_control=false",
+               "f.manager.IsDummy=nil", "f.local_control=false",
                "f.pc.VRPawn=f.male", "f.pawn.owner=f.performer", "f.manager.owner=f.performer",
-               "f.manager.MyHPerformer=f.male", "f.performer.IsMyHPerformer=false",
-               "f.performer.IsMyHPerformer=nil", "f.performer.IsxHideModeT=0",
+               "f.manager.MyHPerformer=f.male", "f.performer.IsxHideModeT=0",
                "f.performer.IsxHideModeT=nil", "f.pc.customManager.InHMode=false",
-               "f.other_view=f.male", "f.pov.owner=f.pc", "f.manager.world=f.pc",
+               "f.ctx.in_pov='true'", "f.pov.owner=f.pc", "f.manager.world=f.pc",
                "f.performer.world=f.pc", "f.pov.world=f.pc", "f.ctx.pc.class='OtherPC'",
                "f.ctx.pawn.class='OtherPawn'"]
     for change in changes:
@@ -137,12 +135,46 @@ def strict_scope_and_dummy_no_authority():
             'idle_dance_foreign_or_unknown_settings_skip_without_native_writes': True}
 
 
+def native_POV_viewtarget_boundary():
+    for transient in ('viewtarget', 'anim_state', 'performer_flag'):
+        f, _, a, m = fixture();f.other_view = f.male
+        if transient == 'anim_state':f.manager.CurrAnimState = 0
+        if transient == 'performer_flag':f.performer.IsMyHPerformer = False
+        r = step(f, a, m)
+        assert r.applied == 1 and f.male.bHidden == False, transient
+    f, _, a, m = fixture();f.ctx.in_pov = False;f.other_view = f.male
+    r = step(f, a, m)
+    assert not r.changed and not f.ctx.visibility_ready and len(f.writes) == 0
+    assert 'outside active local H-POV' in f.ctx.visibility_reason
+    return {'native_POV_camera_ViewTarget_and_transient_animation_flags_keep_owned_visibility_correction_active': True,
+            'foreign_nonPOV_ViewTarget_still_blocks_all_visibility_writes': True}
+
+
+def repeated_POV_entry_reapplies_current_setting():
+    f, _, a, m = fixture();f.other_view = f.male
+    assert step(f, a, m).applied == 1 and f.male.bHidden == False
+    assert step(f, a, m).applied == 0
+    f.ctx.in_pov = False;f.other_view = None
+    f.male.bHidden = False;f.female.bHidden = False  # Native Leave shows all.
+    assert step(f, a, m).applied == 0
+    f.ctx.in_pov = True;f.other_view = f.male
+    f.male.bHidden = True  # Native second POV entry hides the selected Actor again.
+    assert step(f, a, m).applied == 1 and f.male.bHidden == False
+    writes = [f.logs[i] for i in range(1, len(f.logs) + 1) if 'POV VISIBILITY WRITE:' in f.logs[i]]
+    assert len(writes) == 2 and all('hidden=false' in value and 'in_pov=true' in value for value in writes)
+    syncs = [f.logs[i] for i in range(1, len(f.logs) + 1) if 'POV VISIBILITY SYNC:' in f.logs[i]]
+    assert len(syncs) == 2 and all('in_pov=true' in value for value in syncs)
+    return {'enter_leave_enter_second_native_hide_is_corrected_from_the_current_setting_again': True,
+            'each_distinct_correction_emits_bounded_runtime_evidence': True,
+            'each_POV_lifecycle_transition_emits_sync_evidence':True}
+
+
 def participant_membership_preflight():
     changes = ["f.performer.AnimInstanceList=f.array({})", "f.pov.PovAnimInstanceList=f.array({})",
                "f.performer.AnimInstanceList=f.array({f.male,f.male})",
                "f.pov.PovAnimInstanceList=f.array({f.male,f.male})",
-               "f.female.owner=f.pc", "f.female.world=f.pc", "f.female.class='OtherActor'",
-               "f.female.valid=false", "f.female.bHidden=nil",
+               "f.male.owner=f.pc", "f.male.world=f.pc", "f.male.class='OtherActor'",
+               "f.male.valid=false", "f.male.bHidden=nil", "f.pov.POVCurrentIndex=2",
                "function f.performer.AnimInstanceList:GetArrayNum()return 33 end"]
     for change in changes:
         f, lua, a, m = fixture();lua.execute('local f=...;' + change, f)
@@ -214,11 +246,11 @@ def disabled_and_malformed_state_samples():
          local native=ctx.visibility_sample
          ctx.visibility_sample=function()
           local values=native()
-          if kind=='hole'then values[3]=values[2];values[2]=nil
-          elseif kind=='duplicate'then values[2].key=values[1].key
-          elseif kind=='bool'then values[2].hidden=0
+          if kind=='hole'then values[3]=values[1];values[1]=nil
+          elseif kind=='duplicate'then values[2]=values[1]
+          elseif kind=='bool'then values[1].hidden=0
           elseif kind=='missing'then return nil
-          elseif kind=='unknown'then values[2].actual_hidden=nil end
+          elseif kind=='unknown'then values[1].actual_hidden=nil end
           return values
          end
         ''', ctx, change)
@@ -230,6 +262,8 @@ def disabled_and_malformed_state_samples():
 groups = [('selected_POV_actor_follows_native_display_settings', selected_visible_preserves_display_modes),
           ('settings_switch_and_exit_lifecycle', native_settings_immediate_switch_and_exit),
           ('owned_singleplayer_H_and_Dummy_boundary', strict_scope_and_dummy_no_authority),
+          ('native_POV_ViewTarget_boundary', native_POV_viewtarget_boundary),
+          ('repeated_POV_entry_setting_reapply', repeated_POV_entry_reapplies_current_setting),
           ('complete_participant_preflight', participant_membership_preflight),
           ('live_write_scope_and_CAS', write_time_revalidation_and_CAS),
           ('reflected_API_cache_and_failure_isolation', reflection_cache_and_failure_isolation),

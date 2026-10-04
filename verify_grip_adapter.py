@@ -199,11 +199,11 @@ def eye_pivot_full_transform():
     close(f.pose.Scale3D, {'X': 2, 'Y': 3, 'Z': 4})
     assert f.transform_calls == 1 and f.move_calls == 0
     f.pc.view_target = f.manager
-    rejected(lambda: ctx.pov_turn(30))
-    assert f.transform_calls == 1
+    assert ctx.pov_turn(-30) == True
+    assert f.transform_calls == 2
     return {'actual_adapter_rotates_complete_Pawn_transform_around_actual_eye_world_point': True,
             'pitch_roll_scale_preserved_without_legacy_PawnRotate': True,
-            'view_target_change_prevents_snap_write': True}
+            'native_POV_view_target_change_keeps_verified_snap_write': True}
 
 
 def selected_adapter_has_no_unused_hand_dependency():
@@ -316,6 +316,7 @@ def operation_flag_independent_three_axis_camera_translation():
     for mode in ('idle', 'Hfree', 'POV'):
         f, lua, math3d, ctx = fixture(pov=mode == 'POV', native_h=mode == 'Hfree')
         f.pawn.bOperateDisabled = True
+        if mode == 'POV':f.pc.view_target = f.manager
         ctx = f.adapter.input_context(ctx)
         assert ctx.grip_allowed and ctx.view_movement_allowed and ctx.view_movement_reason is None, mode
         rotation = math3d.from_rotator(lua.table_from({'Pitch': 20, 'Yaw': 15, 'Roll': 5}))
@@ -330,7 +331,7 @@ def operation_flag_independent_three_axis_camera_translation():
             close(f.pose.Scale3D, {'X': 2, 'Y': 3, 'Z': 4})
             assert f.pawn.bOperateDisabled == True
         assert f.move_calls == 3 and f.transform_calls == 0
-    return {'idle_Hfree_and_verified_POV_move_X_Y_Z_with_native_operation_flag_true': True,
+    return {'idle_Hfree_and_native_camera_ViewTarget_POV_move_X_Y_Z_with_native_operation_flag_true': True,
             'translation_preserves_complete_Pawn_rotation_and_scale_and_operation_flag': True}
 
 
@@ -356,7 +357,7 @@ def movement_permission_and_live_guards_have_specific_reasons():
         refreshed = f.adapter.input_context(ctx)
         assert refreshed.view_movement_allowed == False and refreshed.grip_allowed == False, name
         assert reason in refreshed.view_movement_reason, (name, refreshed.view_movement_reason)
-    for kind in ('calibration', 'tracking_ready', 'target', 'H_mode', 'manager_owner'):
+    for kind in ('target', 'H_mode', 'manager_owner'):
         f, lua, _, ctx = fixture(pov=True);f.pawn.bOperateDisabled = True
         if kind == 'calibration':ctx.calibrated = False
         elif kind == 'tracking_ready':ctx.tracking_ready = False
@@ -365,9 +366,18 @@ def movement_permission_and_live_guards_have_specific_reasons():
         else:f.manager.owner = f.pc.pawn
         rejected(lambda: ctx.pov_turn(30))
         assert f.transform_calls == 0 and f.pawn.bOperateDisabled == True, kind
+    for kind in ('calibration','tracking_ready'):
+        f, _, _, ctx = fixture(pov=True);f.pawn.bOperateDisabled = True
+        setattr(ctx, 'calibrated' if kind=='calibration' else 'tracking_ready', False)
+        assert ctx.pov_turn(30) is True and f.transform_calls==1,kind
+    f, _, _, ctx = fixture(pov=True);f.pc.view_target=f.menu
+    rejected(lambda:ctx.pov_turn(30))
+    assert f.transform_calls==0
     return {'menu_collision_dance_nonVR_view_tracking_blend_native_grab_live_changes_block_before_movement': True,
             'adapter_observation_exposes_same_boolean_permission_and_specific_blocked_reason': True,
-            'POV_calibration_Hmanager_ownership_native_Hmode_and_participant_checked_before_snap_write': True}
+            'POV_Hmanager_ownership_native_Hmode_and_participant_checked_before_snap_write': True,
+            'optional_eye_calibration_and_reparent_tracking_do_not_block_whole_Pawn_turn':True,
+            'unrelated_same_world_POV_ViewTarget_is_rejected':True}
 
 
 def hover_does_not_globally_block_translation():
@@ -509,12 +519,12 @@ def staged_idle_manager_free_camera_and_POV_boundary():
     adapter.refresh();native = adapter.observe()
     assert native.in_pov == True
     uncalibrated = adapter.input_context(native)
-    assert not uncalibrated.grip_allowed and 'calibration' in uncalibrated.view_movement_reason
+    assert uncalibrated.grip_allowed and uncalibrated.view_movement_reason is None
     return {'unique_local_owned_idle_Pawn_allows_XYZ_despite_staged_unowned_false_POV_manager': True,
             'no_foreign_manager_fabricated_Hbinding_operation_flag_and_native_left_logic_unchanged': True,
             'cached_same_world_manager_true_unknown_stale_or_world_change_blocks_next_frame_without_scan': True,
             'foreign_world_POV_does_not_poison_local_free_and_foreign_PC_Pawn_ownership_is_rejected': True,
-            'real_local_first_POV_remains_blocked_until_calibration_and_shared_tracking': True}
+            'real_local_POV_Pawn_movement_remains_available_without_optional_eye_calibration': True}
 
 
 cases = []

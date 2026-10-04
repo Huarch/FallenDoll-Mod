@@ -7,11 +7,11 @@ function M.open(config,log)
     local valid_options=options==nil or (type(options)=='table'
         and (options.enabled==nil or type(options.enabled)=='boolean'))
     local enabled=valid_options and (options==nil or options.enabled~=false)
-    local identity,reason,active=nil,nil,false
+    local identity,reason,active,last_write,last_sync=nil,nil,false,nil,nil
     local function report(message)
         if reason~=message then reason=message;log('POV VISIBILITY: '..message)end
     end
-    local function clear()identity=nil;active=false end
+    local function clear()identity=nil;active=false;last_write=nil;last_sync=nil end
     return {
         tick=function(ctx)
             local result={changed=false,applied=0}
@@ -43,7 +43,23 @@ function M.open(config,log)
                         result.applied=result.applied+1
                     end
                 end
-                active=true;report('following native whole-actor hide setting; component display modes retained')
+                if result.applied>0 then
+                    local first=entries[1]
+                    local signature=table.concat({ctx.visibility_key,tostring(first.hidden),tostring(ctx.in_pov),tostring(result.applied)},':')
+                    if signature~=last_write then
+                        last_write=signature
+                        log('POV VISIBILITY WRITE: hidden='..tostring(first.hidden)..' in_pov='..tostring(ctx.in_pov)
+                            ..' participants='..tostring(count)..' corrected='..tostring(result.applied))
+                    end
+                else last_write=nil end
+                local first=entries[1]
+                local sync=table.concat({ctx.visibility_key,tostring(ctx.in_pov),tostring(first.hidden)},':')
+                if sync~=last_sync then
+                    last_sync=sync
+                    log('POV VISIBILITY SYNC: in_pov='..tostring(ctx.in_pov)..' hidden='..tostring(first.hidden)
+                        ..' participants='..tostring(count)..' corrected='..tostring(result.applied))
+                end
+                active=true;report('selected POV Actor shown while whole-person hide is off; component display modes retained')
             end)
             if not okay then active=false;result.error=tostring(problem);report(result.error)end
             return result

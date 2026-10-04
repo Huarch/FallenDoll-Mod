@@ -14,8 +14,9 @@
       "name": "settings_switch_and_exit_lifecycle",
       "passed": true,
       "details": {
-        "same_frame_authoritative_hide_changes_followed_in_POV_and_Hfree": true,
-        "native_switch_and_leave_do_not_override_current_user_hide_setting": true
+        "whole_person_hide_mode_is_never_overridden": true,
+        "POV_exit_never_writes_historical_visibility": true,
+        "nonselected_participant_is_never_written": true
       }
     },
     {
@@ -24,6 +25,23 @@
       "details": {
         "local_VR_owner_world_active_H_nonDummy_and_authoritative_boolean_required": true,
         "idle_dance_foreign_or_unknown_settings_skip_without_native_writes": true
+      }
+    },
+    {
+      "name": "native_POV_ViewTarget_boundary",
+      "passed": true,
+      "details": {
+        "native_POV_camera_ViewTarget_and_transient_animation_flags_keep_owned_visibility_correction_active": true,
+        "foreign_nonPOV_ViewTarget_still_blocks_all_visibility_writes": true
+      }
+    },
+    {
+      "name": "repeated_POV_entry_setting_reapply",
+      "passed": true,
+      "details": {
+        "enter_leave_enter_second_native_hide_is_corrected_from_the_current_setting_again": true,
+        "each_distinct_correction_emits_bounded_runtime_evidence": true,
+        "each_POV_lifecycle_transition_emits_sync_evidence": true
       }
     },
     {
@@ -66,8 +84,8 @@
     }
   ],
   "source_sha256": {
-    "pov_visibility.lua": "b3500d0e58dffeccd9070955572d5c9c59cd75cab514c3e251d0cb7ed66e95e9",
-    "pov_visibility_adapter.lua": "df819ba9e9aaca498ab2a7dedac77951d869b6203d6852ef3cacd663ac0212ac"
+    "pov_visibility.lua": "52d8736dc41e9733803650dfcb46243db5a3df50c0728e76bc04c721475c8c89",
+    "pov_visibility_adapter.lua": "933886e75373e174ff5438594d8445dcabc29db8aa042bace48005f55043a891"
   },
   "source_unchanged_during_verification": true,
   "limits": "Offline contracts only; native scene setting changes and full-role rendering require game/headset verification. Dummy H has no supported visibility authority and is skipped."

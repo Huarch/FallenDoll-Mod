@@ -14,7 +14,8 @@ return {
     menu_key='F4', -- Ctrl+F4: native menu in VR POV
     controls={tracking_reparent=true},
     -- Missing sections in preserved older configs use the same module defaults.
-    view_rotation={enabled=true,snap_turn_degrees=30,deadzone=0.6,center_threshold=0.25,
+    view_rotation={enabled=true,deadzone=0.25,yaw_degrees_per_second=90,pitch_degrees_per_second=60,
+        pitch_limit_degrees=90,max_dt=0.05,max_gap=0.25,
         grip_press_threshold=0.8,grip_release_threshold=0.25},
     -- Full stick: 1 normalized unit/s; outside deadzone, lighter pressure is
     -- proportional. Optional blend_rate / speed_rate override the common rate.

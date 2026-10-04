@@ -1,23 +1,23 @@
 {
-  "scope": "Actual stick snap-turn Lua and adapter ownership/Actor eye-pivot fixtures",
+  "scope": "Actual continuous stick yaw/pitch Lua and adapter ownership/Actor eye-pivot fixtures",
   "passed": true,
   "cases": [
     {
-      "name": "snap_center_rearm_and_native_Y_priority",
+      "name": "continuous_yaw_pitch_deadzone",
       "passed": true,
       "details": {
-        "initial_held_stick_requires_center": true,
-        "one_signed_30_degree_turn_per_centered_gesture": true,
-        "vertical_or_diagonal_Y_dominance_keeps_native_route": true
+        "held_stick_rotates_every_fresh_frame": true,
+        "X_yaw_Y_pitch_and_diagonal_combine": true,
+        "deadzone_has_no_write": true
       }
     },
     {
       "name": "H_Grip_and_translation_ownership",
       "passed": true,
       "details": {
-        "H_requires_Grip_press_and_recentered_stick": true,
-        "H_Grip_plus_stick_owns_translation_until_Grip_release": true,
-        "Grip_hysteresis_retains_owner_at_point_four_releases_at_point_two": true
+        "H_requires_shared_Grip": true,
+        "shared_translation_owner_survives_zero_raw_sample": true,
+        "centered_stick_stays_owned_until_Grip_release": true
       }
     },
     {
@@ -34,6 +34,7 @@
       "details": {
         "only_primary_X_Y_Grip_no_Trigger_or_pose_reads": true,
         "same_frame_snapshot_avoids_duplicate_polling": true,
+        "shared_Grip_owner_survives_zero_raw_snapshot_and_releases_cleanly": true,
         "reset_discard_disabled_no_old_writes": true
       }
     },
@@ -52,7 +53,7 @@
       "details": {
         "actual_reflected_GetTransform_and_setter": true,
         "Hfree_POV_Left_Right_full_eye_pivot_preserves_scene_HMD_scale": true,
-        "no_controller_yaw_or_clock_dependency": true
+        "continuous_pitch_clamps_at_plus_minus_90_while_yaw_continues": true
       }
     },
     {
@@ -74,8 +75,8 @@
       "name": "actual_module_with_adapter",
       "passed": true,
       "details": {
-        "actual_stick_module_plus_actual_adapter_Hfree_POV": true,
-        "held_stick_does_not_repeat_and_H_Grip_latch_preserved": true
+        "actual_continuous_module_plus_adapter_Hfree_POV": true,
+        "held_stick_repeats_each_frame_and_Grip_latch_preserved": true
       }
     },
     {
@@ -88,9 +89,9 @@
     }
   ],
   "source_sha256": {
-    "view_rotation.lua": "35eee5aeaf6c2cfd167baeacf38681d935aaa598a728426efae3471471f68d13",
-    "adapter.lua": "b556804b907c7d0d4ef30df2dbedc060b7e4ff693df399e10e6fbbb520c38356",
-    "math3d.lua": "a152147de98b7d55d71c3f5161c964929686cde9583a4528372694c6d8d5892c"
+    "view_rotation.lua": "bfd3bc4edd46cf0532570273054e5d9f5bc99ff78d4b6696d4018183650c56c8",
+    "adapter.lua": "ab18686bf812d747596bcbddbd410222cb740f1dcb1092163b7270c76dcc3ea5",
+    "math3d.lua": "d3d538dc3f9e5974876b1686ab224be60af873306a9e945dced35f8765b27f33"
   },
   "source_unchanged_during_verification": true,
   "limits": "Offline contracts only; original Enhanced Input Y pass-through/consumption, headset comfort and real-game outcomes remain unverified."

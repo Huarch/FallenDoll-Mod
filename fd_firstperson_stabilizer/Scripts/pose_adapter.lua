@@ -99,6 +99,7 @@ function M.open(config,log)
                 assert(valid(lib) and valid(clock),'native pose clock unavailable');time=clock(lib,ctx.pawn)
             end
             assert(finite(time) and time>=0,'invalid native pose clock')
+            ctx.view_rotation_time=time
             local id=tostring(ctx.pc:GetAddress())..':'..tostring(manager:GetAddress())..':'..tostring(performer:GetAddress())
             if discovery_id~=id or not discovery_time or time<discovery_time or time-discovery_time>=.5 then
                 local discovered,w=pcall(speed_widget,ctx,performer)

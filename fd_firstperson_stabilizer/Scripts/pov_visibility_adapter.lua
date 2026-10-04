@@ -28,37 +28,43 @@ function M.open(config,log)
         assert(#out==n,'native participant array changed during observation')
         return out,seen
     end
-    local function owns(ctx,manager,performer,pov)
+    local function ownership_problem(ctx,manager,performer,pov)
         local pc,pawn=ctx.pc,ctx.pawn
-        return ctx.in_h_mode==true and ctx.in_dance==false
-            and exact(pc,'A_VR_RoomManager') and exact(pawn,'A_VR_MainPawn')
-            and pc:IsLocalController()==true and same(pc.VRPawn,pawn) and same(pawn:GetOwner(),pc)
-            and same(pc:GetViewTarget(),pawn) and same(pc:GetWorld(),pawn:GetWorld())
-            and valid(pc.customManager) and pc.customManager.InHMode==true
-            and exact(manager,'A_VR_HManager') and same(ctx.manager,manager)
-            and same(manager:GetOwner(),pc) and same(manager:GetWorld(),pawn:GetWorld())
-            and manager.IsDummy==false and manager.CurrAnimState==4
-            and exact(performer,'A_HPerformer') and same(manager.MyHPerformer,performer)
-            and same(performer:GetWorld(),pawn:GetWorld()) and performer.IsMyHPerformer==true
-            and type(performer.IsxHideModeT)=='boolean'
-            and exact(pov,'U_ClientHPovCom') and same(manager.PovComp,pov)
-            and same(pov:GetOwner(),manager) and same(pov:GetWorld(),pawn:GetWorld())
+        if ctx.in_h_mode~=true or ctx.in_dance~=false or ctx.in_pov~=true then return 'outside active local H-POV state' end
+        if not exact(pc,'A_VR_RoomManager') or not exact(pawn,'A_VR_MainPawn')
+            or pc:IsLocalController()~=true or not same(pc.VRPawn,pawn) or not same(pawn:GetOwner(),pc)
+            or not same(pc:GetWorld(),pawn:GetWorld()) then return 'local VR owner changed' end
+        -- Native POV may replace the controller ViewTarget with its selected
+        -- camera actor. Require the VRPawn ViewTarget only outside POV.
+        if ctx.in_pov~=true and not same(pc:GetViewTarget(),pawn) then return 'non-POV ViewTarget is not the local VRPawn' end
+        if not valid(pc.customManager) or pc.customManager.InHMode~=true then return 'native room is outside H mode' end
+        if not exact(manager,'A_VR_HManager') or not same(ctx.manager,manager)
+            or not same(manager:GetOwner(),pc) or not same(manager:GetWorld(),pawn:GetWorld())
+            or manager.IsDummy~=false then return 'native H manager ownership or Dummy state changed' end
+        if not exact(performer,'A_HPerformer') or not same(manager.MyHPerformer,performer)
+            or not same(performer:GetWorld(),pawn:GetWorld())
+            or type(performer.IsxHideModeT)~='boolean' then return 'native performer or hide setting changed' end
+        if not exact(pov,'U_ClientHPovCom') or not same(manager.PovComp,pov)
+            or not same(pov:GetOwner(),manager) or not same(pov:GetWorld(),pawn:GetWorld()) then return 'native POV component changed' end
+        return nil
+    end
+    local function owns(ctx,manager,performer,pov)
+        return ownership_problem(ctx,manager,performer,pov)==nil
     end
     local function participants(ctx,manager,performer,pov)
-        assert(owns(ctx,manager,performer,pov),'native H visibility ownership or scope changed')
-        local actors=array(performer.AnimInstanceList)
-        local _,pov_members=array(pov.PovAnimInstanceList)
-        local out={}
-        for _,actor in ipairs(actors)do
-            if pov_members[actor:GetAddress()]then
-                assert(exact(actor,'A_BaseAnimCharacter') and same(actor:GetOwner(),performer)
-                    and same(actor:GetWorld(),ctx.pawn:GetWorld()),'POV participant is foreign or not an owned character')
-                assert(type(actor.bHidden)=='boolean','native Actor hidden flag unavailable')
-                out[#out+1]=actor
-            end
-        end
-        assert(#out>0,'no authoritative owned H POV participants')
-        return out
+        local problem=ownership_problem(ctx,manager,performer,pov)
+        assert(problem==nil,problem or 'native H visibility ownership or scope changed')
+        local _,performer_members=array(performer.AnimInstanceList)
+        local pov_actors=array(pov.PovAnimInstanceList)
+        local index=pov.POVCurrentIndex
+        assert(type(index)=='number' and index%1==0 and index>=0 and index<#pov_actors,
+            'native POV participant index unsupported')
+        local actor=pov_actors[index+1]
+        assert(performer_members[actor:GetAddress()] and exact(actor,'A_BaseAnimCharacter')
+            and same(actor:GetOwner(),performer) and same(actor:GetWorld(),ctx.pawn:GetWorld()),
+            'selected POV participant is foreign or not an owned character')
+        assert(type(actor.bHidden)=='boolean','native Actor hidden flag unavailable')
+        return {actor}
     end
     local function context(ctx)
         if not ctx then return nil end
@@ -73,6 +79,10 @@ function M.open(config,log)
             local performer=valid(manager) and manager.MyHPerformer or nil
             local pov=valid(manager) and manager.PovComp or nil
             participants(ctx,manager,performer,pov) -- Complete read-only preflight before any write.
+            if performer.IsxHideModeT==true then
+                ctx.visibility_reason='native whole-person hide mode owns visibility'
+                return
+            end
             if not valid(setter)then setter=StaticFindObject('/Script/Engine.Actor:SetActorHiddenInGame')end
             assert(valid(setter),'native Actor visibility UFunction unavailable')
             local key=table.concat({tostring(ctx.pawn:GetWorld():GetAddress()),tostring(ctx.pc:GetAddress()),
@@ -83,7 +93,7 @@ function M.open(config,log)
             ctx.visibility_sample=function()
                 local out={}
                 for _,actor in ipairs(participants(ctx,manager,performer,pov))do
-                    out[#out+1]={key=tostring(actor:GetAddress()),hidden=performer.IsxHideModeT,
+                    out[#out+1]={key=tostring(actor:GetAddress()),hidden=false,
                         actual_hidden=actor.bHidden,actor=actor,token=token}
                 end
                 return out
@@ -96,7 +106,7 @@ function M.open(config,log)
                     if same(actor,entry.actor)then found=true end
                 end
                 assert(found and entry.key==tostring(entry.actor:GetAddress())
-                    and performer.IsxHideModeT==hidden and entry.actor.bHidden==entry.actual_hidden,
+                    and performer.IsxHideModeT==false and hidden==false and entry.actor.bHidden==entry.actual_hidden,
                     'native visibility setting, participant or actual state changed before write')
                 assert(valid(setter),'native visibility UFunction invalidated')
                 setter(entry.actor,hidden)

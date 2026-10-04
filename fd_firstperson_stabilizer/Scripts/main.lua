@@ -46,6 +46,10 @@ if config.singlehand and config.singlehand.enabled==true then
     -- One context owns native Grip blocking and the same-hand Trigger chord.
     -- Translation polls raw tracking through its own state machine only.
     config.grip_controls.consumer_factory=singlehand.grip_consumer
+    config.grip_controls.consumer_available=function()
+        local state=singlehand.readiness()
+        return state.consumer_ready==true and state.experiment_scope==true
+    end
 end
 local grip=dofile(directory..'grip_controls.lua').open(math3d,config,log)
 local dance=dofile(directory..'dance_menu.lua').open(config,log)
@@ -88,10 +92,21 @@ if type(NotifyOnNewObject)=='function' then
     end
 end
 LoopInGameThreadWithDelay(1000,function() guarded(function()adapter.refresh();discovery_dirty=false end);return false end)
+local controller_problem
+local function controller_calibrated(ctx)
+    local okay,value=pcall(controller.is_calibrated,ctx)
+    if okay then return value==true end
+    local message=tostring(value)
+    if controller_problem~=message then
+        controller_problem=message
+        log('CONTROLLER WAIT: native camera state retained; '..message)
+    end
+    return false
+end
 local function prepared(ctx)
     ctx=adapter.observe_menu(ctx)
     if not ctx then return nil end
-    ctx.calibrated=controller.is_calibrated(ctx)
+    ctx.calibrated=controller_calibrated(ctx)
     ctx.tracking_ready=tracking.ready(ctx)
     ctx=adapter.input_context(ctx)
     if not ctx then return nil end
@@ -121,15 +136,28 @@ local function consumed(ctx)
     if readiness.h_controls_scope~=true then ctx.pose_allowed=false;ctx.pose_stick_owned=false end
     if readiness.view_rotation_scope~=true then ctx.view_rotation_allowed=false end
     ctx.stick_axes_consumed=readiness.turn_axes_scope==true or readiness.h_controls_scope==true
+    if readiness.turn_axes_scope==true then ctx.pose_allowed=false;ctx.pose_stick_owned=false end
     if ctx.menu_pointer_pressed==true then ctx.singlehand_suppress_grip=true end
     return ctx
+end
+local function controller_frame(ctx)
+    local okay,problem=pcall(function()
+        controller.step(ctx)
+        if ctx then ctx.calibrated=controller_calibrated(ctx) end
+    end)
+    if okay then controller_problem=nil;return end
+    if ctx then ctx.calibrated=false end
+    local message=tostring(problem)
+    if controller_problem~=message then
+        controller_problem=message
+        log('CONTROLLER WAIT: native camera state retained; '..message)
+    end
 end
 LoopInGameThreadAfterFrames(1,function()
     guarded(function()
         if discovery_dirty then adapter.refresh();discovery_dirty=false end
         local ctx=adapter.observe_menu(adapter.observe())
-        controller.step(ctx)
-        if ctx then ctx.calibrated=controller.is_calibrated(ctx) end
+        controller_frame(ctx)
         tracking.tick(ctx and (ctx.menu_only~=true or ctx.baseline_ready==true) and ctx or nil)
         ctx=prepared(ctx)
         dance.tick(ctx)
@@ -154,8 +182,7 @@ LoopInGameThreadAfterFrames(1,function()
         end)
         if input_changed then
             ctx=adapter.observe_menu(adapter.observe())
-            controller.step(ctx)
-            if ctx then ctx.calibrated=controller.is_calibrated(ctx) end
+            controller_frame(ctx)
             tracking.tick(ctx and (ctx.menu_only~=true or ctx.baseline_ready==true) and ctx or nil)
             ctx=prepared(ctx)
         elseif ctx then ctx.singlehand_suppress_grip=singlehand.readiness().suppress_grip==true end
@@ -170,7 +197,7 @@ LoopInGameThreadAfterFrames(1,function()
         local turned=rotation.tick(ctx)
         if turned.moved then
             if touch then touch.reset()end
-            grip.reset(ctx)
+            if turned.started then grip.reset(ctx);pose.reset() end
             ctx=consumed(prepared(adapter.observe()))
         end
         if ctx and turned.grip_suppressed==true then ctx.singlehand_suppress_grip=true end
@@ -195,7 +222,13 @@ LoopInGameThreadAfterFrames(1,function()
         -- Apply the current local performer setting after this frame's commands.
         -- Visibility failures must not interrupt controls or touch feedback.
         local visibility_ok,visibility_problem=pcall(function()
-            visibility.tick(visibility_adapter.context(ctx))
+            -- Always sample after all camera commands. Native entry/cycle/leave
+            -- may replace ViewTarget and whole-actor hidden flags in this frame.
+            local current=adapter.observe_menu(adapter.observe())
+            -- Keep character visibility independent of menu, pointer and input
+            -- reflection. Only normalize its explicit H/dance ownership gates.
+            current=adapter.visibility_context(current)
+            visibility.tick(visibility_adapter.context(current))
         end)
         if not visibility_ok then visibility.discard();log('VISIBILITY WAIT: '..tostring(visibility_problem))end
         if touch then
@@ -236,4 +269,4 @@ if config.shortcuts then
     bind(config.toggle_key,'toggle');bind(config.cycle_key,'cycle');bind(config.recenter_key,'recenter')
     bind(config.menu_key,'menu')
 end
-log('v0.6.6 candidate loaded. Native Playtest VR: native preview Trigger priority, startup menu recovery, stick view turn (H: Grip+stick) and corrected overlap haptics. Trigger hand-yaw removed. Left native controls and B/Y exit retained. No keyboard required. Headset dispatch unverified; character reaction entry unavailable in this build.')
+    log('v0.6.17 loaded. Idle, deployment preview and dance use original Playtest controls. Experiment: Grip translate, Grip+stick continuous yaw/pitch, stick pose/speed, A menu, Grip+Trigger enter/leave POV, stick-click participant view; B/Y remain native. Pitch is limited to -90..+90 degrees. No keyboard required.')

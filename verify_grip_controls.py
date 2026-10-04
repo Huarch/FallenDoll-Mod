@@ -144,6 +144,24 @@ return f
 '''
 
 CASES = [
+('Shared experiment consumer defers without poisoning later preparation', r'''
+local available=false;local creates=0;local closes=0;local reads=f.reads
+f.new({enabled=true,profile='touch',experimental_native_mapping=true,press_threshold=0.8,
+ release_threshold=0.25,max_step_cm=25,
+ consumer_available=function(ctx)assert(ctx==f.ctx);return available end,
+ consumer_factory=function(pc,profile)
+  creates=creates+1;assert(pc==f.pc and profile=='touch')
+  return {profile='touch',prepared=true,ready=function()return true end,close=function()closes=closes+1 end}
+ end})
+for i=1,8 do assert(not f.tick().moved)end
+assert(creates==0 and f.reads==reads and not f.mod.readiness().consumer_ready)
+f.expect_reason('waiting for the shared experiment Grip consumer')
+available=true;f.tick()
+assert(creates==1 and f.mod.readiness().consumer_ready and f.reads>reads)
+f.tick();assert(creates==1)
+f.mod.discard();assert(closes==1)
+return 'Inactive native passthrough does not set the one-shot failure latch; first deployed experiment binds exactly once.'
+'''),
 ('Specific adapter view block reason is surfaced once and no translation occurs', r'''
 f.ctx.grip_allowed=false;f.ctx.view_movement_reason='current ViewTarget is not the local VRPawn'
 f.tick();f.expect_reason('Grip movement gate is not ready: current ViewTarget is not the local VRPawn; release both Grips')
@@ -298,14 +316,16 @@ f.tracked.Left=true;f.tick();assert(not f.mod.readiness().grabbing)
 f.down('Left',0);f.tick();f.down('Left',1);f.tick();assert(f.mod.readiness().grabbing)
 return 'Tracked=false cancels ownership and requires a fresh released-to-pressed transition.'
 '''),
-('POV calibration, shared tracking, and global tracking are strict movement gates', r'''
+('Adapter permission decouples Pawn movement from optional POV eye calibration', r'''
 f.ctx.in_pov=true;f.ctx.calibrated=true;f.ctx.tracking_ready=true
-for _,field in ipairs({'calibrated','tracking_ready','tracking'})do
+for _,field in ipairs({'calibrated','tracking_ready'})do
     f.down('Left',0);f.tick();f.down('Left',1);f.tick();assert(f.mod.readiness().grabbing)
-    f.ctx[field]=nil;local n=#f.moves;f.tick();assert(not f.mod.readiness().grabbing and #f.moves==n)
-    f.ctx[field]=true;f.tick();assert(not f.mod.readiness().grabbing)
+    f.ctx[field]=nil;f.positions.Left.X=f.positions.Left.X+1;local n=#f.moves;f.tick()
+    assert(f.mod.readiness().grabbing and #f.moves==n+1)
+    f.ctx[field]=true
 end
-return 'Unknown calibration/shared-tracking/global-tracking cannot move in POV, and recovery requires release.'
+f.ctx.tracking=nil;local n=#f.moves;f.tick();assert(not f.mod.readiness().grabbing and #f.moves==n)
+return 'Once the adapter approves the owned POV, optional eye calibration flags do not disable Pawn movement; HMD tracking remains strict.'
 '''),
 ('External parent or Pawn changes invalidate the old drag baseline', r'''
 for _,kind in ipairs({'parent','parent_translation','parent_scale','pawn'})do

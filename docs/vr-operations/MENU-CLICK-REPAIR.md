@@ -51,7 +51,7 @@ v0.6.4 在任何实际点击回调前标记状态可能变化，主循环随即�
 
 这些引擎接口已在当前 EXE native registration 只读核对：`GetHoveredWidgetComponent` 有非零 exec thunk（其中 UMG 入口 RVA `0x24fece0`）；`IsVisible` 有 UMG/Engine native 入口（`0x24f0820`、`0x3a3c400`、`0x3a84370`）。运行代码使用反射对象，以上地址只作证据。
 
-`menu_click_route_ready` 在主手活动 MainMenu 或主菜单隐藏、上述实际可见 UI 命中时为 true；消费确认后仍调用同一组原生 Started/Triggered/Completed 回调。已经派发 Started 的浮动 UI 指针可跨 hover 丢失保持到物理 Release；追踪/消费丢失仍配对 Release，重新进入须先释放 Trigger。另一手原生打开 MainMenu 时，其活动手和 Aim 保持权威。合法 UI hover 给 Trigger 点击优先级，不封锁单 Grip XYZ 平移；转向和 Grip+Trigger 进入 POV 由主循环依据该 UI 标志暂停，避免同一次 Trigger 同时点击和转向/进入。
+`menu_click_route_ready` 在主手活动 MainMenu 或主菜单隐藏、上述实际可见 UI 命中时为 true；消费确认后仍调用同一组原生 Started/Triggered/Completed 回调。已经派发 Started 的浮动 UI 指针可跨 hover 丢失保持到物理 Release；追踪/消费丢失仍配对 Release，重新进入须先释放 Trigger。另一手原生打开 MainMenu 时，其活动手和 Aim 保持权威。合法 UI hover 给 Trigger 点击优先级，不封锁单 Grip XYZ 平移；转向和 Grip+Trigger 第一人称切换由主循环依据该 UI 标志暂停，避免同一次 Trigger 同时点击并切换视角。
 
 新增测试覆盖左右浮动 UI 点击、初始 held、无另一手对象、hidden/background/foreign/unknown 拒绝新增点击、hover 丢失时保留已拥有指针，以及 idle/Hfree/POV 下所有 hover 状态仍可 XYZ 平移。真实部署按钮是否命中这个原生 WidgetComponent 路径、原始物理输入消费和 UI 的业务效果仍需头显验证。
 

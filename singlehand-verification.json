@@ -7,7 +7,7 @@
       "passed": true,
       "details": {
         "A_menu_and_stick_cycle_are_press_edges": true,
-        "same_hand_Grip_Trigger_enters_or_repeatedly_recenters_without_exit": true
+        "same_hand_Grip_Trigger_enters_or_leaves_from_current_POV_state": true
       }
     },
     {
@@ -23,7 +23,7 @@
       "passed": true,
       "details": {
         "mode_menu_tracking_Hscope_and_consumer_loss_disarm_combo": true,
-        "recovery_requires_release_without_rebuilding_context": true,
+        "ordinary_scope_recovery_requires_release_and_consumer_loss_requires_new_lifecycle": true,
         "Trigger_chord_disabled_outside_closed_tracked_Hscope": true
       }
     },
@@ -79,7 +79,7 @@
         "primary_Left_and_Right_X_Y_actions_Axis1D_plain_Trigger_remains_off_outside_UI": true,
         "combined_Thumbstick_2D_Axis2D_matches_original_Default_physical_key": true,
         "no_secondary_axis_or_Trigger_and_no_B_Y_consumption_or_polling": true,
-        "strict_scopes_disable_scalar_Down_to_1_1_and_2D_Down_to_1_5": [
+        "idle_dance_preview_tracking_and_unknown_state_physically_remove_the_context": [
           "menu_open",
           "menu_visible",
           "nonH",
@@ -101,7 +101,7 @@
       "name": "H_scope_camera_fire_menu_and_primary_release_reentry",
       "passed": true,
       "details": {
-        "camera_recenter_and_cycle_keep_H_axes_but_do_not_consume_plain_Trigger": true,
+        "camera_toggle_and_cycle_keep_H_axes_but_do_not_consume_plain_Trigger": true,
         "menu_fire_immediately_disables_H_consumption_for_native_UI_Trigger": true,
         "initial_hold_and_menu_mode_reentry_cannot_fire_combo_until_primary_release": true,
         "H_protection_can_resume_without_firing_the_still_held_combo": true
@@ -111,7 +111,7 @@
       "name": "H_scope_positive_echo_and_legacy_factory_compatibility",
       "passed": true,
       "details": {
-        "legacy_chord_only_factory_works_when_new_scope_is_missing": true,
+        "legacy_factory_without_experiment_scope_echo_is_rejected": true,
         "requested_H_scope_requires_positive_second_boolean_readback": true,
         "wrong_false_scope_echo_is_also_rejected_to_protect_native_menu": true,
         "failed_scope_does_not_retry_construction_or_fire_actions": true
@@ -121,8 +121,8 @@
       "name": "H_scope_native_readback_context_idempotence_and_cleanup",
       "passed": true,
       "details": {
-        "one_owned_context_is_idempotent_across_twenty_frames": true,
-        "reset_and_unknown_context_disable_H_scope_without_reallocating": true,
+        "one_active_experiment_context_is_idempotent_across_twenty_frames": true,
+        "reset_and_unknown_context_remove_the_experiment_context": true,
         "identity_replacement_and_discard_remove_only_the_owned_generations_once": true,
         "H_Down_threshold_write_failure_rolls_back_context": true,
         "external_H_trigger_threshold_mutation_loses_readiness_before_actions": true
@@ -144,7 +144,7 @@
         "Right_preset_leaves_every_Left_native_key_unmapped_and_Left_preset_mirrors": true,
         "opposite_Grip_and_Trigger_not_polled_even_when_held_or_malformed": true,
         "native_other_hand_drag_owner_preserved_camera_combo_and_cycle_blocked_menu_still_available": true,
-        "native_release_and_fresh_primary_release_resume_recenter_and_cycle": true,
+        "native_release_and_fresh_primary_release_resume_toggle_and_cycle": true,
         "explicit_camera_permission_is_strict_boolean_legacy_absence_keeps_prior_contract": true
       }
     },
@@ -162,9 +162,10 @@
       "name": "idle_native_and_H_Grip_stick_consumption",
       "passed": true,
       "details": {
-        "idle_X_Y_2D_and_plain_Trigger_all_native_even_when_deflected": true,
-        "H_Grip_horizontal_dominance_only_consumes_X_and_combined_2D": true,
-        "pure_Y_diagonal_Y_priority_neutral_and_held_Trigger_do_not_enable_turn_axes": true,
+        "idle_dance_and_deployment_preview_have_no_BetterVR_context_or_mappings": true,
+        "H_Grip_X_or_Y_consumes_both_continuous_view_axes": true,
+        "translation_owner_keeps_turn_chord_when_raw_Grip_snapshot_is_zero": true,
+        "neutral_and_held_Trigger_do_not_enable_turn_axes": true,
         "owned_UI_click_scope_alone_enables_plain_Trigger": true
       }
     },
@@ -195,7 +196,7 @@
     }
   ],
   "source_sha256": {
-    "singlehand.lua": "de0204f0fec2e00112400768d34798aaab264ecfe2934240d26f9007b2cd4bfb"
+    "singlehand.lua": "64182a8ce652c8f1fd6021280de342c1140f43484494c99bd8172e94e57c3eb6"
   },
   "source_unchanged_during_verification": true,
   "limits": "Reflection and factory mocks check contract/state logic only. They do not prove real Enhanced Input consumption, original native Trigger dispatch, game or headset behavior."

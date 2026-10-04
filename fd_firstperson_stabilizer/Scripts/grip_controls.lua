@@ -123,6 +123,12 @@ function M.open(math3d,config,log)
     local function prepare(ctx)
         if binding then return true end
         if attempted then report('consumer preparation failed; no repeated construction in this lifecycle');return false end
+        local available=options.consumer_available
+        if type(available)=='function' then
+            local okay,ready=pcall(available,ctx)
+            if not okay then attempted=true;error('shared Grip consumer availability failed: '..tostring(ready))end
+            if ready~=true then report('waiting for the shared experiment Grip consumer');return false end
+        end
         attempted=true
         assert((options.profile or 'touch')=='touch','only the explicit Touch Grip profile is implemented')
         keys={Left=key('OculusTouch_Left_Grip_Axis'),Right=key('OculusTouch_Right_Grip_Axis')}
@@ -163,9 +169,6 @@ function M.open(math3d,config,log)
             local detail=ctx.view_movement_reason or ctx.grip_error
             disarm('Grip movement gate is not ready'..(detail and (': '..tostring(detail)) or '')..'; release both Grips')
             return
-        end
-        if ctx.in_pov==true and (ctx.calibrated~=true or ctx.tracking_ready~=true) then
-            disarm('POV calibration/tracking alignment unavailable; release both Grips');return
         end
         assert(type(ctx.grip_sample)=='function' and type(ctx.grip_move)=='function','Grip sampling/movement callbacks unavailable')
         if released then logic.owner=nil;logic.armed=true;report('ready after both Grips released');return end
