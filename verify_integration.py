@@ -341,7 +341,7 @@ local dance={
  discard=function()event('dance.discard');f.dance_discarded=true end,
 }
 f.adapter=adapter;f.controller=controller;f.tracking=tracking;f.controls=controls;f.dance=dance;f.grip=grip;f.single=single
-local modules={['config.lua']=f.config,['math3d.lua']={},['adapter.lua']={open=function()return adapter end},
+local modules={['launch_mode.lua']={detect=function()return true,'VR fixture' end},['config.lua']=f.config,['math3d.lua']={},['adapter.lua']={open=function()return adapter end},
  ['controller.lua']={open=function()return controller end},['tracking.lua']={open=function()return tracking end},
  ['pov_controls.lua']={open=function()return controls end},['input.lua']={open=function()return input end},
  ['dance_menu.lua']={open=function()return dance end},['grip_controls.lua']={open=function()return grip end},

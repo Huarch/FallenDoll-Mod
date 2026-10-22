@@ -7,6 +7,9 @@ local function log(message)
 end
 local config=dofile(directory..'config.lua')
 if config.enabled~=true then log('Disabled in config.lua');return end
+local vr_mode,mode_reason=dofile(directory..'launch_mode.lua').detect()
+if not vr_mode then log('v0.6.18 inactive: '..mode_reason..'; no VR scans, frame loops or shortcuts');return end
+log('VR startup confirmed: '..mode_reason)
 if EngineTickAvailable~=true or type(LoopInGameThreadAfterFrames)~='function' then
     log('DISABLED: frame-based game-thread API unavailable; no asynchronous camera writes');return
 end
@@ -269,4 +272,4 @@ if config.shortcuts then
     bind(config.toggle_key,'toggle');bind(config.cycle_key,'cycle');bind(config.recenter_key,'recenter')
     bind(config.menu_key,'menu')
 end
-    log('v0.6.17 loaded. Idle, deployment preview and dance use original Playtest controls. Experiment: Grip translate, Grip+stick continuous yaw/pitch, stick pose/speed, A menu, Grip+Trigger enter/leave POV, stick-click participant view; B/Y remain native. Pitch is limited to -90..+90 degrees. No keyboard required.')
+    log('v0.6.18 VR-only startup; independent view clock retained. Idle, deployment preview and dance use original Playtest controls. Experiment: Grip translate, Grip+stick continuous yaw/pitch, stick pose/speed, A menu, Grip+Trigger enter/leave POV, stick-click participant view; B/Y remain native. Pitch is limited to -90..+90 degrees. No keyboard required.')

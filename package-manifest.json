@@ -1,5 +1,5 @@
 {
-  "version": "0.6.17",
+  "version": "0.6.18",
   "edition": "Playtest-native-VR",
   "exe_sha256": "290760a7b8c57d4a841fb3484f3159aec8f3164cb9a797e185c60f851b51f57d",
   "pak02_sha256": "1bd834d1bd5992e8c65436b21687527a53c3ad2e58aa7651e877a876738978ea",
@@ -37,7 +37,8 @@
   "continuous_view_headset_verified": true,
   "pov_visibility_runtime_verified": true,
   "payload": {
-    "Scripts\\main.lua": "fb7dce359f32af74fab741d64c20887612028a863b39b104e454db0c0362a85e",
+    "Scripts\\main.lua": "8fe6a1d1808d54826442d9730b3fc9ee1e417c008114ed011d1d18183ac66f6a",
+    "Scripts\\launch_mode.lua": "1681cdf0a7c2e11571c70e3d83bf2d40cc8a8d084405d5bb5121eaec0ab698e6",
     "Scripts\\adapter.lua": "ab18686bf812d747596bcbddbd410222cb740f1dcb1092163b7270c76dcc3ea5",
     "Scripts\\controller.lua": "61152b74d229c93cdaa468ff9179b11f15e596cda1f51b93697dd481ccdec968",
     "Scripts\\math3d.lua": "d3d538dc3f9e5974876b1686ab224be60af873306a9e945dced35f8765b27f33",
