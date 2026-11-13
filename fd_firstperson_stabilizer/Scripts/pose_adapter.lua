@@ -1,3 +1,5 @@
+local directory=assert(debug.getinfo(1,'S').source:gsub('^@',''):match('^(.*[/\\])'),'Mod directory unavailable')
+local native=dofile(directory..'native_vr.lua')
 -- Native AS helpers are not Lua-callable. Use actual UFUNCTION entry points:
 -- A_ClientHController.EventDragBody(double) and VR speed slider(float).
 local M={}
@@ -24,7 +26,7 @@ function M.open(config,log)
             and valid(mc) and same(mc:GetOwner(),ctx.pawn) and same(mc:GetWorld(),ctx.pawn:GetWorld())
             and mc:IsTracked()==true and ctx.pawn.bVRReady==true and ctx.pawn.bHBlending==false
             and same(selected_mc(ctx.pawn,primary),mc)
-            and ctx.pawn.GrabIndex==0 and ctx.tracking==true and ctx.in_h_mode==true and ctx.in_dance~=true
+            and native.grab_index(ctx.pawn)==0 and ctx.tracking==true and ctx.in_h_mode==true and ctx.in_dance~=true
             and ctx.menu_open==false and ctx.menu_visible==false
             and (ctx.in_pov~=true or (ctx.calibrated==true and ctx.tracking_ready==true))
     end

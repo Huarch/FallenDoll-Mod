@@ -1,3 +1,5 @@
+local directory=assert(debug.getinfo(1,'S').source:gsub('^@',''):match('^(.*[/\\])'),'Mod directory unavailable')
+local native=dofile(directory..'native_vr.lua')
 -- Native evidence: HPerformer.SetHideMode updates IsxHideModeT and Actor hidden.
 -- VR_POV_Change independently hides its selected Actor. Correct only that layer;
 -- MaleDisplay, mesh concealment, head, opacity and genital settings remain native.
@@ -43,7 +45,7 @@ function M.open(config,log)
             or manager.IsDummy~=false then return 'native H manager ownership or Dummy state changed' end
         if not exact(performer,'A_HPerformer') or not same(manager.MyHPerformer,performer)
             or not same(performer:GetWorld(),pawn:GetWorld())
-            or type(performer.IsxHideModeT)~='boolean' then return 'native performer or hide setting changed' end
+            or type(native.hide_mode(performer))~='boolean' then return 'native performer or hide setting changed' end
         if not exact(pov,'U_ClientHPovCom') or not same(manager.PovComp,pov)
             or not same(pov:GetOwner(),manager) or not same(pov:GetWorld(),pawn:GetWorld()) then return 'native POV component changed' end
         return nil
@@ -79,7 +81,7 @@ function M.open(config,log)
             local performer=valid(manager) and manager.MyHPerformer or nil
             local pov=valid(manager) and manager.PovComp or nil
             participants(ctx,manager,performer,pov) -- Complete read-only preflight before any write.
-            if performer.IsxHideModeT==true then
+            if native.hide_mode(performer)==true then
                 ctx.visibility_reason='native whole-person hide mode owns visibility'
                 return
             end
@@ -106,7 +108,7 @@ function M.open(config,log)
                     if same(actor,entry.actor)then found=true end
                 end
                 assert(found and entry.key==tostring(entry.actor:GetAddress())
-                    and performer.IsxHideModeT==false and hidden==false and entry.actor.bHidden==entry.actual_hidden,
+                    and native.hide_mode(performer)==false and hidden==false and entry.actor.bHidden==entry.actual_hidden,
                     'native visibility setting, participant or actual state changed before write')
                 assert(valid(setter),'native visibility UFunction invalidated')
                 setter(entry.actor,hidden)

@@ -1,4 +1,8 @@
-# Fallen Doll BetterVR — Playtest v0.6.18
+# Fallen Doll BetterVR — Playtest v0.6.19
+
+## v0.6.19：适配 Playtest 0.9.1
+
+适配 Playtest 0.9.1，接入新版菜单／POV 输入函数；从 Locomotion、左右 HandRig、VisibilityCom 读取移动、握持及人物隐藏状态。保留桌面模式停用、原有操作和本地归属检查，不增加扫描循环。
 
 ## v0.6.18：按启动模式启用
 

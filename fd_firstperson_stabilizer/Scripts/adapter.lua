@@ -1,5 +1,7 @@
 -- Only the local native Playtest VR pawn and its owning controller are eligible.
 local M={}
+local directory=assert(debug.getinfo(1,'S').source:gsub('^@',''):match('^(.*[/\\])'),'Mod directory unavailable')
+local native=dofile(directory..'native_vr.lua')
 local function valid(o)
     local ok,result=pcall(function() return o~=nil and o:IsValid() end)
     return ok and result==true
@@ -66,11 +68,9 @@ function M.open(math3d,config,log)
         if okay then return result end
         report('Native preview Trigger priority unavailable: '..tostring(result));return nil
     end
-    local function input_event(ctx,name)
+    local function input_event(ctx,modern,legacy)
         assert(ctx and local_vr_owner(ctx.pc,ctx.pawn),'local VR input owner changed')
-        local fn=StaticFindObject(paths.pawn..':'..name)
-        assert(valid(fn),'native VR input wrapper unavailable: '..name)
-        fn(ctx.pawn,{},0,0,nil) -- Original wrappers do not read these four parameters.
+        native.callback(paths.pawn,modern,legacy)(ctx.pawn)
     end
     local function menu_hand_binding(ctx,right)
         if not config.singlehand or config.singlehand.enabled~=true then return true end
@@ -184,7 +184,7 @@ function M.open(math3d,config,log)
         if not before and not menu_hand_binding(ctx,right) then return false end
         local name=right and 'InpActEvt_IA_Menu_Open_Right_K2Node_EnhancedInputActionEvent_42'
             or 'InpActEvt_IA_Menu_Open_Left_K2Node_EnhancedInputActionEvent_43'
-        input_event(ctx,name)
+        input_event(ctx,right and 'OnMenuOpen_R' or 'OnMenuOpen_L',name)
         if menu.bVisible==before then report('MENU ignored: native wrapper did not change visibility');return false end
         if menu.bVisible then menu_hand_binding(ctx,right) end
         return menu.bVisible==not before
@@ -215,7 +215,7 @@ function M.open(math3d,config,log)
         -- Never send a pointer release through a replacement/foreign widget.
         if menu_click_owner(ctx,state) then
             if result then result.changed=true end -- A callback may mutate UI before throwing.
-            state.release(state.menu,{},0,0,nil);return true
+            state.release(state.menu);return true
         end
         return false
     end
@@ -247,12 +247,13 @@ function M.open(math3d,config,log)
                     failed='native menu click callback preparation failed; close/reopen to retry'}
                 menu_click_state=state
                 local events=right and {1,0,2} or {4,3,5}
+                local modern={ 'OnMenuPress_', 'OnMenuMove_', 'OnMenuRelease_' }
+                local suffix=right and 'R' or 'L'
                 local functions={}
                 for i,index in ipairs(events) do
                     local name='InpActEvt_IA_Menu_Click_'..hand..'_K2Node_EnhancedInputActionEvent_'..tostring(index)
-                    local fn=StaticFindObject(paths.menu..':'..name)
-                    assert(valid(fn),'reflected native menu click callback unavailable: '..name)
-                    functions[i]=fn
+                    local owner=i==2 and paths.menu or '/Script/Angelscript.A_VR_MenuActorBase'
+                    functions[i]=native.callback(owner,modern[i]..suffix,name,paths.menu)
                 end
                 local key_name='OculusTouch_'..hand..'_Trigger_Axis'
                 local key=FName(key_name)
@@ -271,9 +272,9 @@ function M.open(math3d,config,log)
                 state.pressed=true -- A callback can throw after PressPointerKey.
                 state.capture_kind=menu.bVisible==true and 'menu' or 'floating'
                 result.changed=true
-                state.start(state.menu,{},0,0,nil)
+                state.start(state.menu)
                 report('MENU CLICK: '..hand..' native Started callback dispatched')
-            elseif state.pressed then result.changed=true;state.move(state.menu,{},0,0,nil) end
+            elseif state.pressed then result.changed=true;state.move(state.menu) end
             result.pressed=state.pressed
         end)
         if not okay then
@@ -285,16 +286,16 @@ function M.open(math3d,config,log)
     end
     local function stop_grab(ctx)
         if not ctx or not local_vr_owner(ctx.pc,ctx.pawn) then return false end
-        local index=ctx.pawn.GrabIndex
+        local index=native.grab_index(ctx.pawn)
         if index==0 then return true end
         if index~=1 and index~=2 then return false end
         local hand=config.singlehand and config.singlehand.enabled==true and config.singlehand.hand or 'Right'
         if hand==nil then hand='Right' end
         assert(hand=='Right' or hand=='Left','invalid selected stop-grab hand')
         if index~=(hand=='Right' and 2 or 1) then return false end -- Never release the other hand's native drag.
-        input_event(ctx,hand=='Right' and 'InpActEvt_IA_Move_Grab_Right_K2Node_EnhancedInputActionEvent_2'
+        input_event(ctx,'OnGripEnd',hand=='Right' and 'InpActEvt_IA_Move_Grab_Right_K2Node_EnhancedInputActionEvent_2'
             or 'InpActEvt_IA_Move_Grab_Left_K2Node_EnhancedInputActionEvent_5')
-        assert(ctx.pawn.GrabIndex==0,'native grab completion wrapper did not release drag')
+        assert(native.grab_index(ctx.pawn)==0,'native grab completion wrapper did not release drag')
         return true
     end
     local function clear() binding=nil;room=nil;menu=nil;subsystem_binding=nil;menu_binding=nil;client_instance=nil;menu_click_state=nil;menu_hidden_initialization=nil end
@@ -473,9 +474,7 @@ function M.open(math3d,config,log)
         local hand=primary_hand()
         local suffix=close and (hand=='Right' and '1' or '0') or (hand=='Right' and '3' or '2')
         local name='InpActEvt_IA_POV_'..(close and 'Close_' or 'Change_')..hand..'_K2Node_EnhancedInputActionEvent_'..suffix
-        local fn=StaticFindObject(paths.manager..':'..name)
-        assert(valid(fn),'native POV input wrapper unavailable: '..name)
-        fn(ctx.manager,{},0,0,nil)
+        native.callback(paths.manager,close and 'OnPOVClose' or 'OnPOVChange',name)(ctx.manager)
         return ctx.manager.bInPOV==(not close)
     end
     local function enter_pov(ctx)
@@ -530,7 +529,7 @@ function M.open(math3d,config,log)
         if action=='toggle' or action=='enter' then
             -- A mode transition ends the currently active native grab before
             -- its input context disappears; it must not resume on POV exit.
-            local index=ctx.pawn.GrabIndex
+            local index=native.grab_index(ctx.pawn)
             if index==1 or index==2 then
                 assert(stop_grab(ctx),'native grab completion unavailable')
             end
@@ -717,7 +716,7 @@ function M.open(math3d,config,log)
                 if pawn.bVRReady~=true then return 'native VR is not ready' end
                 if ctx.in_dance==true or (valid(pc.DanceManager) and valid(pc.DanceManager.MyDanceSystem)) then return 'dance owns the camera' end
                 if pawn.bHBlending~=false then return 'bHBlending='..tostring(pawn.bHBlending) end
-                if pawn.GrabIndex~=0 then return 'native GrabIndex='..tostring(pawn.GrabIndex) end
+                if native.grab_index(pawn)~=0 then return 'native GrabIndex='..tostring(native.grab_index(pawn)) end
                 -- Native POV replaces ViewTarget with its selected camera actor.
                 -- The manager/participant checks below remain authoritative.
                 if ctx.in_pov~=true and not same(pc:GetViewTarget(),pawn) then return 'non-POV ViewTarget is not the local VRPawn' end
@@ -795,16 +794,9 @@ function M.open(math3d,config,log)
             end
             ctx.grip_clench=function(left,right)
                 assert(local_vr_owner(pc,pawn),'hand display owner changed')
-                for _,entry in ipairs({{value=left,field='L_LowerClench'},{value=right,field='R_LowerClench'}}) do
-                    if entry.value~=nil then
-                        assert(math3d.finite(entry.value) and entry.value>=0 and entry.value<=1,'invalid Grip hand display')
-                        assert(type(pawn[entry.field])=='number','Grip hand display field unavailable')
-                    end
-                end
-                if left~=nil then pawn.L_LowerClench=left end
-                if right~=nil then pawn.R_LowerClench=right end
+                native.clench(pawn,left,right)
             end
-            local speed=pawn.MoveSpeed
+            local speed=native.move_speed(pawn)
             assert(math3d.finite(speed) and speed>=0 and speed<=1,'native move speed unavailable')
             ctx.grip_gain=4*(0.5+speed) -- magnitude; module applies opposite-hand translation
             ctx.view_movement_reason=movement_reason()
@@ -895,7 +887,7 @@ function M.open(math3d,config,log)
             ctx.singlehand_tracked=component:IsTracked()==true
             ctx.singlehand_allowed=ctx.grip_mode_known==true and ctx.grip_mode~=nil and ctx.tracking==true
                 and pawn.bVRReady==true and pawn.bHBlending==false and ctx.singlehand_tracked
-            ctx.singlehand_camera_allowed=ctx.singlehand_allowed and pawn.GrabIndex==0 and ctx.native_trigger_priority==false
+            ctx.singlehand_camera_allowed=ctx.singlehand_allowed and native.grab_index(pawn)==0 and ctx.native_trigger_priority==false
             -- Menu access does not require permission to move the camera.
             -- The native menu wrapper retains its own mode/blend guards.
             ctx.singlehand_menu_allowed=ctx.tracking==true and pawn.bVRReady==true and ctx.singlehand_tracked

@@ -1,0 +1,14 @@
+{
+  "edition": "Playtest",
+  "engine": "5.7",
+  "game_version": "0.9.1",
+  "payload": {
+    "dwmapi.dll": 279552,
+    "ue4ss\\LICENSE": 1085,
+    "ue4ss\\UE4SS.dll": 20076544,
+    "ue4ss\\UE4SS-settings.ini": 8454,
+    "ue4ss\\UE4SS_Signatures\\FName_Constructor.lua": 316,
+    "ue4ss\\Mods\\shared\\Types.lua": 57252,
+    "ue4ss\\Mods\\shared\\UEHelpers\\UEHelpers.lua": 10237
+  }
+}

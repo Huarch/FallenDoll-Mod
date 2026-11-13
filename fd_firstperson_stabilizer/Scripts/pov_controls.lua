@@ -1,3 +1,5 @@
+local directory=assert(debug.getinfo(1,'S').source:gsub('^@',''):match('^(.*[/\\])'),'Mod directory unavailable')
+local native=dofile(directory..'native_vr.lua')
 -- Restore the native Touch view controls that IMC_Default removal drops in POV.
 -- Calls original Pawn methods; never writes Camera/HMD pose or game input maps.
 -- Legacy menu uses stick click. Singlehand owns A/X menu and stick-click cycle.
@@ -28,9 +30,9 @@ function M.open(config,log)
         local index=state.owned;state.owned=nil
         -- A map/Pawn/participant change never writes back through old references.
         if ctx and ctx.key==state.key and ctx.pawn==state.pawn and valid(ctx.pawn)
-            and ctx.pawn.GrabIndex==index then
+            and native.grab_index(ctx.pawn)==index then
             assert(type(ctx.stop_grab)=='function' and ctx.stop_grab()==true,'native grab completion adapter unavailable')
-            assert(ctx.pawn.GrabIndex==0,'native GrabEnd did not release owned POV drag')
+            assert(native.grab_index(ctx.pawn)==0,'native GrabEnd did not release owned POV drag')
         end
     end
     local function visibility(ctx,required)
@@ -186,7 +188,7 @@ function M.open(config,log)
         end
         if options.turn==true and ctx.stick_view_owned~=true and ctx.pose_stick_owned~=true and ctx.default_input_active==false and not state.owned and ctx.grip_active~=true
             and not state.hands.Left.grip and not state.hands.Right.grip
-            and ctx.pawn.GrabIndex==0 and tracked(ctx.pawn,primary or 'Right') then
+            and native.grab_index(ctx.pawn)==0 and tracked(ctx.pawn,primary or 'Right') then
             local x=analog(ctx,keys.turn)
             local threshold=options.turn_deadzone or 0.6
             assert(finite(threshold) and threshold>0 and threshold<1,'invalid turn deadzone')

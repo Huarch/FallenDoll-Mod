@@ -1,3 +1,9 @@
+# v0.6.19 · 适配 Playtest 0.9.1
+
+- 适配新版菜单、第一人称与 VR 输入接口，读取当前 Locomotion、HandRig 和 VisibilityCom。
+- 桌面模式不启用 VR 控制；待机、部署预览与舞蹈继续使用原生操作。
+- 移除安装器对旧游戏构建的固定限制；仍需 Playtest 与已安装的兼容 UE4SS。
+
 # v0.6.17 · 连续视角与实验操作修复
 
 - 修复 v0.6.16 实机日志中的 `continuous rotation clock unavailable`。

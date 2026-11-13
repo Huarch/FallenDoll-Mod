@@ -1,0 +1,99 @@
+# BetterVR v0.6.19 安装说明 / Installation
+
+适配 Fallen Doll Playtest 0.9.1，已包含 UE4SS，默认右手。
+For Fallen Doll Playtest 0.9.1. UE4SS is included; right hand is the default.
+
+## 安装
+
+1. 完全退出游戏。
+2. 打开游戏安装根目录，也就是能看到 `Paralogue` 文件夹的位置。
+3. 将压缩包内的 `Paralogue` 文件夹拖入游戏根目录，选择合并文件夹并覆盖同名文件。
+4. 按平时的方式启动游戏原生 VR 模式。
+
+无需运行安装脚本。不要再套一层压缩包名称的文件夹。
+
+正确位置：
+
+```text
+游戏根目录/
+└─ Paralogue/Binaries/Win64/
+   ├─ dwmapi.dll
+   └─ ue4ss/
+      ├─ UE4SS.dll
+      └─ Mods/fd_firstperson_stabilizer/
+         ├─ enabled.txt
+         └─ Scripts/main.lua
+```
+
+## 更新与配置
+
+- 升级也按上述步骤覆盖。已有的 BetterVR `config.lua` 会继续使用，本包不会覆盖它。
+- 如果自己改过 `UE4SS-settings.ini`，覆盖时保留原文件。
+- 自定义 BetterVR：在 `fd_firstperson_stabilizer/Scripts` 内，将 `config.default.lua` 复制为 `config.lua` 后编辑。左手模式把 `singlehand.hand` 改为 `'Left'`。
+- 如果以前在 `ue4ss/Mods/mods.txt` 中手动禁用过本 Mod，把对应行改为 `fd_firstperson_stabilizer : 1`。
+
+## 可调配置
+
+配置目录：`Paralogue/Binaries/Win64/ue4ss/Mods/fd_firstperson_stabilizer/Scripts/`。
+
+首次自定义时，把 `config.default.lua` 复制一份并命名为 `config.lua`，用文本编辑器打开，找到下面对应字段后修改右侧的值。已有 `config.lua` 就直接编辑它。保存后重启游戏生效；加载时优先使用 `config.lua`。
+
+表中的点号表示配置分组，例如 `singlehand.hand` 是 `singlehand={...}` 内的 `hand` 字段。
+
+| 设置 | 配置项 | 默认值 | 修改说明 |
+|---|---|---|---|
+| 操作主手 | `singlehand.hand` | `'Right'` | 右手为 `'Right'`，左手为 `'Left'` |
+| 左右旋转速度 | `view_rotation.yaw_degrees_per_second` | `90` | 单位为度/秒，支持大于 0、最大 360 |
+| 上下俯仰速度 | `view_rotation.pitch_degrees_per_second` | `60` | 单位为度/秒，支持大于 0、最大 180 |
+| 俯仰范围 | `view_rotation.pitch_limit_degrees` | `90` | 默认上下各 90°，支持大于 0、最大 90 |
+| 转向摇杆死区 | `view_rotation.deadzone` | `0.25` | 支持 0 至小于 1；越小越敏感，越大越需要明显拨动 |
+| 姿势、动作速度调节倍率 | `pose_controls.rate` | `1` | 支持大于 0、最大 3；越大调节越快 |
+| 触碰震动开关 | `touch_feedback.haptics` | `true` | `true` 开启，`false` 关闭 |
+| 震动最大强度 | `touch_feedback.max_amplitude` | `0.35` | 调整震动强度上限 |
+| 自动跟随目标位置 | `follow_target_position` | `false` | `true` 开启，`false` 关闭；只跟随位置，不强制跟随头部转向 |
+
+需要分别调整姿势和动作速度时，可在已有 `pose_controls={...}` 中增加 `blend_rate`（姿势调节倍率）和 `speed_rate`（速度调节倍率），各自支持大于 0、最大 3；未设置时都使用 `rate`。
+
+例如切换左手，只需把现有的 `hand='Right'` 改成 `hand='Left'`。降低左右转速可把现有的 `yaw_degrees_per_second=90` 改成 `yaw_degrees_per_second=60`。
+
+## Installation
+
+1. Fully close the game.
+2. Open the game's installation folder, the one containing `Paralogue`.
+3. Drag the ZIP's `Paralogue` folder into it; merge folders and replace matching files.
+4. Launch the game's native VR mode as usual.
+
+No installer script is needed. Do not add an extra folder named after the ZIP.
+
+For updates, repeat the same steps. Existing BetterVR `config.lua` is preserved automatically. Keep your existing `UE4SS-settings.ini` if you customized it.
+
+To customize BetterVR, copy `config.default.lua` to `config.lua` inside `fd_firstperson_stabilizer/Scripts`, then edit it. For left-hand controls, set `singlehand.hand` to `'Left'`. If you previously disabled the Mod in `ue4ss/Mods/mods.txt`, set its line to `fd_firstperson_stabilizer : 1`.
+
+## Configuration
+
+Configuration folder: `Paralogue/Binaries/Win64/ue4ss/Mods/fd_firstperson_stabilizer/Scripts/`.
+
+For your first customization, copy `config.default.lua` to `config.lua`, open it in a text editor, and change the existing values. If `config.lua` already exists, edit it directly. Save and restart the game to apply changes. `config.lua` takes priority over the defaults.
+
+Dots in the table indicate a group: `singlehand.hand` means the `hand` field inside `singlehand={...}`.
+
+| Setting | Configuration key | Default | Options |
+|---|---|---|---|
+| Primary hand | `singlehand.hand` | `'Right'` | `'Right'` or `'Left'` |
+| Yaw speed | `view_rotation.yaw_degrees_per_second` | `90` | Degrees/second; greater than 0, up to 360 |
+| Pitch speed | `view_rotation.pitch_degrees_per_second` | `60` | Degrees/second; greater than 0, up to 180 |
+| Pitch limit | `view_rotation.pitch_limit_degrees` | `90` | Default ±90°; greater than 0, up to 90 |
+| View stick deadzone | `view_rotation.deadzone` | `0.25` | From 0 to less than 1; smaller values respond to lighter input |
+| Pose and animation-speed adjustment rate | `pose_controls.rate` | `1` | Greater than 0, up to 3; higher values adjust faster |
+| Touch haptics | `touch_feedback.haptics` | `true` | `true` enables, `false` disables |
+| Maximum haptic strength | `touch_feedback.max_amplitude` | `0.35` | Sets the vibration strength limit |
+| Follow target position | `follow_target_position` | `false` | `true` enables, `false` disables; follows position without forcing head rotation |
+
+For independent adjustment rates, add `blend_rate` for pose and `speed_rate` for animation speed inside the existing `pose_controls={...}` group. Each accepts values greater than 0 and up to 3; both use `rate` when omitted.
+
+For example, change the existing `hand='Right'` to `hand='Left'` for left-hand controls. To reduce yaw speed, change `yaw_degrees_per_second=90` to `yaw_degrees_per_second=60`.
+
+## 卸载 / Removal
+
+退出游戏后移走 `ue4ss/Mods/fd_firstperson_stabilizer` 文件夹即可卸载 BetterVR。其他 Mod 仍在使用 UE4SS 时保留运行库。
+Close the game and move the `ue4ss/Mods/fd_firstperson_stabilizer` folder out to remove BetterVR. Keep UE4SS when other Mods use it.
