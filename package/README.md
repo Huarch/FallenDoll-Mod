@@ -1,4 +1,4 @@
-# FDSkipStartup v1.0
+# FDSkipStartup v1.0.1
 
 独立的 Playtest 启动片头跳过 Mod，默认启用，无快捷键。
 
@@ -20,6 +20,6 @@
 
 ## 验证范围
 
-桌面跳过已由运行日志确认，VR 跳过由用户实测确认。v1.0 保留已测试的逻辑，仅整理版本和发布文件。资源加载耗时仍然保留。
+原 v1.0 的桌面跳过由运行日志确认，VR 跳过由用户实测确认。v1.0.1 改用新版原生启动界面类型及原生完成计时，不再依赖旧蓝图类名和完成函数 GUID；VR 启动会继续等待并跳过 CW 前导之后的 VR Logo。21 项针对性逻辑检查通过，新版本实际播放效果待重启确认。资源加载耗时仍然保留。
 
 开发与检查见 [BUILDING.md](https://github.com/Huarch/FallenDoll-SkipStartup/blob/main/BUILDING.md)。

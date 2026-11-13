@@ -1,4 +1,4 @@
--- FDSkipStartup 1.0: only the two verified Playtest startup widgets.
+-- FDSkipStartup 1.0.1: the two native Playtest startup-widget interfaces.
 -- Native UMG APIs preserve the original completion handlers. No AS hooks.
 local tag = '[FD-SkipStartup] '
 local function log(message) print(tag .. message .. '\n') end
@@ -12,12 +12,13 @@ local function read(object, key)
 end
 local function text(name) return name:ToString() end
 local routes = {
-    CW_C = {class='/Script/Angelscript.U_CW', animation='BlackOut', label='Desktop'},
-    VR_UI_Logo_C = {class='/Script/Angelscript.U_VR_UI_Logo', animation='Anim_Logo', label='VR',
-        finish='Finished_1C973FAC4D3B0ABD11B624BB84A448B7'},
+    {class='/Script/Angelscript.U_CW', animation='BlackOut', label='Desktop'},
+    {class='/Script/Angelscript.U_VR_UI_Logo', animation='Anim_Logo', label='VR',
+        finish='OnLogoAnimFinished'},
 }
 local pending, seen, native = {}, {}, {}
 local closed, ticks, queued, done = false, 0, false, 0
+local vr_startup
 
 -- Fail closed if a native function's reflected parameter types differ.
 local function function_with_fields(path, expected)
@@ -86,14 +87,19 @@ local function retime_finish(widget, name)
 end
 local function observe(widget)
     if closed or not valid(widget) then return end
-    local okay, name, full, address = pcall(function()
-        return text(widget:GetClass():GetFName()), widget:GetFullName(), widget:GetAddress()
+    local okay, route, full, address = pcall(function()
+        local matched
+        for _,candidate in ipairs(routes) do
+            if not valid(candidate.type) then candidate.type=StaticFindObject(candidate.class) end
+            if valid(candidate.type) and widget:IsA(candidate.type) then matched=candidate;break end
+        end
+        return matched, widget:GetFullName(), widget:GetAddress()
     end)
-    if not okay or not routes[name] or full:find('Default__', 1, true)
+    if not okay or not route or full:find('Default__', 1, true)
         or full:find('Archetype', 1, true) or seen[address] then return end
     seen[address] = true
-    pending[#pending+1] = {widget=widget, route=routes[name], attempts=0}
-    log('Observed ' .. routes[name].label .. ' startup widget')
+    pending[#pending+1] = {widget=widget, route=route, attempts=0}
+    log('Observed ' .. route.label .. ' startup widget')
 end
 local function process()
     for index = #pending, 1, -1 do
@@ -113,7 +119,7 @@ local function process()
                     local finish_name
                     if route.finish then
                         -- Verify callback presence without invoking an AS UFunction.
-                        local callback = read(widget, route.finish)
+                        local callback = function_with_fields(route.class..':'..route.finish,{})
                         assert(valid(callback), 'VR completion delegate unavailable')
                         -- This build takes FName, not FString. Reuse the function's
                         -- existing name without inserting a name or calling AS code.
@@ -127,9 +133,11 @@ local function process()
                     done = done + 1
                     log('Skipped ' .. route.label .. ' logo; original duration=' .. tostring(finish))
                     table.remove(pending, index)
-                    closed = true
-                    pending = {}
-                    return
+                    if route.label=='VR' or vr_startup==false then
+                        closed = true
+                        pending = {}
+                        return
+                    end
                 end
             end
         end
@@ -147,11 +155,24 @@ for _, route in pairs(routes) do
         return
     end
 end
-log('v1.0 enabled; startup-only, no save or cloud changes')
+log('v1.0.1 enabled; native startup widget classes; startup-only, no save or cloud changes')
 -- One recovery pass for widgets created before Lua startup. No repeated scan.
 ExecuteInGameThread(function()
     if closed then return end
     local okay, problem = pcall(function()
+        -- Native VR starts with a CW prelude in some builds. Finish that
+        -- segment without disabling the later VR-specific logo observer.
+        local mode_ok,mode=pcall(function()
+            local fn=function_with_fields('/Script/Engine.KismetSystemLibrary:GetCommandLine',
+                {ReturnValue='StrProperty'})
+            local library=StaticFindObject('/Script/Engine.Default__KismetSystemLibrary')
+            assert(valid(library),'native command-line library unavailable')
+            local command=fn(library)
+            assert(type(command)=='string','native command line unavailable')
+            return (' '..command:lower()..' '):match('%s%-vr%s')~=nil
+        end)
+        if mode_ok then vr_startup=mode
+        else log('Startup mode unknown; waiting for both known logo routes: '..tostring(mode)) end
         for _, class in ipairs({'U_CW', 'U_VR_UI_Logo'}) do
             for _, object in ipairs(FindAllOf(class) or {}) do observe(object) end
         end

@@ -1,25 +1,59 @@
-# FDSkipStartup v1.0
+# FDSkipStartup v1.0.1 安装说明 / Installation
 
-独立的 Playtest 启动片头跳过 Mod，默认启用，无快捷键。
+适配 Fallen Doll Playtest 0.9.1，支持桌面版和游戏原生 VR 模式。已包含 UE4SS。
+For Fallen Doll Playtest 0.9.1, Desktop and native VR. UE4SS is included.
 
-- 跳过桌面和 VR 的厂商 Logo / 内容提示片头。
-- 保留原游戏的结束流程、准备场景加载、语言初始化和登录检查。
-- 仅处理启动阶段，完成后停止检查，不修改存档、云端数据或签名脚本缓存。
+## 功能 / Features
 
-## 安装与卸载
+- 默认跳过启动时的厂商 Logo／内容提示片头，无需快捷键。
+- 保留游戏原有的场景加载、语言初始化和登录检查。资源加载仍需正常等待。
+- 仅在启动阶段工作，不修改存档或云端数据。
 
-下载 Release ZIP 并解压。需要已安装兼容的 UE4SS；安装器严格校验游戏和运行库版本，ZIP 不包含 UE4SS。
+- Automatically skips the startup logo/content-warning intro; no hotkey is required.
+- Preserves scene loading, language initialization and login checks. Loading time still applies.
+- Runs during startup only; does not modify saves or cloud data.
 
-完全退出游戏后，在解压目录运行：
+## 安装或更新
 
-```powershell
-.\Install-SkipStartup.ps1 -GameRoot '你的 Playtest 游戏目录'
+1. 完全退出游戏。
+2. 在 Steam 中打开游戏的安装目录，确认里面有 `Paralogue` 文件夹。
+3. 将压缩包内的 `Paralogue` 文件夹拖入游戏安装目录，选择合并文件夹并覆盖同名文件。
+4. 按平时的方式启动桌面版或原生 VR 模式。
+
+无需运行安装脚本，不要把压缩包名称的外层文件夹一起放进去。
+如果你自行修改过 `UE4SS-settings.ini`，覆盖时保留原文件。
+如果以前在 `ue4ss/Mods/mods.txt` 中手动禁用了本 Mod，将对应行改为 `fd_skip_startup : 1`。
+本 Mod 无需配置；升级时直接覆盖即可。
+
+## Install or update
+
+1. Close the game completely.
+2. Open the game's installation directory in Steam; it contains the `Paralogue` folder.
+3. Copy the ZIP's `Paralogue` folder into that directory, merge folders and replace matching files.
+4. Launch Desktop or native VR as usual.
+
+No installer script is needed. Do not add an extra folder named after the ZIP.
+Keep your existing `UE4SS-settings.ini` if you customized it.
+If you previously disabled this Mod in `ue4ss/Mods/mods.txt`, change its line to `fd_skip_startup : 1`.
+No Mod configuration is needed; overwrite the files to update.
+
+## 正确路径 / Expected layout
+
+```text
+Game directory/
+└─ Paralogue/Binaries/Win64/
+   ├─ dwmapi.dll
+   └─ ue4ss/
+      ├─ UE4SS.dll
+      └─ Mods/fd_skip_startup/
+         ├─ enabled.txt
+         └─ Scripts/main.lua
 ```
 
-卸载运行 `Uninstall-SkipStartup.ps1`，使用同样的 `-GameRoot` 参数。升级前先卸载旧版；卸载会备份 Mod。
+## 卸载 / Uninstall
 
-## 验证范围
+完全退出游戏后，将 `Paralogue/Binaries/Win64/ue4ss/Mods/fd_skip_startup` 文件夹移出游戏目录即可。
+其他 Mod 仍在使用 UE4SS 时，请保留运行库。
 
-桌面跳过已由运行日志确认，VR 跳过由用户实测确认。v1.0 保留已测试的逻辑，仅整理版本和发布文件。资源加载耗时仍然保留。
-
-开发与检查见 [BUILDING.md](https://github.com/Huarch/FallenDoll-SkipStartup/blob/main/BUILDING.md)。
+Close the game and move `Paralogue/Binaries/Win64/ue4ss/Mods/fd_skip_startup` out of the game directory.
+Keep UE4SS when other Mods use it.
