@@ -1,0 +1,13 @@
+{
+  "passed": true,
+  "archive": "FallenDoll-BetterVR-Playtest-v0.6.19-with-UE4SS-drop-in.zip",
+  "bytes": 8633782,
+  "files": 30,
+  "game_version": "0.9.1",
+  "ue4ss_included": true,
+  "install_root": "game root",
+  "installer_scripts": 0,
+  "preserves_bettervr_config": true,
+  "includes_readme": true,
+  "archive_readback_verified": true
+}

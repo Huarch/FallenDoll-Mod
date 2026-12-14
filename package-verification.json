@@ -1,13 +1,10 @@
 {
   "passed": true,
-  "archive": "FallenDoll-BetterVR-Playtest-v0.6.17.zip",
-  "sha256": "fe11ec1d4046a82bb0bbc7ba08be0e4ef05ae5f41fe407a1a94441ac1e0d7486",
-  "files": 63,
-  "bytes": 233408,
-  "source_scripts": 18,
-  "payload_hashes_verified": true,
-  "archive_readback_verified": true,
-  "game_assets_in_package": false,
-  "installed": false,
-  "runtime_verified": false
+  "archive": "FallenDoll-BetterVR-Playtest-v0.6.19.zip",
+  "version": "0.6.19",
+  "game_version": "0.9.1",
+  "files": 29,
+  "bytes": 86014,
+  "source_scripts": 20,
+  "archive_readback_verified": true
 }
