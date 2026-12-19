@@ -1,2 +1,0 @@
-98cff15fd1bf7f80095c4c9dc851009078d5d8271f63d13311b7835b05459db5  FDLocalUnlocks-Playtest-v0.8.50.zip
-0efee7a454a855fcb6c8eca50f364568d3c8aea3bf02397ea899d4cccf842bf0  FDLocalUnlocks-Playtest-v0.8.50-with-UE4SS.zip

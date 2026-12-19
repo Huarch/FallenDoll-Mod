@@ -19,3 +19,4 @@ deployment-*.json
 *.Cache
 
 /FDLocalUnlocks-Playtest-*.zip
+dist/
