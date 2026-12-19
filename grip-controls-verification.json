@@ -2,7 +2,7 @@
   "passed": true,
   "offline_only": true,
   "actual_lua_executed": true,
-  "count": 35,
+  "count": 36,
   "groups": [
     {
       "name": "Shared experiment consumer defers without poisoning later preparation",
@@ -178,10 +178,15 @@
       "name": "Invalid selected hand fails before constructing mappings or polling either controller",
       "passed": true,
       "details": "Malformed enabled single-hand selection cannot silently choose another controller."
+    },
+    {
+      "name": "High gain clamps world step cleanly and grip_reanchor resumes drag without jump",
+      "passed": true,
+      "details": "High-gain world delta clamps to max_step_cm while tracking teleports still abort; grip_reanchor resumes cleanly."
     }
   ],
   "source_sha256": {
-    "grip_controls.lua": "da8e3b15dea5954b59ce48883040752c6f2d9ef4240467d5ba8560d31af70dfa",
+    "grip_controls.lua": "21d8ad614a1c421b5d0f393ec261b94e7afc786bbccd74206c576fb76ed0fd08",
     "math3d.lua": "d3d538dc3f9e5974876b1686ab224be60af873306a9e945dced35f8765b27f33"
   },
   "source_unchanged_during_verification": true,

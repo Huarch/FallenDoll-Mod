@@ -87,8 +87,15 @@ CASES={
   f.manager.owner=f.pawn;assert(not f.context().pose_allowed);assert(#f.calls==0)
  ''',
  'POV readiness and selected tracking':r'''
-  f.ctx.in_pov=true;assert(not f.context().pose_allowed)
-  f.ctx.calibrated=true;f.ctx.tracking_ready=true;assert(f.context().pose_allowed)
+  f.ctx.in_pov=true;f.manager.bInPOV=false;assert(not f.context().pose_allowed)
+  f.manager.bInPOV=true;assert(f.context().pose_allowed) -- degraded calibration still allows pose controls
+  local pov=f.obj('U_ClientHPovCom',f.world,f.manager);local part=f.obj('A_BaseAnimCharacter',f.world,f.performer)
+  pov.POVCurrentIndex=0;pov.PovAnimInstanceList={GetArrayNum=function()return 1 end,ForEach=function(_,fn)fn(0,{get=function()return part end})end}
+  f.manager.PovComp=pov
+  f.pc.view_target=f.manager;assert(f.context().pose_allowed)
+  f.pc.view_target=part;assert(f.context().pose_allowed)
+  f.pc.view_target=f.obj('ForeignCamera',f.world);assert(not f.context().pose_allowed)
+  f.pc.view_target=nil;f.ctx.calibrated=true;f.ctx.tracking_ready=true;assert(f.context().pose_allowed)
   f.mc.tracked=false;assert(not f.context().pose_allowed and #f.calls==0)
  ''',
  'Auto never toggled and blend independent':r'''

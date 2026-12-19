@@ -15,18 +15,19 @@ return {
     controls={tracking_reparent=true},
     -- Missing sections in preserved older configs use the same module defaults.
     view_rotation={enabled=true,deadzone=0.25,yaw_degrees_per_second=90,pitch_degrees_per_second=60,
-        pitch_limit_degrees=90,max_dt=0.05,max_gap=0.25,
-        grip_press_threshold=0.8,grip_release_threshold=0.25},
+        pitch_limit_degrees=80,hmd_aligned_pitch=true,auto_level_on_exit=true,invert_pitch=false,
+        resume_grip_after_center=true,resume_grip_delay=0.15,max_dt=0.05,max_gap=0.25},
     -- Full stick: 1 normalized unit/s; outside deadzone, lighter pressure is
     -- proportional. Optional blend_rate / speed_rate override the common rate.
     -- Preserved former rate=0.3 migrates to 1; other custom rates are retained.
-    pose_controls={enabled=true,deadzone=0.5,rate=1,max_dt=0.1,max_gap=0.25},
+    pose_controls={enabled=true,deadzone=0.35,cross_axis_deadzone=0.55,invert_speed_y=false,
+        rate=1,max_dt=0.1,max_gap=0.25},
     singlehand={
         enabled=true,
         hand='Right', -- Left mirrors A to X; B/Y keep their native exit behavior
         experimental_native_mapping=true,
         mapping_priority=30000,
-        press_threshold=0.8,
+        press_threshold=0.65,
         release_threshold=0.25,
     },
     touch_feedback={
@@ -59,12 +60,13 @@ return {
         profile='touch',
         experimental_native_mapping=true, -- registered/read back; headset consumption unverified
         mapping_priority=20000,
-        press_threshold=0.8,
+        press_threshold=0.65,
         release_threshold=0.25,
         max_step_cm=25,
+        max_hand_jump_cm=30,
     },
     dance_menu={
-        enabled=true,
+        enabled=false, -- Dance uses native Playtest controls since v0.6.10
         refresh_dancer_on_close=true,
     },
     pov_visibility={

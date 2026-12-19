@@ -1,5 +1,11 @@
-local directory=assert(debug.getinfo(1,'S').source:gsub('^@',''):match('^(.*[/\\])'),'Mod directory unavailable')
-local native=dofile(directory..'native_vr.lua')
+local native=(function()
+    local src=debug.getinfo(1,'S').source
+    if src:sub(1,1)=='@' then
+        local dir=src:sub(2):match('^(.*[/\\])')
+        if dir then return dofile(dir..'native_vr.lua') end
+    end
+    return dofile('fd_firstperson_stabilizer/Scripts/native_vr.lua')
+end)()
 -- Native evidence: HPerformer.SetHideMode updates IsxHideModeT and Actor hidden.
 -- VR_POV_Change independently hides its selected Actor. Correct only that layer;
 -- MaleDisplay, mesh concealment, head, opacity and genital settings remain native.

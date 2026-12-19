@@ -244,7 +244,34 @@ def actual_module_and_adapter():
         assert c.tick(ctx).grip_suppressed==h
     return {'actual_continuous_module_plus_adapter_Hfree_POV':True,'held_stick_repeats_each_frame_and_Grip_latch_preserved':True}
 
-groups=[('continuous_yaw_pitch_deadzone',continuous_yaw_pitch_and_deadzone),('H_Grip_and_translation_ownership',H_grip_and_translation_ownership),
+def hmd_pitch_auto_level_and_seamless_grip_resume():
+    f,lua,m,a,ctx=native(h=True)
+    f.config.view_rotation=lua.table_from({'hmd_aligned_pitch':True})
+    f.pose.Rotation=m.identity().Rotation
+    lua.execute("local f,m=...; function f.camera:K2_GetComponentToWorld() return {Translation=f.eye,Rotation=m.yaw(90),Scale3D={X=1,Y=1,Z=1}} end",f,m)
+    eye=m.inverse_position(f.pose,f.eye)
+    r=ctx.view_rotate(0,30,80)
+    assert r.changed and math.isclose(r.pitch,30,abs_tol=1e-6)
+    near(m.position(f.pose,eye),f.eye)
+    v_hmd=m.rotate(f.pose.Rotation,lua.table_from({'X':0,'Y':1,'Z':0}))
+    v_side=m.rotate(f.pose.Rotation,lua.table_from({'X':1,'Y':0,'Z':0}))
+    assert math.isclose(v_hmd.Z,0.5,abs_tol=1e-6) and abs(v_side.Z)<1e-6
+    lr=ctx.view_level();assert lr.changed and abs(f.pose.Rotation.X)<1e-7 and abs(f.pose.Rotation.Y)<1e-7
+    near(m.position(f.pose,eye),f.eye)
+    calls=f.transform_calls;lr2=ctx.view_level();assert not lr2.changed and f.transform_calls==calls
+    f2,lua2,c2=unit(options={'resume_grip_after_center':True,'resume_grip_delay':0.15,'auto_level_on_exit':True,'invert_pitch':True})
+    lua2.execute('local f=...; f.level_count=0; f.ctx.view_level=function() f.level_count=f.level_count+1; return {changed=true,pitch=0} end',f2)
+    ready(f2,c2,grip=1)
+    r1=tick(f2,c2,x=0,y=1,dt=1/60);assert r1.moved and f2.rotations[1].pitch<0
+    r2=tick(f2,c2,x=0,y=0,dt=0.05);assert r2.grip_suppressed and not r2.resume_grip
+    r3=tick(f2,c2,x=0,y=0,dt=0.16);assert not r3.grip_suppressed and r3.resume_grip
+    f2.ctx.in_h_mode=False;f2.ctx.view_rotation_allowed=False
+    r4=tick(f2,c2,x=0,y=0,dt=1/60);assert r4.leveled and f2.level_count==1
+    r5=tick(f2,c2,x=0,y=0,dt=1/60);assert not r5.leveled and f2.level_count==1
+    return {'hmd_aligned_pitch_avoids_head_turn_roll':True,'view_level_preserves_eye_and_skips_when_level':True,
+            'seamless_grip_resume_after_center_delay':True,'auto_level_on_experiment_exit_runs_once':True,'invert_pitch_supported':True}
+
+groups=[('hmd_pitch_auto_level_and_seamless_grip_resume',hmd_pitch_auto_level_and_seamless_grip_resume),('continuous_yaw_pitch_deadzone',continuous_yaw_pitch_and_deadzone),('H_Grip_and_translation_ownership',H_grip_and_translation_ownership),
  ('context_interruptions_and_release',state_interruptions_and_release),('primary_input_snapshot_and_cleanup',primary_only_snapshot_and_cleanup),
  ('malformed_config_native_failure_and_consumer_gate',malformed_and_callback_failure),('actual_adapter_full_eye_pivot',adapter_full_eye_pivot),
  ('actual_adapter_live_safety',adapter_live_safety),('actual_transform_reflection_failures',actual_transform_reflection_failures),('actual_module_with_adapter',actual_module_and_adapter),('idle_native_stick_boundary',idle_never_consumed_or_polled)]

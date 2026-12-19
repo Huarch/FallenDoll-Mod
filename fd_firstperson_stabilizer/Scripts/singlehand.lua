@@ -195,7 +195,7 @@ function M.open(config,log)
                 if not active then remove_generation();return true,false,false,false,false,false end
                 if not generation then build_generation()end
                 local g=generation
-                local requested=combo_enabled and 0.8 or 1.1;g.gate_down.ActuationThreshold=requested
+                local requested=combo_enabled and (options.press_threshold or 0.8) or 1.1;g.gate_down.ActuationThreshold=requested
                 assert(finite(g.gate_down.ActuationThreshold) and math.abs(g.gate_down.ActuationThreshold-requested)<1e-5,'chord gate threshold write did not retain value')
                 for _,entry in ipairs(g.h_downs)do
                     local down=entry.trigger
@@ -297,9 +297,13 @@ function M.open(config,log)
         assert(finite(x) and finite(y) and math.abs(x)<=1.01 and math.abs(y)<=1.01,'invalid selected stick sample')
         ctx.view_axis_x=x;ctx.view_axis_y=y;ctx.view_axis_grip=grip
         ctx.view_grip_down=logic.view_grip
-        local turn_dead=(config.view_rotation and config.view_rotation.deadzone) or .6
-        assert(finite(turn_dead) and turn_dead>0 and turn_dead<=1,'invalid view stick deadzone')
-        local rotating=math.max(math.abs(x),math.abs(y))>=turn_dead
+        local turn_dead=config.view_rotation and config.view_rotation.deadzone
+        if turn_dead==nil then turn_dead=.25 end
+        assert(finite(turn_dead) and turn_dead>=0 and turn_dead<1,'invalid view stick deadzone')
+        local stick_mag=math.max(math.abs(x),math.abs(y))
+        local deflected
+        if turn_dead==0 then deflected=stick_mag>0 else deflected=stick_mag>=turn_dead end
+        local rotating=deflected
             and trigger<=release and (ctx.in_h_mode~=true or logic.view_grip)
         local closed=ctx.menu_open==false and ctx.menu_visible~=true
         local camera_permission=ctx.singlehand_allowed==true
@@ -326,8 +330,12 @@ function M.open(config,log)
         end
         if not camera_ready then logic.combo_armed=false end
         if buttons_armed and stick_edge then
-            if closed and camera_permission and ctx.in_pov==true
-                and grip<=release and trigger<=release then fire(ctx,'cycle',on_action,result)
+            if closed and camera_permission and trigger<=release then
+                if logic.view_grip and ctx.view_rotation_allowed==true and type(ctx.view_level)=='function' then
+                    fire(ctx,'level',on_action,result)
+                elseif ctx.in_pov==true and grip<=release then
+                    fire(ctx,'cycle',on_action,result)
+                else clear(ctx.singlehand_mode);report('view cycle gate/menu/Grip is not ready')end
             else clear(ctx.singlehand_mode);report('view cycle gate/menu/Grip is not ready')end
             return
         end

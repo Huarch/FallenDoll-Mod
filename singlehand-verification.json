@@ -3,6 +3,15 @@
   "passed": true,
   "cases": [
     {
+      "name": "deadzone_zero_default_and_grip_stick_level",
+      "passed": true,
+      "details": {
+        "zero_deadzone_accepted_without_error": true,
+        "default_deadzone_aligned_to_0_25": true,
+        "grip_stick_click_fires_level_without_blocking_cycle": true
+      }
+    },
+    {
       "name": "Demo_A_combo_stick_press_edges",
       "passed": true,
       "details": {
@@ -196,7 +205,7 @@
     }
   ],
   "source_sha256": {
-    "singlehand.lua": "64182a8ce652c8f1fd6021280de342c1140f43484494c99bd8172e94e57c3eb6"
+    "singlehand.lua": "af86e6c7f52296bbd3d7736e7e1dd7aac5d1e10ba8e6dd32c564f1f82213ab00"
   },
   "source_unchanged_during_verification": true,
   "limits": "Reflection and factory mocks check contract/state logic only. They do not prove real Enhanced Input consumption, original native Trigger dispatch, game or headset behavior."

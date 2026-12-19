@@ -84,12 +84,29 @@ function M.open(config,log)
         -- Never choose an arbitrary outfit mesh or infer the unpublished tag.
         return nil
     end
+    local function pov_view_valid(ctx,pawn,pc)
+        local view=pc:GetViewTarget()
+        if same(view,pawn) then return true end
+        if ctx.in_pov~=true then return false end
+        local manager=ctx.manager
+        if not valid(manager) or not exact(manager,'/Script/Angelscript.A_VR_HManager')
+            or not same(manager:GetOwner(),pc) or not same(manager:GetWorld(),pawn:GetWorld())
+            or manager.bInPOV~=true then return false end
+        if same(view,manager) then return true end
+        local comp=manager.PovComp
+        if not valid(comp) then return false end
+        local idx=comp.POVCurrentIndex
+        if type(idx)~='number' or idx~=math.floor(idx) then return false end
+        local ok,list=pcall(function()return values(comp.PovAnimInstanceList,32)end)
+        if not ok or idx<0 or idx>=#list then return false end
+        return valid(list[idx+1]) and same(view,list[idx+1])
+    end
     local function authorize(ctx,hand,mc,sphere)
         local pawn,pc=ctx.pawn,ctx.pc
         -- Native VRRoom owns/views VRPawn; it does not Possess that helper.
         assert(exact(pawn,paths.pawn) and exact(pc,paths.pc) and pc:IsLocalController()==true
             and same(pc.VRPawn,pawn) and same(pawn:GetOwner(),pc)
-            and same(pc:GetWorld(),pawn:GetWorld()) and same(pc:GetViewTarget(),pawn),'local VR owner/view changed')
+            and same(pc:GetWorld(),pawn:GetWorld()) and pov_view_valid(ctx,pawn,pc),'local VR owner/view changed')
         assert(pawn.bVRReady==true,'native VR pawn not ready')
         assert(ctx.tracking==true,'HMD tracking unavailable')
         assert(ctx.menu_open==false,'menu open or state unknown')
@@ -98,7 +115,6 @@ function M.open(config,log)
         assert(ctx.grip_active~=true,'view Grip adjustment active')
         assert(ctx.singlehand_suppress_grip~=true,'selected Trigger gesture active')
         assert(pawn.bHBlending==false,'native H blend active or unknown')
-        assert(ctx.in_pov~=true or (ctx.calibrated==true and ctx.tracking_ready==true),'POV hand not calibrated')
         assert(valid(mc) and valid(sphere) and same(mc:GetOwner(),pawn) and same(sphere:GetOwner(),pawn)
             and same(sphere:GetAttachParent(),mc),'selected hand collision hierarchy changed')
         assert(mc:IsTracked()==true,'selected hand tracking unavailable')
@@ -169,7 +185,9 @@ function M.open(config,log)
         end
         diagnose('targets','target scan: local female actors='..tostring(count)
             ..'; eligible body meshes='..tostring(#state.targets))
-        discover_idles(world)
+        if ctx.in_h_mode==false and ctx.in_pov~=true and ctx.in_dance~=true then
+            discover_idles(world)
+        end
     end
     local function part(bone)
         -- Exact native touch categories only. No substring or nearest-bone guesses.
@@ -254,15 +272,13 @@ function M.open(config,log)
             local actual=values(effect.Amplitudes,19)
             assert(#actual==count,'haptic buffer length readback failed')
             for i,v in ipairs(samples)do assert(actual[i]==v,'haptic amplitude readback failed')end
-            state.effect=effect;state.effect_count=count
+            state.effect=effect;state.effect_count=count;state.effect_samples=samples
         end
         assert(state.effect.SampleRate==320,'cached haptic rate changed')
         local retained=values(state.effect.Amplitudes,19)
         assert(#retained==count and retained[1]==0 and retained[count]==0,'cached haptic buffer changed')
         for i,v in ipairs(retained)do
-            local expected=math.floor(255*math.sin(math.pi*(i-1)/(count-1)))
-            if i==1 or i==count then expected=0 end
-            assert(v==expected,'cached haptic amplitude changed')
+            assert(v==state.effect_samples[i],'cached haptic amplitude changed')
         end
         -- Duration is carried by the finite native buffer. No stop callback,
         -- indefinite SetHapticsByValue, or old-world write is needed on reset.

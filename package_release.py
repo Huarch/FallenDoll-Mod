@@ -1,5 +1,6 @@
 """Create the Discord release from authored scripts and installation files."""
 from pathlib import Path
+import hashlib
 import json
 import zipfile
 
@@ -16,7 +17,7 @@ FILES = ['main.lua', 'launch_mode.lua', 'adapter.lua', 'native_vr.lua',
 SCRIPTS = ROOT / MODULE / 'Scripts'
 manifest = {'version': VERSION, 'edition': 'Playtest-native-VR',
             'game_version': '0.9.1', 'ue4ss_included': False,
-            'payload': {'Scripts\\' + name: (SCRIPTS / name).stat().st_size for name in FILES}}
+            'payload': {'Scripts\\' + name: hashlib.sha256((SCRIPTS / name).read_bytes()).hexdigest() for name in FILES}}
 (ROOT / 'package-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
 readme = '''# BetterVR Playtest v0.6.19
 

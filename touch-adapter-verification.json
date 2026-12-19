@@ -167,7 +167,7 @@
     }
   ],
   "source_sha256": {
-    "touch_adapter.lua": "d24d654e7656e6fa39bcf4edc371c0363c43c67816596c0dc604c29f8f92603d"
+    "touch_adapter.lua": "5d684d92c27dce50147e6d969692cb3cc4f1c84617a345d1fe215b5be8eaaa55"
   },
   "source_unchanged_during_verification": true,
   "limits": "Fixtures verify argument shape, reflected readback and guard logic only; no real SphereOverlap out marshalling, engine physics, buffer dispatch, body-part skeleton data, PlayTouch execution or headset comfort was tested."

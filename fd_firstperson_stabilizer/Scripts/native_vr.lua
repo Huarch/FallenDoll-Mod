@@ -11,14 +11,16 @@ local function read(o,key)
 end
 local function same(a,b)return valid(a) and valid(b) and a:GetAddress()==b:GetAddress()end
 local function class(path)
+    if type(StaticFindObject)~='function' then return nil end
     local value=classes[path]
     if not valid(value)then value=StaticFindObject(path);classes[path]=value end
     return value
 end
 local function owned(owner,field,name)
     local value=read(owner,field)
+    if not valid(value) then return nil end
     local kind=class('/Script/Angelscript.'..name)
-    if valid(value) and valid(kind) and value:IsA(kind)
+    if valid(kind) and value:IsA(kind)
         and same(value:GetOwner(),owner) and same(value:GetWorld(),owner:GetWorld()) then return value end
 end
 local function number(n)return type(n)=='number' and n==n and math.abs(n)<math.huge end
@@ -38,7 +40,7 @@ function M.callback(owner,modern,legacy,legacy_owner)
     if entry and valid(entry.fn)then return entry.call end
     local fn=StaticFindObject(key)
     local call
-    if valid(fn)then
+    if valid(fn) and type(fn.ForEachProperty)=='function' then
         signature(fn,{})
         call=function(receiver)return fn(receiver)end
     else

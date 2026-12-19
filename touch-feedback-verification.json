@@ -74,6 +74,7 @@
       "passed": true,
       "details": {
         "strict_boolean_finite_config_caps_and_cooldowns_enforced": true,
+        "lowering_max_amplitude_clamps_enter_and_stroke_safely": true,
         "malformed_ambiguous_nan_samples_rejected_before_native_outputs": true,
         "missing_apis_invalid_identity_or_time_fail_closed_without_throwing": true,
         "disabled_configuration_performs_no_sampling_or_native_writes": true
@@ -81,7 +82,7 @@
     }
   ],
   "source_sha256": {
-    "touch_feedback.lua": "44fe47ca2a4b2a48b7e0f1f38edbccfb6a41c7477e27747544c8cfb519e121d2"
+    "touch_feedback.lua": "4deb07cd4e6a362aae830c2cf4c7a1f743fddbffa6bd84ecd27ed5030b1f5ada"
   },
   "source_unchanged_during_verification": true,
   "limits": "Offline state/callback tests do not verify real collision queries, character reaction permissions, finite haptic construction, game/headset dispatch, or comfort."

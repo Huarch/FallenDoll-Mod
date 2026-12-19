@@ -5,6 +5,10 @@ local function finite(v)return type(v)=='number' and v==v and math.abs(v)<math.h
 function M.open(config,log)
     local o=config.pose_controls or {};log=log or function()end
     local dead=o.deadzone or .5;local rate=o.rate or 1
+    local cross_dead=o.cross_axis_deadzone or 0
+    local invert_y=o.invert_speed_y==true
+    assert(o.invert_speed_y==nil or type(o.invert_speed_y)=='boolean','invalid pose speed inversion flag')
+    assert(finite(cross_dead) and cross_dead>=0 and cross_dead<1,'invalid pose cross-axis deadzone')
     -- Only the former shipped default migrates. Explicit per-axis rates and
     -- other saved common rates remain user choices; do not mutate their table.
     if rate==.3 then rate=1 end
@@ -57,7 +61,7 @@ function M.open(config,log)
             assert(type(ctx.pose_sample)=='function' and type(ctx.pose_apply)=='function','pose callbacks unavailable')
             local s=ctx.pose_sample()
             assert(type(s)=='table' and finite(s.x) and finite(s.y) and math.abs(s.x)<=1.01 and math.abs(s.y)<=1.01
-                and finite(s.grip) and finite(s.trigger) and s.grip>=0 and s.trigger>=0
+                and finite(s.grip) and finite(s.trigger) and s.grip>=-.01 and s.trigger>=-.01
                 and s.grip<=1.01 and s.trigger<=1.01,'invalid selected pose input')
             if s.grip>.25 or s.trigger>.25 then clear('Grip/Trigger held; return stick to neutral');return end
             if last and (now<last or now-last>gap)then clear('pose clock reversed/gapped; return stick to neutral');return end
@@ -72,8 +76,13 @@ function M.open(config,log)
             -- rate rather than reproducing Demo's FPS-dependent .01.
             local dt=math.min(maxdt,elapsed);last=now
             if dt==0 then return end
-            local dx=bounded(axis(s.x)*blend_rate*dt)
-            local velocity=-axis(s.y)*speed_rate
+            local ex,ey=s.x,s.y
+            if cross_dead>dead and math.abs(ex)>=dead and math.abs(ey)>=dead then
+                if math.abs(ex)>=math.abs(ey) and math.abs(ey)<cross_dead then ey=0
+                elseif math.abs(ey)>math.abs(ex) and math.abs(ex)<cross_dead then ex=0 end
+            end
+            local dx=bounded(axis(ex)*blend_rate*dt)
+            local velocity=(invert_y and axis(ey) or -axis(ey))*speed_rate
             local direction=velocity==0 and 0 or (velocity<0 and -1 or 1)
             local dy=0
             if direction==0 then clear_speed()else

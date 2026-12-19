@@ -85,7 +85,7 @@
   ],
   "source_sha256": {
     "pov_visibility.lua": "52d8736dc41e9733803650dfcb46243db5a3df50c0728e76bc04c721475c8c89",
-    "pov_visibility_adapter.lua": "933886e75373e174ff5438594d8445dcabc29db8aa042bace48005f55043a891"
+    "pov_visibility_adapter.lua": "4e44ea3a9ef5a6b345bf73cf7a398964838b7dbf0be596955a2bfbf8673eab53"
   },
   "source_unchanged_during_verification": true,
   "limits": "Offline contracts only; native scene setting changes and full-role rendering require game/headset verification. Dummy H has no supported visibility authority and is skipped."

@@ -1,5 +1,11 @@
-local directory=assert(debug.getinfo(1,'S').source:gsub('^@',''):match('^(.*[/\\])'),'Mod directory unavailable')
-local native=dofile(directory..'native_vr.lua')
+local native=(function()
+    local src=debug.getinfo(1,'S').source
+    if src:sub(1,1)=='@' then
+        local dir=src:sub(2):match('^(.*[/\\])')
+        if dir then return dofile(dir..'native_vr.lua') end
+    end
+    return dofile('fd_firstperson_stabilizer/Scripts/native_vr.lua')
+end)()
 -- Restore the native Touch view controls that IMC_Default removal drops in POV.
 -- Calls original Pawn methods; never writes Camera/HMD pose or game input maps.
 -- Legacy menu uses stick click. Singlehand owns A/X menu and stick-click cycle.
@@ -118,7 +124,7 @@ function M.open(config,log)
             end_owned(ctx);visibility(ctx,ctx.menu_open==true);report('waiting for valid tracking and known menu state');return result
         end
         if not aligned(ctx) then end_owned(ctx) end
-        visibility(ctx,ctx.menu_open or state.owned~=nil or ctx.grip_active==true)
+        visibility(ctx,ctx.menu_open or state.owned~=nil or ctx.grip_active==true or ctx.ui_trigger_hover==true)
         prepare_keys()
         local press=options.grip_press_threshold or 0.8
         local release=options.grip_release_threshold or 0.25

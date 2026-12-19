@@ -14,8 +14,10 @@ RUNTIME_FILES = ('dwmapi.dll', 'ue4ss/LICENSE', 'ue4ss/UE4SS.dll',
                  'ue4ss/Mods/shared/Types.lua', 'ue4ss/Mods/shared/UEHelpers/UEHelpers.lua')
 for relative in RUNTIME_FILES:
     destination = RUNTIME / relative
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(CLEAN / relative, destination)
+    if (CLEAN / relative).is_file():
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(CLEAN / relative, destination)
+    assert destination.is_file(), f'Missing UE4SS runtime file: {destination}'
 runtime_manifest = {'edition': 'Playtest', 'engine': '5.7', 'game_version': '0.9.1',
                     'payload': {name.replace('/', '\\'): (RUNTIME / name).stat().st_size for name in RUNTIME_FILES}}
 (ROOT / 'ue4ss-runtime-manifest.json').write_text(json.dumps(runtime_manifest, indent=2) + '\n', encoding='utf-8')

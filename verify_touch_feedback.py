@@ -360,7 +360,12 @@ def strict_config_samples_and_missing_interfaces():
     assert module.tick(f.ctx).error is None and module.readiness().active is False
     f, module, _ = fixture({'haptics': False, 'reactions': False})
     assert module.tick(f.ctx).error is None and f.samples == 0
+    # Lowering max_amplitude below default enter_amplitude (0.16) clamps instead of disabling touch.
+    f, module, _ = fixture({'max_amplitude': 0.1, 'enter_amplitude': 0.16, 'stroke_amplitude': 0.08})
+    arm(f, module, 0);sample(f, True, 'A', 1)
+    assert tick(f, module, 0.04).haptic is True and abs(f.haptics[1].amplitude - 0.1) < 1e-9
     return {'strict_boolean_finite_config_caps_and_cooldowns_enforced': True,
+            'lowering_max_amplitude_clamps_enter_and_stroke_safely': True,
             'malformed_ambiguous_nan_samples_rejected_before_native_outputs': True,
             'missing_apis_invalid_identity_or_time_fail_closed_without_throwing': True,
             'disabled_configuration_performs_no_sampling_or_native_writes': True}

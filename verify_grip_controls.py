@@ -514,6 +514,24 @@ assert(r.error and f.adds==0 and f.reads==0 and not f.mod.readiness().grabbing)
 assert(r.error:find('invalid selected Grip hand',1,true))
 return 'Malformed enabled single-hand selection cannot silently choose another controller.'
 '''),
+('High gain clamps world step cleanly and grip_reanchor resumes drag without jump', r'''
+f.options.singlehand={enabled=true,hand='Right'};f.ctx.grip_gain=6
+f.new({enabled=true,profile='touch',mapping_priority=20000,experimental_native_mapping=true,
+    press_threshold=0.65,release_threshold=0.25,max_step_cm=25,max_hand_jump_cm=30})
+f.options.singlehand={enabled=true,hand='Right'}
+f.start('Right')
+-- 6 cm hand delta * gain 6 = 36 cm world -> clamped to 25 cm instead of aborting drag.
+local r=f.move('Right',16,0,100)
+assert(not r.error and r.grabbing and r.moved)
+f.approx(f.pose.Translation.X,-25)
+-- Simulate rotation suppression then seamless re-anchor while Grip stays held.
+f.ctx.singlehand_suppress_grip=true;f.tick();assert(not f.mod.readiness().grabbing)
+f.ctx.singlehand_suppress_grip=false;f.positions.Right={X=20,Y=0,Z=100}
+f.ctx.grip_reanchor=true;local before=#f.moves;local rr=f.tick();f.ctx.grip_reanchor=false
+assert(rr.grabbing and not rr.moved and #f.moves==before)
+f.move('Right',21,0,100);f.approx(f.pose.Translation.X,-31)
+return 'High-gain world delta clamps to max_step_cm while tracking teleports still abort; grip_reanchor resumes cleanly.'
+'''),
 ]
 
 def main():

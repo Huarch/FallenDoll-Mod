@@ -50,11 +50,15 @@ before=modsfile.read_bytes()
 run('Install-Mod.ps1','-DryRun');assert not TARGET.exists() and modsfile.read_bytes()==before
 checks.append('dry-run validates without installing or rewriting mods')
 source=PACKAGE/'fd_firstperson_stabilizer/Scripts/controller.lua';original=source.read_bytes();source.write_bytes(original+b'\n--tamper\n')
+run(okay=False);assert not TARGET.exists() and modsfile.read_bytes()==before
+# Same-length 1-byte mutation must also be caught by SHA-256 verification.
+mutated=bytearray(original);mutated[0]=ord('#') if mutated[0]!=ord('#') else ord('!')
+source.write_bytes(bytes(mutated))
 run(okay=False);assert not TARGET.exists() and modsfile.read_bytes()==before;source.write_bytes(original)
-checks.append('tampered payload fails before target creation')
-vrpak=GAME/'Paralogue/Content/Paks/Pak29.pak';original=vrpak.read_bytes();vrpak.write_bytes(b'unsupported')
-run(okay=False);assert not TARGET.exists() and modsfile.read_bytes()==before;vrpak.write_bytes(original)
-checks.append('unsupported VR package fails without mutation')
+checks.append('tampered payload (size change or same-length byte flip) fails before target creation')
+exe=GAME/'Paralogue/Binaries/Win64/Paralogue-Win64-Shipping.exe';exe_bytes=exe.read_bytes();exe.unlink()
+run(okay=False);assert not TARGET.exists() and modsfile.read_bytes()==before;exe.write_bytes(exe_bytes)
+checks.append('missing Playtest executable fails without mutation')
 run('Install-Mod.ps1','-EnableTouchGesture','-EnablePositionFollow')
 state=json.loads((TARGET/'install-state.json').read_text());assert state['touch_gesture_experiment'] and state['position_follow_experiment']
 cfg=(TARGET/'Scripts/config.lua').read_text();assert 'follow_target_position=true' in cfg and 'enabled=true' in cfg.split('gesture={')[1]

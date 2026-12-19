@@ -1,34 +1,71 @@
-local directory=assert(debug.getinfo(1,'S').source:gsub('^@',''):match('^(.*[/\\])'),'Mod directory unavailable')
-local native=dofile(directory..'native_vr.lua')
+local native=(function()
+    local src=debug.getinfo(1,'S').source
+    if src:sub(1,1)=='@' then
+        local dir=src:sub(2):match('^(.*[/\\])')
+        if dir then return dofile(dir..'native_vr.lua') end
+    end
+    return dofile('fd_firstperson_stabilizer/Scripts/native_vr.lua')
+end)()
 -- Native AS helpers are not Lua-callable. Use actual UFUNCTION entry points:
 -- A_ClientHController.EventDragBody(double) and VR speed slider(float).
 local M={}
 local function finite(v)return type(v)=='number' and v==v and math.abs(v)<math.huge end
 local function valid(o)local ok,v=pcall(function()return o~=nil and o:IsValid()end);return ok and v==true end
 local function same(a,b)local ok,v=pcall(function()return valid(a) and valid(b) and a:GetAddress()==b:GetAddress()end);return ok and v==true end
-local function exact(o,name)return valid(o) and o:IsA(StaticFindObject('/Script/Angelscript.'..name)) end
+local function selected_item(array,index)
+    local n=array:GetArrayNum()
+    if type(n)~='number' or n<1 or n>32 or index<0 or index>=n then return nil end
+    local ordinal=0;local result
+    array:ForEach(function(_,entry)
+        if ordinal==index then result=entry:get();return true end
+        ordinal=ordinal+1
+    end)
+    return result
+end
 local function clamp(v,a,b)return math.max(a,math.min(b,v))end
 function M.open(config,log)
     log=log or function()end
     local keys,hand,last_reason,cached_widget,discovery_id,discovery_time
+    local reflected={}
+    local function find_cached(path)
+        local v=reflected[path]
+        if not valid(v)then v=StaticFindObject(path);reflected[path]=v end
+        return v
+    end
+    local function exact(o,name)
+        local class=find_cached('/Script/Angelscript.'..name)
+        return valid(o) and valid(class) and o:IsA(class)
+    end
     local function report(r)if r~=last_reason then last_reason=r;log('POSE ADAPTER: '..r)end end
     local function selected_mc(pawn,primary)
         if primary=='Right'then return pawn.R_MC_Hand else return pawn.L_MC_Hand end
     end
+    local function pov_view_valid(ctx,manager)
+        local view=ctx.pc:GetViewTarget()
+        if same(view,ctx.pawn) then return true end
+        if ctx.in_pov~=true then return false end
+        if same(view,manager) then return true end
+        local comp=manager.PovComp
+        if not valid(comp) then return false end
+        local idx=comp.POVCurrentIndex
+        if type(idx)~='number' or idx~=math.floor(idx) then return false end
+        local participant=selected_item(comp.PovAnimInstanceList,idx)
+        return valid(participant) and same(view,participant)
+    end
     local function owns(ctx,manager,performer,mc,primary)
         return exact(ctx.pc,'A_VR_RoomManager') and exact(ctx.pawn,'A_VR_MainPawn')
             and ctx.pc:IsLocalController()==true and same(ctx.pc.VRPawn,ctx.pawn) and same(ctx.pawn:GetOwner(),ctx.pc)
-            and same(ctx.pc:GetViewTarget(),ctx.pawn)
             and same(ctx.pc:GetWorld(),ctx.pawn:GetWorld()) and exact(manager,'A_VR_HManager')
             and same(manager:GetOwner(),ctx.pc) and same(manager:GetWorld(),ctx.pawn:GetWorld())
             and same(ctx.manager,manager) and same(manager.MyHPerformer,performer) and exact(performer,'A_HPerformer')
             and same(performer:GetWorld(),ctx.pawn:GetWorld()) and manager.IsDummy==false and manager.CurrAnimState==4
+            and pov_view_valid(ctx,manager)
+            and (ctx.in_pov~=true or manager.bInPOV==true)
             and valid(mc) and same(mc:GetOwner(),ctx.pawn) and same(mc:GetWorld(),ctx.pawn:GetWorld())
             and mc:IsTracked()==true and ctx.pawn.bVRReady==true and ctx.pawn.bHBlending==false
             and same(selected_mc(ctx.pawn,primary),mc)
             and native.grab_index(ctx.pawn)==0 and ctx.tracking==true and ctx.in_h_mode==true and ctx.in_dance~=true
             and ctx.menu_open==false and ctx.menu_visible==false
-            and (ctx.in_pov~=true or (ctx.calibrated==true and ctx.tracking_ready==true))
     end
     local function beneath(widget,root)
         local o=widget
@@ -53,7 +90,7 @@ function M.open(config,log)
         if not exact(main,'U_VR_UI_Main') or not same(main:GetWorld(),ctx.pawn:GetWorld())then return false end
         local root=main.VR_UI_MenuH
         if not exact(root,'U_VR_UI_MenuH') or not same(root,ctx.manager.HWidgetNew)then return false end
-        local owning=StaticFindObject('/Script/UMG.Widget:GetOwningPlayer')
+        local owning=find_cached('/Script/UMG.Widget:GetOwningPlayer')
         if not valid(owning) or not exact(widget,'U_VR_UI_InGame_Speed')
             or not same(widget:GetWorld(),ctx.pawn:GetWorld()) or not beneath(widget,root)then return false end
         local owner=owning(widget)
@@ -92,16 +129,15 @@ function M.open(config,log)
                 end
                 prepared.hand=primary;keys=prepared
             end
-            local blend_fn=StaticFindObject('/Script/Angelscript.A_ClientHController:EventDragBody')
-            local speed_fn=StaticFindObject('/Script/Angelscript.U_VR_UI_InGame_Speed:OnSliderValueChanged')
+            local blend_fn=find_cached('/Script/Angelscript.A_ClientHController:EventDragBody')
+            local speed_fn=find_cached('/Script/Angelscript.U_VR_UI_InGame_Speed:OnSliderValueChanged')
             local time=ctx.view_rotation_time
             if not finite(time)then
-                local lib=StaticFindObject('/Script/Engine.Default__GameplayStatics')
-                local clock=StaticFindObject('/Script/Engine.GameplayStatics:GetRealTimeSeconds')
+                local lib=find_cached('/Script/Engine.Default__GameplayStatics')
+                local clock=find_cached('/Script/Engine.GameplayStatics:GetRealTimeSeconds')
                 assert(valid(lib) and valid(clock),'native pose clock unavailable');time=clock(lib,ctx.pawn)
             end
             assert(finite(time) and time>=0,'invalid native pose clock')
-            ctx.view_rotation_time=time
             local id=tostring(ctx.pc:GetAddress())..':'..tostring(manager:GetAddress())..':'..tostring(performer:GetAddress())
             if discovery_id~=id or not discovery_time or time<discovery_time or time-discovery_time>=.5 then
                 local discovered,w=pcall(speed_widget,ctx,performer)
@@ -177,6 +213,6 @@ function M.open(config,log)
         if not okay then ctx.pose_reason=tostring(problem);report(ctx.pose_reason)end
         return ctx
     end
-    return {context=context,discard=function()keys=nil;hand=nil;last_reason=nil;cached_widget=nil;discovery_id=nil;discovery_time=nil end}
+    return {context=context,discard=function()keys=nil;hand=nil;last_reason=nil;cached_widget=nil;discovery_id=nil;discovery_time=nil;reflected={} end}
 end
 return M

@@ -19,6 +19,7 @@ local serial=0;local classes={}
 local known={
  ['/Script/Angelscript.A_VR_MainPawn']=true,
  ['/Script/Angelscript.A_VR_RoomManager']=true,
+ ['/Script/Angelscript.A_VR_HManager']=true,
  ['/Script/Angelscript.A_CharacterFemale']=true,
  ['/Script/Angelscript.U_AC_CharacterIdleManager']=true,
  ['/Script/Angelscript.U_AC_Suit']=true,
@@ -358,9 +359,26 @@ def owner_tracking_menu_and_collision_guards():
                    lambda f: setattr(f.pawn, 'class', '/Script/Engine.Actor')]:
         f, module, _ = fixture();mutate(f)
         assert module.context(f.ctx).touch_ready is False
-    f, module, _ = fixture();f.ctx.in_pov = True
+    f, module, lua = fixture();f.ctx.in_pov = True
+    # Native POV with Pawn ViewTarget works even when optional auto-calibration degraded.
+    assert module.context(f.ctx).touch_ready is True
+    # Foreign ViewTarget in POV without a verified manager/participant is still rejected.
+    f.pc.view_target = f.actor
     assert module.context(f.ctx).touch_ready is False
-    f.ctx.calibrated = True;f.ctx.tracking_ready = True
+    # Verified native POV ViewTarget (HManager or active participant) is accepted.
+    mgr = lua.execute('''
+        local f=...
+        local m={id=9001,class='/Script/Angelscript.A_VR_HManager',world=f.world,owner=f.pc,alive=true,bInPOV=true}
+        function m:IsValid()return self.alive end
+        function m:GetAddress()return self.id end
+        function m:GetWorld()return self.world end
+        function m:GetOwner()return self.owner end
+        function m:IsA(c)return c and self.class==c.path end
+        return m
+    ''', f)
+    f.ctx.manager = mgr;f.pc.view_target = mgr
+    assert module.context(f.ctx).touch_ready is True
+    f.pc.view_target = None;f.ctx.calibrated = True;f.ctx.tracking_ready = True
     assert module.context(f.ctx).touch_ready is True
     f, module, _ = fixture()
     f.missing['/Script/Engine.GameplayStatics:GetRealTimeSeconds'] = True
@@ -631,7 +649,7 @@ def native_reaction_permissions_and_exact_parts():
         f, module, _ = fixture();hit = contact(f, module);mutate(f)
         assert f.ctx.touch_react(hit) is False
         assert len(f.reactions) == 0 and f.idle.AnimType == 'Original'
-    f, module, _ = fixture();f.ctx.in_pov = True;f.ctx.calibrated = True;f.ctx.tracking_ready = True
+    f, module, lua = fixture();f.ctx.in_pov = True;f.ctx.calibrated = True;f.ctx.tracking_ready = True
     hit = contact(f, module);assert f.ctx.touch_react(hit) is False
     f, module, lua = fixture();hit = contact(f, module)
     f.preview.TouchParts = lua.table_from([lua.globals().FName('other')])

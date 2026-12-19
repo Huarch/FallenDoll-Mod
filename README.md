@@ -166,7 +166,8 @@ v0.5.1 实机日志确认普通 VR 的控制器所属关系已识别，但又因
 | **Grip＋Trigger，同一只手** | H 场景中进入第一人称；已在第一人称时退出第一人称 |
 | **Grip＋移动手柄** | 平移视点、调整高度，保持朝向；不再按射线落点选择旋转 |
 | **H 场景摇杆左右／上下** | 左右调姿势混合，上下调动作速度；菜单中暂停 |
-| **H 场景 Grip＋摇杆 X/Y** | 左右连续偏航、上下连续俯仰；俯仰限制 ±90°；松开 Grip 后恢复平移 |
+| **H 场景 Grip＋摇杆 X/Y** | 左右连续偏航、上下连续俯仰（跟随头显朝向，默认 ±80°）；回中 0.15 秒后无缝恢复平移 |
+| **H 场景 Grip＋摇杆按下** | 手动一键水平归正（重置俯仰/侧倾，退出实验也会自动归平） |
 | **待机自由 VR 摇杆** | 全部原生：左右旋转、上下传送／预览，Mod 不接管 |
 | **摇杆按压** | 实验第一人称切换人物视点；待机和舞蹈原生 |
 | **B** | 保留原生退出：第一人称退出 POV；其他活动沿原生返回／退出路径 |
@@ -195,7 +196,7 @@ v0.5.1 实机日志确认普通 VR 的控制器所属关系已识别，但又因
 | `Install VR Follow Test.cmd` | 右手版＋动画眼位位置跟随实验；建议最后测 |
 | `Uninstall VR.cmd` | 卸载，并将脚本／配置保留到备份 |
 
-依赖已有兼容 UE4SS。默认游戏目录为 `D:\SteamLibrary\steamapps\common\Operation Lovecraft Fallen Doll Playtest`；其他路径用 `Install-Mod.ps1 -GameRoot <游戏根目录>`，主手参数为 `-PrimaryHand Right/Left`。安装器校验 EXE、Pak02、Pak29 和包内脚本的哈希，不启动或结束游戏，不覆盖已有同名 Mod。备份保留在游戏目录 `FDFirstPerson-backups`。
+依赖已有兼容 UE4SS。默认游戏目录为 `D:\SteamLibrary\steamapps\common\Operation Lovecraft Fallen Doll Playtest`；其他路径用 `Install-Mod.ps1 -GameRoot <游戏根目录>`，主手参数为 `-PrimaryHand Right/Left`。安装器校验 Playtest 目录、UE4SS 目录及包内全部脚本的 SHA-256 哈希，不限制具体游戏构建版本、不启动或结束游戏、不覆盖已有同名 Mod。备份保留在游戏目录 `FDFirstPerson-backups`。
 
 ## 输入保护与验证边界
 

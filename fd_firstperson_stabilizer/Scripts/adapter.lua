@@ -1,13 +1,18 @@
 -- Only the local native Playtest VR pawn and its owning controller are eligible.
 local M={}
-local directory=assert(debug.getinfo(1,'S').source:gsub('^@',''):match('^(.*[/\\])'),'Mod directory unavailable')
-local native=dofile(directory..'native_vr.lua')
+local native=(function()
+    local src=debug.getinfo(1,'S').source
+    if src:sub(1,1)=='@' then
+        local dir=src:sub(2):match('^(.*[/\\])')
+        if dir then return dofile(dir..'native_vr.lua') end
+    end
+    return dofile('fd_firstperson_stabilizer/Scripts/native_vr.lua')
+end)()
 local function valid(o)
     local ok,result=pcall(function() return o~=nil and o:IsValid() end)
     return ok and result==true
 end
 local function same(a,b) return valid(a) and valid(b) and a:GetAddress()==b:GetAddress() end
-local function exact(o,path) return valid(o) and o:IsA(StaticFindObject(path)) end
 local function zero_absolute(component)
     return component.bAbsoluteLocation==false and component.bAbsoluteRotation==false and component.bAbsoluteScale==false
 end
@@ -27,6 +32,12 @@ local function selected(array,index)
 end
 function M.open(math3d,config,log)
     local classes={}
+    local reflected={}
+    local function find_cached(path)
+        local value=reflected[path]
+        if not valid(value) then value=StaticFindObject(path);reflected[path]=value end
+        return value
+    end
     local function exact(o,path)
         if not valid(o) then return false end
         local class=classes[path]
@@ -298,7 +309,7 @@ function M.open(math3d,config,log)
         assert(native.grab_index(ctx.pawn)==0,'native grab completion wrapper did not release drag')
         return true
     end
-    local function clear() binding=nil;room=nil;menu=nil;subsystem_binding=nil;menu_binding=nil;client_instance=nil;menu_click_state=nil;menu_hidden_initialization=nil end
+    local function clear() binding=nil;room=nil;menu=nil;subsystem_binding=nil;menu_binding=nil;client_instance=nil;menu_click_state=nil;menu_hidden_initialization=nil;reflected={} end
     local function needs_menu()
         return (config.gesture and config.gesture.enabled==true)
             or (config.pov_controls and config.pov_controls.enabled==true)
@@ -352,7 +363,8 @@ function M.open(math3d,config,log)
             refresh_menu(binding.pawn)
             return
         end
-        clear()
+        local prev_menu_binding,prev_menu,prev_hidden,prev_client=menu_binding,menu,menu_hidden_initialization,client_instance
+        binding=nil;room=nil;subsystem_binding=nil
         local managers=FindAllOf('A_VR_HManager') or {}
         local count=0;local candidate
         for _,manager in pairs(managers) do
@@ -366,9 +378,31 @@ function M.open(math3d,config,log)
                 end
             end
         end
-        if count==1 then binding=candidate;menu_binding={pawn=candidate.pawn,pc=candidate.pc};refresh_room(candidate.pawn);refresh_menu(candidate.pawn);report('BOUND: one local native VR manager/pawn; no Desktop cameras selected')
+        if count==1 then
+            binding=candidate;menu_binding={pawn=candidate.pawn,pc=candidate.pc}
+            if valid(prev_menu) and same(prev_menu:GetWorld(),candidate.pawn:GetWorld()) then
+                menu=prev_menu;menu_hidden_initialization=prev_hidden
+            else menu=nil;menu_click_state=nil;menu_hidden_initialization=nil end
+            client_instance=prev_client
+            refresh_room(candidate.pawn);refresh_menu(candidate.pawn)
+            report('BOUND: one local native VR manager/pawn; no Desktop cameras selected')
         else
-            if needs_menu() then refresh_menu_binding(managers) end
+            if needs_menu() and prev_menu_binding and local_vr_owner(prev_menu_binding.pc,prev_menu_binding.pawn) then
+                local observed,free_known={},true
+                for _,manager in pairs(managers) do
+                    if exact(manager,paths.manager) and same(manager:GetWorld(),prev_menu_binding.pawn:GetWorld()) then
+                        observed[#observed+1]=manager
+                        if manager.bInPOV~=false then free_known=false end
+                    end
+                end
+                prev_menu_binding.free_known=free_known;prev_menu_binding.mode_observers=observed
+                menu_binding=prev_menu_binding;room=prev_menu_binding.pc
+                menu=prev_menu;menu_hidden_initialization=prev_hidden;client_instance=prev_client
+                refresh_menu(prev_menu_binding.pawn)
+            else
+                clear()
+                if needs_menu() then refresh_menu_binding(managers) end
+            end
             report('WAIT: local native VR camera context count='..tostring(count)
                 ..'; managers='..tostring(#managers)..'; menu_binding='..tostring(menu_binding~=nil))
         end
@@ -541,9 +575,9 @@ function M.open(math3d,config,log)
         if not config.pov_controls or config.pov_controls.enabled~=true then return nil end
         local okay,result=pcall(function()
             if not subsystem_binding or subsystem_binding.key~=ctx.key or not valid(subsystem_binding.subsystem) then
-                local library=StaticFindObject('/Script/Engine.Default__SubsystemBlueprintLibrary')
-                local getter=StaticFindObject('/Script/Engine.SubsystemBlueprintLibrary:GetLocalPlayerSubSystemFromPlayerController')
-                local class=StaticFindObject('/Script/EnhancedInput.EnhancedInputLocalPlayerSubsystem')
+                local library=find_cached('/Script/Engine.Default__SubsystemBlueprintLibrary')
+                local getter=find_cached('/Script/Engine.SubsystemBlueprintLibrary:GetLocalPlayerSubSystemFromPlayerController')
+                local class=find_cached('/Script/EnhancedInput.EnhancedInputLocalPlayerSubsystem')
                 assert(valid(library) and valid(getter) and valid(class),'Enhanced Input reflection unavailable')
                 local subsystem=getter(library,ctx.pc,class)
                 assert(valid(subsystem),'local Enhanced Input subsystem unavailable')
@@ -813,12 +847,40 @@ function M.open(math3d,config,log)
                 assert(valid(setter),'native Actor transform setter reflection unavailable')
                 local old=actor_pose()
                 local eye=math3d.vec(camera:K2_GetComponentLocation())
-                local current_pitch=math3d.pitch_degrees(old.Rotation)
-                local target_pitch=math.max(-pitch_limit,math.min(pitch_limit,current_pitch+pitch_degrees))
-                local applied_pitch=target_pitch-current_pitch
                 local yaw=math3d.yaw(yaw_degrees)
-                local pitch=math3d.from_rotator({Pitch=applied_pitch,Yaw=0,Roll=0})
-                local rotation=math3d.mul(math3d.mul(yaw,old.Rotation),pitch)
+                local hmd_pitch=config.view_rotation and config.view_rotation.hmd_aligned_pitch==true
+                local rotation,target_pitch,applied_pitch
+                if hmd_pitch and math.abs(pitch_degrees)>0.000001 then
+                    local cam_ok,cam_pose=pcall(function()return math3d.transform(camera:K2_GetComponentToWorld())end)
+                    if cam_ok and cam_pose then
+                        local fwd=math3d.rotate(cam_pose.Rotation,{X=1,Y=0,Z=0})
+                        local hlen=math.sqrt(fwd.X*fwd.X+fwd.Y*fwd.Y)
+                        if hlen>0.01 then
+                            local fx,fy=fwd.X/hlen,fwd.Y/hlen
+                            local up=math3d.rotate(old.Rotation,{X=0,Y=0,Z=1})
+                            local current_pitch=math.atan(-(up.X*fx+up.Y*fy),up.Z)*180/math.pi
+                            target_pitch=math.max(-pitch_limit,math.min(pitch_limit,current_pitch+pitch_degrees))
+                            applied_pitch=target_pitch-current_pitch
+                            local half=applied_pitch*math.pi/360
+                            local s,c=math.sin(half),math.cos(half)
+                            local q_pitch=math3d.quat({X=fy*s,Y=-fx*s,Z=0,W=c})
+                            rotation=math3d.mul(yaw,math3d.mul(q_pitch,old.Rotation))
+                            local new_up=math3d.rotate(rotation,{X=0,Y=0,Z=1})
+                            local total_tilt=math.acos(math.max(-1,math.min(1,new_up.Z)))*180/math.pi
+                            if total_tilt>pitch_limit+0.01 then
+                                applied_pitch=0;target_pitch=current_pitch
+                                rotation=math3d.mul(yaw,old.Rotation)
+                            end
+                        end
+                    end
+                end
+                if not rotation then
+                    local current_pitch=math3d.pitch_degrees(old.Rotation)
+                    target_pitch=math.max(-pitch_limit,math.min(pitch_limit,current_pitch+pitch_degrees))
+                    applied_pitch=target_pitch-current_pitch
+                    local pitch=math3d.from_rotator({Pitch=applied_pitch,Yaw=0,Roll=0})
+                    rotation=math3d.mul(math3d.mul(yaw,old.Rotation),pitch)
+                end
                 local delta=math3d.mul(rotation,math3d.inverse(old.Rotation))
                 local changed=math.abs(yaw_degrees)>0.000001 or math.abs(applied_pitch)>0.000001
                 if not changed then return {changed=false,pitch=target_pitch} end
@@ -827,6 +889,23 @@ function M.open(math3d,config,log)
                     Rotation=rotation,Scale3D=old.Scale3D}
                 assert(setter(pawn,pose,false,{},true)==true,'Pawn continuous rotation was refused')
                 return {changed=true,pitch=target_pitch,yaw_delta=yaw_degrees,pitch_delta=applied_pitch}
+            end
+            ctx.view_level=function()
+                current()
+                local setter=StaticFindObject('/Script/Engine.Actor:K2_SetActorTransform')
+                assert(valid(setter),'native Actor transform setter reflection unavailable')
+                local old=actor_pose()
+                if math.abs(old.Rotation.X)<0.0001 and math.abs(old.Rotation.Y)<0.0001 then
+                    return {changed=false,pitch=0}
+                end
+                local eye=math3d.vec(camera:K2_GetComponentLocation())
+                local leveled=math3d.yaw(math3d.yaw_degrees(old.Rotation))
+                local delta=math3d.mul(leveled,math3d.inverse(old.Rotation))
+                local offset=math3d.rotate(delta,{X=old.Translation.X-eye.X,Y=old.Translation.Y-eye.Y,Z=old.Translation.Z-eye.Z})
+                local pose={Translation={X=eye.X+offset.X,Y=eye.Y+offset.Y,Z=eye.Z+offset.Z},
+                    Rotation=leveled,Scale3D=old.Scale3D}
+                assert(setter(pawn,pose,false,{},true)==true,'Pawn horizon level was refused')
+                return {changed=true,pitch=0}
             end
             ctx.view_turn=function(degrees)
                 local result=ctx.view_rotate(degrees,0,90)
@@ -855,8 +934,8 @@ function M.open(math3d,config,log)
             if hand=='Right' then mc=ctx.pawn.R_MC_Hand else mc=ctx.pawn.L_MC_Hand end
             assert(valid(mc) and same(mc:GetOwner(),ctx.pawn),'selected rotation controller unavailable')
             assert(mc:IsTracked()==true,'selected stick controller tracking unavailable')
-            local clock_library=StaticFindObject('/Script/Engine.Default__GameplayStatics')
-            local clock=StaticFindObject('/Script/Engine.GameplayStatics:GetRealTimeSeconds')
+            local clock_library=find_cached('/Script/Engine.Default__GameplayStatics')
+            local clock=find_cached('/Script/Engine.GameplayStatics:GetRealTimeSeconds')
             assert(valid(clock_library) and valid(clock),'native view clock unavailable')
             local now=clock(clock_library,ctx.pawn)
             assert(math3d.finite(now) and now>=0,'invalid native view clock')

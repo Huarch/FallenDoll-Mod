@@ -164,6 +164,17 @@ CASES = {
         assert(n==2 and final:find('blend=0.5000%->0.8000') and final:find('CardID=9001') and final:find('AnimID=120')
             and final:find('autoBlend=true') and final:find('not visual montage'))
     ''',
+    'analog jitter tolerance cross-axis deadzone and speed Y inversion': r'''
+        f.mod=f.module.open({pose_controls={deadzone=.35,cross_axis_deadzone=.55,invert_speed_y=true,rate=1}},f.log)
+        f.s.grip=-0.005;f.s.trigger=-0.005
+        f.step(0,0,0)
+        -- Dominant X with minor Y slant (< cross_axis_deadzone) suppresses accidental speed bleed.
+        local r=f.step(.01,.8,.45)
+        assert(not r.error and r.changed and f.calls[1].x>0 and f.calls[1].y==0)
+        -- Deliberate diagonal past cross_axis_deadzone engages both; invert_speed_y makes +Y speed up.
+        r=f.step(.05,.8,.8)
+        assert(not r.error and r.changed and f.calls[2].x>0 and f.calls[2].y>0)
+    ''',
 }
 
 def main():

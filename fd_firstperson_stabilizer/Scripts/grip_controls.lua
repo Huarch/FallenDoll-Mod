@@ -177,7 +177,16 @@ function M.open(math3d,config,log)
             disarm('owned Grip released; waiting for both Grips to release');return
         end
         if not hand then
-            if not logic.armed then report('waiting for all Grips to release');return end
+            if not logic.armed then
+                if ctx.grip_reanchor==true and selected_hand and down[selected_hand] then
+                    local current=sample(ctx,selected_hand)
+                    if not current.tracked then disarm('selected controller tracking unavailable; release both Grips');return end
+                    logic.owner=selected_hand;logic.armed=false
+                    logic.position=current.position;logic.expected_pawn=current.pawn;logic.expected_parent=current.parent
+                    result.grabbing=true;report('translation-only '..selected_hand..' Grip re-anchored');return
+                end
+                report('waiting for all Grips to release');return
+            end
             if selected_hand then hand=edges[selected_hand] and selected_hand or nil
             else hand=edges.Left and 'Left' or edges.Right and 'Right' or nil end
             if not hand then return end
@@ -198,14 +207,21 @@ function M.open(math3d,config,log)
         local gain=ctx.grip_gain
         if gain==nil then gain=options.translation_gain or 1 end
         local max_step=options.max_step_cm or 25
+        local max_jump=options.max_hand_jump_cm or max_step
         assert(math3d.finite(gain) and gain>0,'invalid Grip translation gain')
         assert(math3d.finite(max_step) and max_step>0,'invalid Grip maximum step')
-        local delta={X=(current.position.X-logic.position.X)*current.parent.Scale3D.X,
+        assert(math3d.finite(max_jump) and max_jump>0,'invalid Grip maximum hand jump')
+        local raw_delta={X=(current.position.X-logic.position.X)*current.parent.Scale3D.X,
             Y=(current.position.Y-logic.position.Y)*current.parent.Scale3D.Y,
             Z=(current.position.Z-logic.position.Z)*current.parent.Scale3D.Z}
-        delta=math3d.rotate(current.parent.Rotation,delta)
+        assert(vector_length(raw_delta)<=max_jump,'Grip step exceeds maximum; release both Grips')
+        local delta=math3d.rotate(current.parent.Rotation,raw_delta)
         delta={X=-gain*delta.X,Y=-gain*delta.Y,Z=-gain*delta.Z}
-        assert(vector_length(delta)<=max_step,'Grip step exceeds maximum; release both Grips')
+        local step_length=vector_length(delta)
+        if step_length>max_step then
+            local factor=max_step/step_length
+            delta={X=delta.X*factor,Y=delta.Y*factor,Z=delta.Z*factor}
+        end
         result.grabbing=true
         if vector_length(delta)>0.000001 then
             local old=math3d.vec(current.pawn.Translation)
@@ -249,8 +265,9 @@ function M.open(math3d,config,log)
             clear(ctx.grip_mode);report('mode changed; waiting for all Grips to release')
         end
         assert(type(ctx.grip_mode)=='string' and ctx.grip_mode~='','unknown Grip mode identity')
-        local press=options.press_threshold or 0.8
-        local release=options.release_threshold or 0.25
+        local single_opts=config.singlehand or {}
+        local press=options.press_threshold or single_opts.press_threshold or 0.8
+        local release=options.release_threshold or single_opts.release_threshold or 0.25
         assert(math3d.finite(press) and math3d.finite(release) and release>=0
             and release<press and press<=1,'invalid Grip thresholds')
         local values,down,edges={},{},{}

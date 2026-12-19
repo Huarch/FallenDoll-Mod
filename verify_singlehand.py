@@ -599,8 +599,34 @@ def existing_pointer_capture_retains_ui_consumption_without_new_camera_actions()
             'no_new_POV_command_no_axis_consumption_no_context_rebuild_or_scope_rewrite':True}
 
 
+def deadzone_zero_default_and_grip_stick_level():
+    f,m,lua=fixture()
+    f.config.view_rotation=lua.table_from({'deadzone':0})
+    f.ctx.view_rotation_allowed=True;f.ctx.view_movement_allowed=True
+    tick(f,m);assert not m.readiness().turn_axes_scope
+    f.analog['OculusTouch_Right_Grip_Axis']=1;f.analog['OculusTouch_Right_Thumbstick_X']=0
+    tick(f,m);assert not m.readiness().turn_axes_scope
+    f.analog['OculusTouch_Right_Thumbstick_X']=0.05
+    tick(f,m);assert m.readiness().turn_axes_scope
+    f2,m2,_=fixture()
+    f2.ctx.view_rotation_allowed=True;f2.ctx.view_movement_allowed=True
+    tick(f2,m2);f2.analog['OculusTouch_Right_Grip_Axis']=1;f2.analog['OculusTouch_Right_Thumbstick_X']=0.3
+    tick(f2,m2);assert m2.readiness().turn_axes_scope
+    f3,m3,lua3=fixture()
+    f3.ctx.view_rotation_allowed=True;f3.ctx.view_movement_allowed=True
+    lua3.execute('local f=...; f.ctx.view_level=function() return {changed=true,pitch=0} end',f3)
+    tick(f3,m3)
+    f3.analog['OculusTouch_Right_Grip_Axis']=1;f3.down['OculusTouch_Right_Thumbstick_Click']=True
+    tick(f3,m3);assert actions(f3)==['level']
+    f3.analog['OculusTouch_Right_Grip_Axis']=0;f3.down['OculusTouch_Right_Thumbstick_Click']=False
+    tick(f3,m3);f3.down['OculusTouch_Right_Thumbstick_Click']=True
+    tick(f3,m3);assert actions(f3)==['level','cycle']
+    return {'zero_deadzone_accepted_without_error':True,'default_deadzone_aligned_to_0_25':True,'grip_stick_click_fires_level_without_blocking_cycle':True}
+
+
 cases=[]
-for name,fn in [('Demo_A_combo_stick_press_edges',Demo_edges_and_repeat),
+for name,fn in [('deadzone_zero_default_and_grip_stick_level',deadzone_zero_default_and_grip_stick_level),
+                ('Demo_A_combo_stick_press_edges',Demo_edges_and_repeat),
                 ('selected_hand_and_B_Y_native_preservation',selected_hand_and_native_buttons),
                 ('state_recovery_and_Trigger_scope',state_recovery_and_trigger_scope),
                 ('initial_hold_failure_and_callback_exception',initial_hold_failure_and_exception),

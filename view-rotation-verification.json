@@ -3,6 +3,17 @@
   "passed": true,
   "cases": [
     {
+      "name": "hmd_pitch_auto_level_and_seamless_grip_resume",
+      "passed": true,
+      "details": {
+        "hmd_aligned_pitch_avoids_head_turn_roll": true,
+        "view_level_preserves_eye_and_skips_when_level": true,
+        "seamless_grip_resume_after_center_delay": true,
+        "auto_level_on_experiment_exit_runs_once": true,
+        "invert_pitch_supported": true
+      }
+    },
+    {
       "name": "continuous_yaw_pitch_deadzone",
       "passed": true,
       "details": {
@@ -89,8 +100,8 @@
     }
   ],
   "source_sha256": {
-    "view_rotation.lua": "bfd3bc4edd46cf0532570273054e5d9f5bc99ff78d4b6696d4018183650c56c8",
-    "adapter.lua": "ab18686bf812d747596bcbddbd410222cb740f1dcb1092163b7270c76dcc3ea5",
+    "view_rotation.lua": "cc46702f464e69b82c933c2d13b01239f05c33329ed7b63ebde96b73b21eea3d",
+    "adapter.lua": "d14e50ff5b741658d3f633ad10ad73a3f32401acaed9739f4861175bef560013",
     "math3d.lua": "d3d538dc3f9e5974876b1686ab224be60af873306a9e945dced35f8765b27f33"
   },
   "source_unchanged_during_verification": true,

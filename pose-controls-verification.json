@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "groups": 17,
+  "groups": 18,
   "tests": [
     {
       "name": "default faster full stick and linear fine pressure without wait",
@@ -68,6 +68,10 @@
     },
     {
       "name": "bounded gesture diagnostics separate scalar proof from visible montage",
+      "passed": true
+    },
+    {
+      "name": "analog jitter tolerance cross-axis deadzone and speed Y inversion",
       "passed": true
     }
   ],

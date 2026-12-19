@@ -4,16 +4,13 @@ import hashlib, json, zipfile, sys
 ROOT=Path(__file__).resolve().parent
 MOD=ROOT/'fd_firstperson_stabilizer'
 FILES=['main.lua','launch_mode.lua','adapter.lua','native_vr.lua','controller.lua','math3d.lua','config.lua','input.lua','tracking.lua','pov_controls.lua','dance_menu.lua','grip_controls.lua','singlehand.lua','touch_feedback.lua','touch_adapter.lua','view_rotation.lua','pose_controls.lua','pose_adapter.lua','pov_visibility.lua','pov_visibility_adapter.lua']
-manifest={'version':'0.6.19','edition':'Playtest-native-VR',
-          'exe_sha256':'290760a7b8c57d4a841fb3484f3159aec8f3164cb9a797e185c60f851b51f57d',
-          'pak02_sha256':'1bd834d1bd5992e8c65436b21687527a53c3ad2e58aa7651e877a876738978ea',
-          'pak29_sha256':'c307c372a19451433d83b5d9229e4526eab5ab652c12ca53a44ae994f411caaf',
+manifest={'version':'0.6.19','edition':'Playtest-native-VR','game_version':'0.9.1','ue4ss_included':False,
           'runtime_verified':False,'headset_verified':False,
           'default_touch_gesture':False,'default_position_follow':False,
           'default_pov_grip':True,'default_pov_menu':True,'default_shared_tracking_origin':True,
-          'default_local_dance_wardrobe':True,
+          'default_local_dance_wardrobe':False,
           'default_grip_translation':True,'default_continuous_yaw_degrees_per_second':90,
-          'default_continuous_pitch_degrees_per_second':60,'default_pitch_limit_degrees':90,
+          'default_continuous_pitch_degrees_per_second':60,'default_pitch_limit_degrees':80,
           'default_h_stick_pose_speed':True,'default_h_trigger_hand_yaw':False,
           'default_idle_trigger_hand_yaw':False,'default_pose_full_stick_rate':1,
           'default_h_grip_stick_view_turn':True,'default_idle_stick_view_turn':False,

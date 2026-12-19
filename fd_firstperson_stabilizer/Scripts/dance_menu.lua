@@ -94,7 +94,7 @@ function M.open(config,log)
                 if type(down)~='boolean' or down then return false end
             end
             local trigger=ctx.pc:GetInputAnalogKeyState({KeyName=FName(prefix..'Trigger_Axis')})
-            return type(trigger)=='number' and trigger==trigger and trigger>=0 and trigger<=0.25
+            return type(trigger)=='number' and trigger==trigger and trigger>=-0.01 and trigger<=0.25
         end
         if not release_keys then
             release_keys={}
