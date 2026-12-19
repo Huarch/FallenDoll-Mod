@@ -13,7 +13,7 @@ MAIN = ROOT / 'fd_experiment_anywhere/Scripts/main.lua'
 MOCK = r'''
 now=100;phase='active';native_error='waiting_for_bind';native_ready=false
 static_calls=0;find_calls=0;bind_calls=0;engine_calls=0;queued=0;loadlib_calls=0;refresh_calls=0;selection_writes=0;refresh_times={};child_scans=0;parent_reads=0;slot_reads=0
-delay_queue=false;process_changed=false;fail_bind=false;fail_native=false
+delay_queue=false;process_changed=false;fail_bind=false;fail_native=false;bind_reason=nil
 fail_status_write=false;fail_status_remove=false;fail_refresh=false;selection_empty=false;selection_large=false;selection_query_error=false
 local next_address=4096
 local function object(name,world)
@@ -201,7 +201,7 @@ package.loadlib=function(path,symbol)
     assert((fixture_vr and last_slots[8]==0 and last_slots[9]>0) or (not fixture_vr and last_slots[8]>0 and last_slots[9]==0))
     local active=last_slots[3]>0 and last_slots[4]>0 and last_slots[5]>0
     native_ready=active and not fail_bind
-    native_error=fail_bind and 'invalid_bind' or (active and 'ready' or 'idle')
+    native_error=fail_bind and 'invalid_bind' or (active and (bind_reason or 'ready') or 'idle')
     write_status()
   end end
   if symbol=='scene_refresh' then return function()
@@ -258,10 +258,10 @@ with_fixture = fixture()
 temp, lua, messages = with_fixture
 with temp:
     g = lua.globals()
-    assert g.bind_calls == g.loadlib_calls == 0 and len(messages) == 1
-    assert not (Path(temp.name) / 'scene-status.txt').exists()
+    assert g.bind_calls == 0 and g.loadlib_calls == 4 and len(messages) == 1
+    assert (Path(temp.name) / 'scene-status.txt').exists()
     step(lua)
-    assert g.loadlib_calls == g.bind_calls == 0
+    assert g.loadlib_calls == 4 and g.bind_calls == 1 and g.last_slots[3] == 0
     assert not (Path(temp.name) / 'scene-selection.txt').exists()
     assert not any('candidate bound' in message for message in messages)
     step(lua)
@@ -269,10 +269,10 @@ with temp:
     assert g.last_slots[4] == g.camera.address and g.last_slots[5] == g.pawn.address
     assert g.native_ready and any('candidate bound' in message for message in messages)
     assert g.loadlib_calls == 4
-    checks.append('Startup and one transient preview observation never load native; two stable observations load v04 and activate exactly once')
+    checks.append('Startup prepares trampoline reserve without binding actors; two stable observations activate exactly once')
     initial_queries, initial_statics = g.find_calls, g.static_calls
     for _ in range(20): step(lua)
-    assert g.bind_calls == 1 and g.static_calls == initial_statics
+    assert g.bind_calls == 2 and g.static_calls == initial_statics
     assert g.find_calls == initial_queries
     assert g.refresh_calls == 1 and len(g.selection_slots)==2 and g.selection_writes==1
     assert g.parent_reads==g.child_scans==0
@@ -281,13 +281,13 @@ with temp:
     g.map_callback()
     previous_refreshes=g.refresh_calls
     assert g.last_slots[3] == g.last_slots[4] == g.last_slots[5] == 0
-    assert g.bind_calls == 2
+    assert g.bind_calls == 3
     assert not g.native_ready and g.native_error == 'idle'
     step(lua)
     assert g.last_slots[3] == 0
     assert g.refresh_calls == previous_refreshes
     step(lua)
-    assert g.last_slots[3] == g.manager.address and g.bind_calls == 3
+    assert g.last_slots[3] == g.manager.address and g.bind_calls == 4
     assert g.loadlib_calls == 4 and g.refresh_calls == previous_refreshes+1
     checks.append('Map lifecycle clears all actors into idle, waits for stable scene, and rebinds without reloading helper')
     g.manager.alive = False
@@ -320,12 +320,12 @@ for phase in ('empty', 'ambiguous', 'engine_error'):
     temp, lua, messages = fixture(phase=phase)
     with temp:
         step(lua)
-        assert lua.globals().last_slots is None and lua.globals().loadlib_calls == 0
+        assert lua.globals().last_slots[3] == 0 and lua.globals().loadlib_calls == 4
         assert not any('candidate bound' in message for message in messages)
         lua.globals().phase = 'active'
         lua.globals().map_callback()
         step(lua, 2)
-        assert lua.globals().loadlib_calls == 0
+        assert lua.globals().last_slots[3] == 0
         step(lua)
         assert lua.globals().last_slots[3] == lua.globals().manager.address
         checks.append(f'{phase}: ambiguous/unavailable scene remains inactive and recovers')
@@ -336,9 +336,9 @@ with temp:
     assert lua.globals().bind_calls == 0
     lua.globals().phase = 'active'
     step(lua)
-    assert lua.globals().loadlib_calls == 0
+    assert lua.globals().last_slots[3] == 0
     step(lua)
-    assert lua.globals().bind_calls == 1
+    assert lua.globals().last_slots[3] == lua.globals().manager.address
     checks.append('Late reflection availability retries without registering a nil/Func=0 hook')
 
 temp, lua, messages = fixture(fail_bind=True)
@@ -354,21 +354,19 @@ with temp:
 for options in ({'unsupported': True}, {'native_error': 'unsupported_ue4ss'}, {'fail_native': True}):
     temp, lua, messages = fixture(**options)
     with temp:
-        assert lua.globals().loadlib_calls == 0
-        step(lua);step(lua)
-        assert lua.globals().bind_calls == 0 and 'DISABLED' in messages[-1]
+        assert lua.globals().bind_calls == 0 and any('DISABLED' in message for message in messages)
         loads=lua.globals().loadlib_calls
-        step(lua)
-        assert lua.globals().loadlib_calls == loads
+        step(lua);step(lua)
+        assert lua.globals().bind_calls == 0 and lua.globals().loadlib_calls == loads
         checks.append(f'Initialization failure {options}: observer remains disabled')
 
 for options in ({'stale_ready': True, 'fail_status_write': True},
                 {'stale_ready': True, 'fail_status_remove': True}):
     temp, lua, messages = fixture(**options)
     with temp:
-        assert lua.globals().loadlib_calls == 0
+        assert lua.globals().bind_calls == 0 and any('DISABLED' in message for message in messages)
         step(lua);step(lua)
-        assert lua.globals().bind_calls == 0 and 'DISABLED' in messages[-1]
+        assert lua.globals().bind_calls == 0
         assert not any('candidate bound' in message for message in messages)
         checks.append(f'Stale ready status {options}: native I/O failure cannot satisfy initialization')
 
@@ -399,16 +397,15 @@ with temp:
 temp, lua, messages = fixture(phase='empty')
 with temp:
     for _ in range(20): step(lua)
-    assert lua.globals().loadlib_calls == lua.globals().bind_calls == 0
-    assert not (Path(temp.name) / 'scene-status.txt').exists()
+    assert lua.globals().loadlib_calls == 4 and lua.globals().last_slots[3] == 0
     lua.globals().phase='active'
     step(lua,2)
-    assert lua.globals().loadlib_calls == 0
+    assert lua.globals().last_slots[3] == 0
     lua.globals().instance.world=None
     for _ in range(5): step(lua)
-    assert lua.globals().loadlib_calls == lua.globals().bind_calls == 0
+    assert lua.globals().last_slots[3] == 0
     assert not any('candidate bound' in message for message in messages)
-    checks.append('Login/empty actor phase and a one-frame preview followed by world loss do not load native or create native files')
+    checks.append('Login/empty actor phase and a one-frame preview followed by world loss remain idle without binding actors')
 
 for actor_name in ('pawn', 'camera'):
     temp, lua, messages = fixture()
@@ -416,14 +413,13 @@ for actor_name in ('pawn', 'camera'):
         actor=lua.globals()[actor_name]
         actor.alive=False
         for _ in range(10): step(lua)
-        assert lua.globals().loadlib_calls == lua.globals().bind_calls == 0
-        assert not (Path(temp.name) / 'scene-status.txt').exists()
+        assert lua.globals().last_slots[3] == 0
         actor.alive=True
         step(lua)
-        assert lua.globals().loadlib_calls == 0
+        assert lua.globals().last_slots[3] == 0
         step(lua)
         assert lua.globals().native_ready
-        checks.append(f'Absent/invalid local {actor_name} defers native loading until two complete valid observations')
+        checks.append(f'Absent/invalid local {actor_name} keeps actor slots idle until two complete valid observations')
 
 temp, lua, messages = fixture(selection_empty=True)
 with temp:
@@ -665,6 +661,35 @@ for is_vr in (False, True):
         step(lua);step(lua)
         assert lua.globals().native_ready
 checks.append('Desktop and VR bind only their own named deployment event; the other mode has zero input slots')
+
+temp, lua, messages = fixture(bind_reason='ready_placement_retry')
+with temp:
+    step(lua);step(lua)
+    g = lua.globals()
+    assert g.native_ready and g.refresh_calls == 1
+    assert any('retrying placement hook' in message for message in messages)
+    binds_before = g.bind_calls
+    step(lua, 1)
+    assert g.bind_calls == binds_before # 2-second retry pacing
+    g.bind_reason = 'ready'
+    step(lua, 1)
+    assert g.bind_calls == binds_before + 1
+    assert any('candidate bound' in message for message in messages)
+    binds_after = g.bind_calls
+    for _ in range(5): step(lua)
+    assert g.bind_calls == binds_after
+checks.append('Transient ready_placement_retry retries scene_bind on a 2-second pace and stops retrying once placement recovers')
+
+temp, lua, messages = fixture(bind_reason='ready_confirmation_unavailable')
+with temp:
+    step(lua);step(lua)
+    g = lua.globals()
+    assert g.native_ready and any('placement hook unavailable' in message for message in messages)
+    assert not any('verified private script layout' in message for message in messages)
+    binds_before = g.bind_calls
+    for _ in range(5): step(lua)
+    assert g.bind_calls == binds_before
+checks.append('Permanent ready_confirmation_unavailable stops retrying and reports hook unavailability distinctly from script layout')
 
 result = {'passed': True, 'game_used': False, 'native_status_simulated': True, 'checks': checks,'scan_workloads':workloads}
 (ROOT / 'scene-lua-verification.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')

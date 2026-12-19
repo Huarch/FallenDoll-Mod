@@ -142,7 +142,19 @@ int main(){
     destroyed=0;put(reinterpret_cast<unsigned char*>(manager),8,&destroyed,4);bind_fixture(original);
     check(ready&&std::string(error)=="ready"&&H::registrations==2&&selection_target==0&&fixture_mh_calls==2);
     bind_fixture(empty);check(!ready&&H::registrations==2);
-    bind_fixture(original);check(ready&&H::registrations==2);
+    // Transient confirmation allocation failure stays card-ready and recovers cleanly on retry.
+    fixture_confirm_create_status=MH_ERROR_MEMORY_ALLOC;
+    bind_fixture(original);check(ready&&!placement_ready&&std::string(error)=="ready_placement_retry"&&H::registrations==2);
+    fixture_confirm_create_status=MH_OK;fixture_mh_create_status=MH_OK;
+    bind_fixture(original);check(ready&&placement_ready&&std::string(error)=="ready"&&selection_target==fixture_selection_code&&H::registrations==2);
+    // Exhausting bounded confirmation retries degrades cleanly to ready_confirmation_unavailable.
+    fixture_confirm_create_status=MH_ERROR_MEMORY_ALLOC;
+    for(unsigned i=0;i<max_confirm_attempts;i++){
+        bind_fixture(original);check(ready&&!placement_ready&&std::string(error)=="ready_placement_retry");
+    }
+    bind_fixture(original);check(ready&&!placement_ready&&std::string(error)=="ready_confirmation_unavailable");
+    fixture_confirm_create_status=MH_OK;
+    bind_fixture(original);check(ready&&placement_ready&&std::string(error)=="ready"&&H::registrations==2);
     // VR's inherited manager/group must bind and accept both hand-confirm
     // paths. Unrelated classes must still fail closed, with no new callbacks.
     auto vr_manager_class=reinterpret_cast<uintptr_t>(objects[32].data());

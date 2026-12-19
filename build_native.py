@@ -2,11 +2,26 @@
 from pathlib import Path
 import subprocess, xml.etree.ElementTree as ET, os, json, shutil, sys
 ROOT=Path(__file__).resolve().parent
-SDK=Path(os.environ.get('UE4SS_SDK_ROOT',str(ROOT.parent.parent/'fallen-doll-playtest/.artifacts/ue4ss-fork-diagnostic')))
+def find_sdk():
+    candidates=[]
+    if os.environ.get('UE4SS_SDK_ROOT'):
+        candidates.append(Path(os.environ['UE4SS_SDK_ROOT']))
+    candidates.extend([
+        ROOT.parent.parent/'fallen-doll-playtest/.artifacts/ue4ss-fork-diagnostic',
+        ROOT.parent.parent.parent/'tcode plugin FD/.deps/re-ue4ss-ue57-return-fix',
+        ROOT.parent.parent.parent/'tcode plugin FD/.deps/re-ue4ss-ue57-1096-fd',
+    ])
+    for sdk in candidates:
+        for bdir in ('b','build_vs18_Game__Shipping__Win64','build_cmake_Game__Shipping__Win64'):
+            proj=sdk/bdir/'cppmods/KismetDebuggerMod/KismetDebuggerMod.vcxproj'
+            if proj.is_file():
+                return sdk,sdk/bdir,proj
+    raise FileNotFoundError('UE4SS SDK not found; set UE4SS_SDK_ROOT')
+SDK,BDIR,PROJ=find_sdk()
 BUILD=ROOT/'_build';BUILD.mkdir(exist_ok=True)
 OUT=ROOT/'fd_experiment_anywhere/Scripts';OUT.mkdir(parents=True,exist_ok=True)
 ns={'v':'http://schemas.microsoft.com/developer/msbuild/2003'}
-project=ET.parse(SDK/'b/cppmods/KismetDebuggerMod/KismetDebuggerMod.vcxproj')
+project=ET.parse(PROJ)
 group=next(g for g in project.findall('v:ItemDefinitionGroup',ns) if 'Game__Shipping__Win64' in g.get('Condition',''))
 cc=group.find('v:ClCompile',ns)
 def includes(s):
@@ -17,11 +32,13 @@ def includes(s):
 inc=list(includes(cc.find('v:AdditionalIncludeDirectories',ns).text))
 MINHOOK=ROOT/'vendor/minhook'
 inc.append(str(MINHOOK/'include'))
-inc.append(str(SDK/'build_diagnostic/_deps/fmt-src/include'))
-for dep in (SDK/'build_diagnostic/_deps').iterdir():
-    if (dep/'include').is_dir():inc.append(str(dep/'include'))
-    if dep.is_dir():inc.append(str(dep))
-inc.extend(str(p) for p in (SDK/'build_diagnostic/_deps/zydis-src/dependencies/zycore/include',SDK/'build_diagnostic/_deps/zydis-build/zycore') if p.is_dir())
+for deps_root in (SDK/'build_diagnostic/_deps',BDIR/'_deps'):
+    if not deps_root.is_dir():continue
+    if (deps_root/'fmt-src/include').is_dir():inc.append(str(deps_root/'fmt-src/include'))
+    for dep in deps_root.iterdir():
+        if (dep/'include').is_dir():inc.append(str(dep/'include'))
+        if dep.is_dir():inc.append(str(dep))
+    inc.extend(str(p) for p in (deps_root/'zydis-src/dependencies/zycore/include',deps_root/'zydis-build/zycore') if p.is_dir())
 defines=[d for d in cc.find('v:PreprocessorDefinitions',ns).text.split(';') if d and not d.startswith('%') and not any(k in d for k in ('CMAKE_INTDIR','KismetDebuggerMod_EXPORTS'))]
 vs=Path(subprocess.check_output([r'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe','-latest','-property','installationPath'],text=True).strip())
 bat=vs/'VC/Auxiliary/Build/vcvars64.bat'
@@ -32,13 +49,17 @@ env=dict(os.environ)
 for line in result.stdout.splitlines():
     if '=' in line:
         k,v=line.split('=',1);env[k]=v
-compiler=next(Path(p)/'cl.exe' for p in env['Path'].split(';') if (Path(p)/'cl.exe').is_file())
+path_value=next((v for k,v in env.items() if k.lower()=='path'),'')
+compiler=next(Path(p)/'cl.exe' for p in path_value.split(';') if p and (Path(p)/'cl.exe').is_file())
 llvm=shutil.which('clang-cl') or shutil.which('clang')
 if not llvm and Path(r'C:\Program Files\LLVM\bin\clang-cl.exe').is_file():llvm=r'C:\Program Files\LLVM\bin\clang-cl.exe'
 compiler=Path(llvm or compiler)
 if llvm and compiler.name.lower()=='clang.exe' and compiler.with_name('clang-22.exe').is_file():compiler=compiler.with_name('clang-22.exe')
-lib=SDK/'b/Game__Shipping__Win64/lib'
-common=['/nologo','/std:c++latest','/permissive-','/clang:-Wno-enum-enum-conversion','/Zc:__cplusplus','/utf-8','/wd4582','/wd4583','/EHsc','/O2','/MD','/W4','/D_CRT_SECURE_NO_WARNINGS',*[f'/D{d}' for d in defines],*[f'/I{p}' for p in inc]]
+lib=BDIR/'Game__Shipping__Win64/lib'
+is_clang='clang' in compiler.stem.lower()
+compiler_flags=['/clang:-Wno-enum-enum-conversion'] if is_clang else ['/Zc:preprocessor','/Zc:lambda','/external:W0','/wd4005','/wd4251','/wd4068','/wd4201','/wd4582','/wd4583']
+inc_flag='/I' if is_clang else '/external:I'
+common=['/nologo','/std:c++latest','/permissive-',*compiler_flags,'/Zc:__cplusplus','/utf-8','/wd4582','/wd4583','/EHsc','/O2','/MD','/W4','/D_CRT_SECURE_NO_WARNINGS',*[f'/D{d}' for d in defines],*[a for p in inc for a in (inc_flag,p)]]
 dll=OUT/'fd_experiment_anywhere_v04.dll'
 driver=['--no-default-config','--target=x86_64-pc-windows-msvc','--driver-mode=cl'] if llvm and compiler.name.startswith('clang-') else []
 mh_objects=[]
@@ -54,7 +75,7 @@ if r.returncode:
     print((r.stdout+r.stderr)[-6000:]);raise SystemExit(r.returncode)
 print('Native DLL compiled; compiler diagnostics saved privately.')
 if '--build-only' in sys.argv:
-    report={'candidate':'1.0.11','dll_size':dll.stat().st_size,'runtime_verified':False,'compatibility':'runtime_scene_capabilities','allocator':'VirtualAlloc2 with bounded rel32 fallback','fixture_run':False}
+    report={'candidate':'1.0.12','dll_size':dll.stat().st_size,'runtime_verified':False,'compatibility':'runtime_scene_capabilities','allocator':'VirtualAlloc2 with bounded rel32 fallback and retry','fixture_run':False}
     (ROOT/'native-build.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
     raise SystemExit(0)
 fixture=BUILD/'scene-fixture.exe'
@@ -69,5 +90,5 @@ if r.returncode:
 verification=json.loads(r.stdout)
 (ROOT/'native-verification.json').write_text(json.dumps(verification,indent=2)+'\n',encoding='utf-8')
 print(verification)
-report={'candidate':'1.0.11','dll_size':dll.stat().st_size,'runtime_verified':False,'sdk_commit':subprocess.check_output(['git','-C',str(SDK),'rev-parse','HEAD'],text=True).strip(),'compatibility':'runtime_scene_capabilities','shared_vendor_unchanged':True}
+report={'candidate':'1.0.12','dll_size':dll.stat().st_size,'runtime_verified':False,'sdk_commit':subprocess.check_output(['git','-C',str(SDK),'rev-parse','HEAD'],text=True).strip(),'compatibility':'runtime_scene_capabilities','shared_vendor_unchanged':True}
 (ROOT/'native-build.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')

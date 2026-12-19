@@ -144,6 +144,9 @@ local selection_refresh_error
 local selection_reported=false
 local native_ready=false
 local deployment_ready=false
+local deployment_reason=nil
+local placement_retry=false
+local placement_retry_at=nil
 local entries={}
 local child_bindings={}
 local selection_snapshot
@@ -220,30 +223,37 @@ local function publish(manager,camera,pawn)
     values[3],values[4],values[5]=address(manager),address(camera),address(pawn)
     local payload=string.format('FD_SCENE_2 %s %s %d\n',initial.pid,initial.created,#paths)
     for _,value in ipairs(values) do payload=payload..string.format('%x\n',value) end
-    if payload==published then return true end
-    -- Windows rename cannot replace an existing file. Publish a closed complete
-    -- temporary file; the helper reads only in the synchronous bind call below.
-    local temporary=directory..'scene-bind.pending'
-    local stream,problem=io.open(temporary,'wb')
-    if not stream then return false,'bind file unavailable: '..tostring(problem) end
-    local wrote=stream:write(payload);local closed=stream:close()
-    if not wrote or not closed then return false,'bind file incomplete' end
-    os.remove(directory..'scene-bind.txt')
-    local renamed,why=os.rename(temporary,directory..'scene-bind.txt')
-    if not renamed then return false,'bind publication failed: '..tostring(why) end
+    local now=os.time()
+    local retrying=placement_retry and manager~=nil and (not placement_retry_at or now-placement_retry_at>=2)
+    if payload==published and not retrying then return true end
+    if payload~=published then
+        -- Windows rename cannot replace an existing file. Publish a closed complete
+        -- temporary file; the helper reads only in the synchronous bind call below.
+        local temporary=directory..'scene-bind.pending'
+        local stream,problem=io.open(temporary,'wb')
+        if not stream then return false,'bind file unavailable: '..tostring(problem) end
+        local wrote=stream:write(payload);local closed=stream:close()
+        if not wrote or not closed then return false,'bind file incomplete' end
+        os.remove(directory..'scene-bind.txt')
+        local renamed,why=os.rename(temporary,directory..'scene-bind.txt')
+        if not renamed then return false,'bind publication failed: '..tostring(why) end
+    end
     local current,status_error=status(bind)
     local active=values[3]~=0 and values[4]~=0 and values[5]~=0
     if not current or (active and not current.ready)
         or (not active and (current.ready or current.reason~='idle')) then
-        native_ready=false
+        native_ready=false;deployment_ready=false;deployment_reason=nil;placement_retry=false;placement_retry_at=nil
         return false,status_error or current.reason
     end
     published=payload;native_ready=active and current.ready
+    deployment_reason=native_ready and current.reason or nil
     deployment_ready=native_ready and current.reason=='ready'
+    placement_retry=native_ready and current.reason=='ready_placement_retry'
+    placement_retry_at=placement_retry and now or nil
     return true
 end
 local function reset()
-    entries={};child_bindings={};selection_snapshot=nil;published=nil;published_selection=nil;selection_refreshed_at=nil;selection_refresh_error=nil;stable_token=nil;stable_count=0
+    entries={};child_bindings={};selection_snapshot=nil;published=nil;published_selection=nil;selection_refreshed_at=nil;selection_refresh_error=nil;stable_token=nil;stable_count=0;deployment_ready=false;deployment_reason=nil;placement_retry=false;placement_retry_at=nil
     if static_ready and initial and not stopped then
         local okay,problem=publish(nil,nil,nil)
         if not okay then report('waiting: '..tostring(problem)) end
@@ -463,7 +473,10 @@ local function observe()
     if not okay then report('waiting: '..tostring(problem));return end
     if native_ready and manager then
         local refreshed,why=publish_selection(world)
-        if not deployment_ready then report('card scene restrictions enabled; placement waiting for verified private script layout')
+        if placement_retry then report('card scene restrictions enabled; retrying placement hook after transient memory pressure')
+        elseif not deployment_ready then
+            if deployment_reason=='ready_confirmation_unavailable' then report('card scene restrictions enabled; placement hook unavailable; original deployment checks retained')
+            else report('card scene restrictions enabled; placement waiting for verified private script layout') end
         elseif refreshed then report('native scene candidate bound; original placement hints retained')
         else report('native scene candidate bound; panel observation waiting: '..tostring(why)) end
     else report('idle: native experiment observer has no local preview binding') end
@@ -504,4 +517,4 @@ LoopAsync(1000,function()
     end)
     return false
 end)
-log('v1.0.11 startup observer armed; scoped post-evaluation collision override; runtime scene capabilities checked; mode-specific deployment events; native VR placement preserved; card discovery='..(card_signals and 'construction signals' or 'two-second fallback')..'; steady child-check budget=4; changed-bindings-only refresh; default enabled; no shortcuts')
+log('v1.0.12 startup observer armed; scoped post-evaluation collision override; bounded hook-memory retry; runtime scene capabilities checked; mode-specific deployment events; native VR placement preserved; card discovery='..(card_signals and 'construction signals' or 'two-second fallback')..'; steady child-check budget=4; changed-bindings-only refresh; default enabled; no shortcuts')

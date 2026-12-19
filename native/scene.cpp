@@ -16,6 +16,7 @@
 extern "C" const char *FDMinHookAllocatorMode(void);
 extern "C" DWORD FDMinHookVirtualAlloc2Error(void);
 extern "C" BOOL FDMinHookReserveEarly(void* origin);
+extern "C" BOOL FDMinHookHasEarlyReserve(void);
 #endif
 #include <array>
 #include <cmath>
@@ -171,13 +172,14 @@ static void maintain_card_visual(const SelectionCard& entry) {
     if(lock!=2)visibility_to(entry.lock.pointer,2);
     if(mask!=2)visibility_to(entry.mask.pointer,2);
 }
+enum class HookInstallResult { Installed, Retryable, Failed };
 using SetLockFn=int32_t(__fastcall*)(void*,bool,bool);
 static SetLockFn original_set_lock;
 static uintptr_t selection_target;
 static char selection_error[96];
-static bool selection_failure(const char* stage,int code) {
+static HookInstallResult selection_failure(const char* stage,int code,bool retryable=false) {
     std::snprintf(selection_error,sizeof(selection_error),"selection_%s_%u",stage,static_cast<unsigned>(code));
-    error=selection_error;return false;
+    return retryable?HookInstallResult::Retryable:HookInstallResult::Failed;
 }
 static int32_t __fastcall set_lock(void* self,bool no_owned,bool experience) {
     if(GetCurrentThreadId()!=binding_thread)return original_set_lock(self,no_owned,experience);
@@ -189,8 +191,8 @@ static int32_t __fastcall set_lock(void* self,bool no_owned,bool experience) {
     if(unlocked)return -1;
     return result;
 }
-static bool install_selection() {
-    if(selection_target)return true;
+static HookInstallResult install_selection() {
+    if(selection_target)return HookInstallResult::Installed;
 #ifdef FD_SCENE_TEST
     uintptr_t target=fixture_selection_code;
 #else
@@ -237,10 +239,10 @@ static bool install_selection() {
 #endif
     auto init=MH_Initialize();if(init!=MH_OK&&init!=MH_ERROR_ALREADY_INITIALIZED)return selection_failure("initialize",init);
     auto created=MH_CreateHook(reinterpret_cast<void*>(target),reinterpret_cast<void*>(&set_lock),reinterpret_cast<void**>(&original_set_lock));
-    if(created!=MH_OK)return selection_failure("create",created);
+    if(created!=MH_OK)return selection_failure("create",created,created==MH_ERROR_MEMORY_ALLOC||created==MH_ERROR_MEMORY_PROTECT);
     auto enabled=MH_EnableHook(reinterpret_cast<void*>(target));
-    if(enabled!=MH_OK){MH_RemoveHook(reinterpret_cast<void*>(target));original_set_lock=nullptr;return selection_failure("enable",enabled);}
-    selection_target=target;return true;
+    if(enabled!=MH_OK){MH_RemoveHook(reinterpret_cast<void*>(target));original_set_lock=nullptr;return selection_failure("enable",enabled,enabled==MH_ERROR_MEMORY_ALLOC||enabled==MH_ERROR_MEMORY_PROTECT);}
+    selection_target=target;return HookInstallResult::Installed;
 }
 static void clear_card_context(uintptr_t context) {
     if(changing_visual)return;
@@ -289,6 +291,7 @@ struct DeploymentFields {
 static DeploymentFields diagnostic_fields;
 static void prepare_deployment_diagnostics() {
 #ifndef FD_SCENE_TEST
+    auto previous_net=diagnostic_net;
     diagnostic_net={};diagnostic_request=diagnostic_refusal=0;
     diagnostic_fields={};
     uint32_t controller_offset{},net_offset{};
@@ -328,7 +331,8 @@ static void prepare_deployment_diagnostics() {
             &&scene_offset<U::FObjectProperty>(cls,L"AttachParent",8,fields.attach_parent);
         if(fields.valid)diagnostic_fields=fields;
     }
-    log("DEPLOY_DIAGNOSTIC armed-v2; event-only input/movement/request snapshots; 64-event limit; no gameplay changes");
+    if(previous_net.pointer!=diagnostic_net.pointer||previous_net.serial!=diagnostic_net.serial)
+        log("DEPLOY_DIAGNOSTIC armed-v2; event-only input/movement/request snapshots; 64-event limit; no gameplay changes");
 #endif
 }
 // Read only cached local objects at a deployment event. In particular, do not
@@ -495,6 +499,30 @@ static void post(H::TCallbackIterationData<void>&,U::UObject* context,U::UFuncti
     }
     if(f==slots[Tick] && c==slots[Manager])move_free(c);
 }
+#ifndef FD_SCENE_TEST
+static unsigned reserve_attempts;
+static bool try_reserve_early(const char* stage) {
+    if(FDMinHookHasEarlyReserve())return true;
+    auto* dos=reinterpret_cast<IMAGE_DOS_HEADER*>(image);
+    if(!readable(image,sizeof(*dos)) || dos->e_magic!=IMAGE_DOS_SIGNATURE)return false;
+    auto* nt=reinterpret_cast<IMAGE_NT_HEADERS64*>(image+dos->e_lfanew);
+    if(!readable(reinterpret_cast<uintptr_t>(nt),sizeof(*nt)) || nt->Signature!=IMAGE_NT_SIGNATURE)return false;
+    ++reserve_attempts;
+    bool reserved=FDMinHookReserveEarly(reinterpret_cast<void*>(image+nt->OptionalHeader.SizeOfImage/2));
+    if(reserved || reserve_attempts==1 || reserve_attempts==8) {
+        char line[224];
+        std::snprintf(line,sizeof(line),"startup trampoline reserve=%s stage=%s attempt=%u allocator=%s allocation_error=%lu",
+            reserved?"ready":"failed",stage,reserve_attempts,FDMinHookAllocatorMode(),static_cast<unsigned long>(FDMinHookVirtualAlloc2Error()));
+        log(line);
+    }
+    return reserved;
+}
+#endif
+static unsigned confirm_attempts;
+static constexpr unsigned max_confirm_attempts=12;
+static bool selection_permanent_fail;
+static unsigned selection_attempts;
+static bool selection_fallback_logged;
 extern "C" __declspec(dllexport) int scene_init(void*) {
     if(module){status();return 0;}
     HMODULE pin{};GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,reinterpret_cast<LPCWSTR>(&scene_init),&pin);module=pin;
@@ -507,12 +535,7 @@ extern "C" __declspec(dllexport) int scene_init(void*) {
 #ifndef FD_SCENE_TEST
     // Reserve before loading a room. Scene hooks still wait for a verified
     // local binding. This call only pins one small trampoline page.
-    auto* dos=reinterpret_cast<IMAGE_DOS_HEADER*>(image);
-    auto* nt=reinterpret_cast<IMAGE_NT_HEADERS64*>(image+dos->e_lfanew);
-    if(dos->e_magic==IMAGE_DOS_SIGNATURE && nt->Signature==IMAGE_NT_SIGNATURE){
-        bool reserved=FDMinHookReserveEarly(reinterpret_cast<void*>(image+nt->OptionalHeader.SizeOfImage/2));
-        char line[192];std::snprintf(line,sizeof(line),"startup trampoline reserve=%s allocator=%s allocation_error=%lu",reserved?"ready":"failed",FDMinHookAllocatorMode(),static_cast<unsigned long>(FDMinHookVirtualAlloc2Error()));log(line);
-    }
+    try_reserve_early("init");
 #endif
     error="waiting_for_bind";status();return 0;
 }
@@ -533,24 +556,46 @@ extern "C" __declspec(dllexport) int scene_bind(void*) {
         || !parameter_layout(next[GetWidgetParent],{{0,8}}) || !parameter_layout(next[GetVisibility],{{0,1}}) || !parameter_layout(next[SetVisibility],{{0,1}})){
         restore_all_visuals();selection_cards.clear();ready=false;error="unsupported_layout";status();return 0;
     }
-    if(slots!=next){restore_all_visuals();selection_cards.clear();}
+    if(slots!=next){restore_all_visuals();selection_cards.clear();confirm_attempts=0;selection_attempts=0;}
     slots=next;
     if(!resolve_layout()){ready=false;error="unsupported_scene_fields";status();return 0;}
     actors={identity(slots[Manager]),identity(slots[Camera]),identity(slots[Pawn])};
     // Login/loading worlds must never enable a global hook without a local scene.
     if(!live(actors[0]) || !live(actors[1]) || !live(actors[2]) || !derives(slots[Manager],slots[ManagerClass])){
-        restore_all_visuals();ready=false;selection_cards.clear();error="idle";status();return 0;
+        restore_all_visuals();ready=false;selection_cards.clear();confirm_attempts=0;selection_attempts=0;error="idle";status();return 0;
     }
     binding_thread=GetCurrentThreadId();
-    if(placement_ready&&!install_confirmation()){
-        placement_ready=false;
-        log("confirmation collision capability unavailable; original deployment checks retained");
+    bool layout_placement_ready=placement_ready;
+    bool placement_retry_pending=false;
+    if(placement_ready){
+        auto confirm_result=install_confirmation();
+        if(confirm_result==HookInstallResult::Retryable && confirm_attempts<max_confirm_attempts){
+            ++confirm_attempts;
+            placement_ready=false;
+            placement_retry_pending=true;
+            if(confirm_attempts==1)log("confirmation collision hook allocation retry pending; card unlock active while retrying");
+        }else if(confirm_result!=HookInstallResult::Installed){
+            placement_ready=false;
+            log("confirmation collision capability unavailable; original deployment checks retained");
+        }else{
+            confirm_attempts=0;
+        }
     }
     prepare_deployment_diagnostics();
-    static bool selection_failed;
-    if(!selection_failed && !install_selection()){
-        log(error);selection_failed=true;
-        log("native selection detour unavailable; using exact local pose-widget state guard");
+    if(!selection_target && !selection_permanent_fail && selection_attempts<max_confirm_attempts){
+        ++selection_attempts;
+        auto sel=install_selection();
+        if(sel==HookInstallResult::Installed){
+            if(selection_fallback_logged)log("native selection detour installed after retry");
+        }else if(sel==HookInstallResult::Failed){
+            selection_permanent_fail=true;
+            log(selection_error);
+            log("native selection detour unavailable; using exact local pose-widget state guard");
+        }else if(!selection_fallback_logged){
+            selection_fallback_logged=true;
+            log(selection_error);
+            log("native selection detour retry pending; using exact local pose-widget state guard");
+        }
     }
     if(!pre_id){
         try{
@@ -560,9 +605,20 @@ extern "C" __declspec(dllexport) int scene_bind(void*) {
         }catch(...){if(pre_id)H::UnregisterCallback(pre_id);if(post_id)H::UnregisterCallback(post_id);pre_id=post_id=0;error="callback_registration_failed";status();return 0;}
         log("shared ProcessEvent callbacks registered; original signed cache and visual path retained");
     }
-    ready=true;error=placement_ready?"ready":"ready_cards_only";status();return 0;
+    ready=true;
+    if(placement_ready)error="ready";
+    else if(placement_retry_pending)error="ready_placement_retry";
+    else if(layout_placement_ready)error="ready_confirmation_unavailable";
+    else error="ready_cards_only";
+    status();return 0;
 }
-extern "C" __declspec(dllexport) int scene_probe(void*) {status();return 0;}
+extern "C" __declspec(dllexport) int scene_probe(void*) {
+#ifndef FD_SCENE_TEST
+    if(module && !FDMinHookHasEarlyReserve() && reserve_attempts<8 && std::strncmp(error,"unsupported_",12)!=0)
+        try_reserve_early("probe");
+#endif
+    status();return 0;
+}
 extern "C" __declspec(dllexport) int scene_refresh(void*) {
     if(!ready || GetCurrentThreadId()!=binding_thread)return 0;
     FILE* f=nullptr;auto path=folder+L"\\scene-selection.txt";

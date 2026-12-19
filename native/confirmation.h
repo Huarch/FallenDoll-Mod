@@ -37,19 +37,21 @@ static bool match_evaluate(uintptr_t code) {
       && load<uint32_t>(setter+0x3f)==layout.current_color;
 }
 #endif
-static bool install_confirmation() {
+static HookInstallResult install_confirmation() {
 #ifdef FD_SCENE_TEST
-    return true;
+    if(fixture_confirm_create_status==MH_ERROR_MEMORY_ALLOC||fixture_confirm_create_status==MH_ERROR_MEMORY_PROTECT)
+        return HookInstallResult::Retryable;
+    return fixture_confirm_create_status==MH_OK?HookInstallResult::Installed:HookInstallResult::Failed;
 #else
-    if(!placement_ready)return false;
+    if(!placement_ready)return HookInstallResult::Failed;
     auto* named=reinterpret_cast<U::UObject*>(slots[Manager])->GetFunctionByNameInChain(L"OnInputPlace");
     uintptr_t reflected=reinterpret_cast<uintptr_t>(named);
-    if(!object(reflected))return false;
+    if(!object(reflected))return HookInstallResult::Failed;
     uintptr_t function=load<uintptr_t>(reflected+0xe0),type=load<uintptr_t>(function+0xd0);
-    if(!readable(function,0x148)||!readable(type,0x1e8)||load<uintptr_t>(type+0x60)!=slots[ManagerClass])return false;
+    if(!readable(function,0x148)||!readable(type,0x1e8)||load<uintptr_t>(type+0x60)!=slots[ManagerClass])return HookInstallResult::Failed;
     struct Methods{uintptr_t data;int32_t num,max;};
     auto methods=load<Methods>(type+0x1d8);
-    if(methods.num<1||methods.num>512||methods.max<methods.num||methods.max>4096||!readable(methods.data,methods.num*8))return false;
+    if(methods.num<1||methods.num>512||methods.max<methods.num||methods.max>4096||!readable(methods.data,methods.num*8))return HookInstallResult::Failed;
     uintptr_t target{};unsigned matches{};
     for(int32_t i=0;i<methods.num;i++){
         uintptr_t method=load<uintptr_t>(methods.data+i*8);
@@ -58,17 +60,25 @@ static bool install_confirmation() {
         if(code==evaluate_target){target=code;++matches;continue;}
         if(match_evaluate(code)){target=code;++matches;}
     }
-    if(matches!=1){char line[128];std::snprintf(line,sizeof(line),"confirmation evaluator candidates=%u; deployment override not installed",matches);log(line);return false;}
-    if(evaluate_target)return target==evaluate_target;
-    auto initialized=MH_Initialize();if(initialized!=MH_OK&&initialized!=MH_ERROR_ALREADY_INITIALIZED)return false;
+    if(matches!=1){char line[128];std::snprintf(line,sizeof(line),"confirmation evaluator candidates=%u; deployment override not installed",matches);log(line);return HookInstallResult::Failed;}
+    if(evaluate_target)return target==evaluate_target?HookInstallResult::Installed:HookInstallResult::Failed;
+    auto initialized=MH_Initialize();if(initialized!=MH_OK&&initialized!=MH_ERROR_ALREADY_INITIALIZED)return HookInstallResult::Failed;
     auto created=MH_CreateHook(reinterpret_cast<void*>(target),reinterpret_cast<void*>(&evaluate_confirmation),reinterpret_cast<void**>(&original_evaluate));
     if(created!=MH_OK){
-        char line[192];std::snprintf(line,sizeof(line),"confirmation_create_%u allocator=%s allocation_error=%lu",static_cast<unsigned>(created),FDMinHookAllocatorMode(),static_cast<unsigned long>(FDMinHookVirtualAlloc2Error()));log(line);return false;
+        bool retryable=(created==MH_ERROR_MEMORY_ALLOC||created==MH_ERROR_MEMORY_PROTECT);
+        char line[192];std::snprintf(line,sizeof(line),"confirmation_create_%u allocator=%s allocation_error=%lu retryable=%u",
+            static_cast<unsigned>(created),FDMinHookAllocatorMode(),static_cast<unsigned long>(FDMinHookVirtualAlloc2Error()),retryable?1u:0u);
+        log(line);return retryable?HookInstallResult::Retryable:HookInstallResult::Failed;
     }
     auto enabled=MH_EnableHook(reinterpret_cast<void*>(target));
-    if(enabled!=MH_OK){MH_RemoveHook(reinterpret_cast<void*>(target));original_evaluate=nullptr;char line[96];std::snprintf(line,sizeof(line),"confirmation_enable_%u",static_cast<unsigned>(enabled));log(line);return false;}
+    if(enabled!=MH_OK){
+        MH_RemoveHook(reinterpret_cast<void*>(target));original_evaluate=nullptr;
+        bool retryable=(enabled==MH_ERROR_MEMORY_ALLOC||enabled==MH_ERROR_MEMORY_PROTECT);
+        char line[128];std::snprintf(line,sizeof(line),"confirmation_enable_%u retryable=%u",static_cast<unsigned>(enabled),retryable?1u:0u);
+        log(line);return retryable?HookInstallResult::Retryable:HookInstallResult::Failed;
+    }
     evaluate_target=target;
     char line[192];std::snprintf(line,sizeof(line),"confirmation collision result override installed; allocator=%s; local synchronous restricted-card scope only; no periodic work",FDMinHookAllocatorMode());log(line);
-    return true;
+    return HookInstallResult::Installed;
 #endif
 }

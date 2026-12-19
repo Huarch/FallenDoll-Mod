@@ -100,6 +100,7 @@ VOID UninitializeBuffer(VOID)
 {
     PMEMORY_BLOCK pBlock = g_pMemoryBlocks;
     g_pMemoryBlocks = NULL;
+    g_earlySlot = NULL;
 
     while (pBlock)
     {
@@ -335,7 +336,8 @@ LPVOID AllocateBuffer(LPVOID pOrigin)
 //-------------------------------------------------------------------------
 /* Startup-only reservation. Keeping one slot holds the 4 KiB page until exit.
  * The narrower startup window leaves margin for all targets in the image;
- * normal hook allocations retain the full rel32 window. No hook is installed. */
+ * if the +/-1 GiB band is momentarily saturated, fall back to +/-1.5 GiB
+ * (still leaving ~512 MiB margin on each side for large images). */
 BOOL FDMinHookReserveEarly(LPVOID origin)
 {
     ULONG_PTR previous;
@@ -343,7 +345,17 @@ BOOL FDMinHookReserveEarly(LPVOID origin)
     previous = g_memoryRange;
     g_memoryRange = 0x40000000;
     g_earlySlot = AllocateBuffer(origin);
+    if (g_earlySlot == NULL)
+    {
+        g_memoryRange = 0x5FFF0000;
+        g_earlySlot = AllocateBuffer(origin);
+    }
     g_memoryRange = previous;
+    return g_earlySlot != NULL;
+}
+
+BOOL FDMinHookHasEarlyReserve(void)
+{
     return g_earlySlot != NULL;
 }
 

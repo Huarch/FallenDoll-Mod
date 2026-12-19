@@ -4,9 +4,10 @@
 #include <string>
 #include <functional>
 using MH_STATUS=int;
-constexpr MH_STATUS MH_OK=0,MH_ERROR_ALREADY_INITIALIZED=1;
+constexpr MH_STATUS MH_OK=0,MH_ERROR_ALREADY_INITIALIZED=1,MH_ERROR_MEMORY_ALLOC=9,MH_ERROR_MEMORY_PROTECT=10;
 inline unsigned fixture_mh_calls;
 inline MH_STATUS fixture_mh_create_status;
+inline MH_STATUS fixture_confirm_create_status;
 inline void* fixture_set_lock_original;
 inline unsigned fixture_visibility_writes;
 inline unsigned fixture_parent_reads;
