@@ -93,7 +93,6 @@ static BOOL hidden_matches(const unsigned char *row,const FDArray *role) {
 static void read_all_hidden(void *proxy,const FDArray *role,FDArray *out,FDArray *extra) {
     ((OwnedFn)g_read_originals[3])(proxy,role,out,extra);
     if(!InterlockedCompareExchange(&g_ready,0,0) ||
-        !InterlockedCompareExchange((volatile LONG*)&g_catalogue_ready,0,0) ||
         !g_hidden_bag || !g_hidden_rows || !hidden_string_valid(role) ||
         !hidden_array_valid(out,100000) || !hidden_array_valid(extra,100000))return;
     void *bag=g_hidden_bag(proxy);

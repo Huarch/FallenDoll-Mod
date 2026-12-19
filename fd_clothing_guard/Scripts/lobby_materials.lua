@@ -42,15 +42,26 @@ function M.open(d)
                 parameters={FName('Diss_progress'),FName('Diss')}
             end
             local count=0
+            local touched={}
+            local function finish_mesh(field)
+                if touched[field] then return end
+                local mesh=read(suit,field)
+                if valid(mesh) and mesh:IsVisible() and read(mesh,'bHiddenInGame')~=true then
+                    touched[field]=true
+                    for _,parameter in ipairs(parameters) do operation(mesh,parameter,0.0) end
+                    count=count+1
+                end
+            end
             for _,part in ipairs(state.profile.parts) do
-                local field=fields[part.type]
                 -- Hidden/partial clothing states can intentionally dissolve.
                 -- Only the profile's normal-wear parts receive the fade-in end.
-                if field and (part.stat or 0)==0 then
-                    local mesh=read(suit,field)
-                    if valid(mesh) and mesh:IsVisible() and read(mesh,'bHiddenInGame')~=true then
-                        for _,parameter in ipairs(parameters) do operation(mesh,parameter,0.0) end
-                        count=count+1
+                if (part.stat or 0)==0 then
+                    if part.type==1 then
+                        -- Full suits render onto SuitUpper..SuitMisc* slots depending on DataSuit.
+                        for _,field in pairs(fields) do finish_mesh(field) end
+                    else
+                        local field=fields[part.type]
+                        if field then finish_mesh(field) end
                     end
                 end
             end

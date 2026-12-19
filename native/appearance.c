@@ -74,6 +74,10 @@ typedef struct { uint32_t active,num[4]; unsigned char rows[4][APP_LIMIT*20]; } 
 typedef struct { char magic[8],compatibility[65]; unsigned char reserved[3]; uint32_t checksum; Snapshot roles[10]; } DiskState;
 static const char kDiskSchema[65]="fd-local-appearance-v2";
 static Snapshot g_local[10];
+#define APP_EXTRA_ROLES 32
+static WCHAR g_extra_names[APP_EXTRA_ROLES][32];
+static Snapshot g_extra_local[APP_EXTRA_ROLES];
+static unsigned g_extra_count;
 static BOOL g_primary_valid;
 #ifdef FD_APPEARANCE_TEST_BUILD
 static int g_test_fail_create=-1;
@@ -81,10 +85,30 @@ static int g_test_fail_create=-1;
 static BOOL valid_array(const AppArray *a) {
     return a && a->num>=0 && a->num<=APP_LIMIT && a->max>=a->num && a->max<=100000 && (!a->num || a->data);
 }
+static BOOL valid_role_name(const AppArray *name) {
+    if(!valid_array(name) || name->num<2 || name->num>32 || ((const WCHAR*)name->data)[name->num-1])return FALSE;
+    const WCHAR *s=(const WCHAR*)name->data;
+    for(int i=0;i<name->num-1;i++) {
+        WCHAR ch=s[i];
+        if(!((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')||ch=='_'||ch=='-'))return FALSE;
+    }
+    return TRUE;
+}
 static int role_index(const AppArray *name) {
-    if(!valid_array(name) || name->num<2 || name->num>32 || ((const WCHAR*)name->data)[name->num-1])return -1;
+    if(!valid_role_name(name))return -1;
     for(unsigned i=0;i<10;i++)if((int)wcslen(kNames[i])+1==name->num && !_wcsicmp(kNames[i],name->data))return (int)i;
     return -1;
+}
+static int extra_role_index(const AppArray *name,BOOL create) {
+    if(!valid_role_name(name))return -1;
+    for(unsigned i=0;i<g_extra_count;i++) {
+        if((int)wcslen(g_extra_names[i])+1==name->num && !_wcsicmp(g_extra_names[i],name->data))return (int)i;
+    }
+    if(!create || g_extra_count>=APP_EXTRA_ROLES)return -1;
+    unsigned slot=g_extra_count++;
+    memcpy(g_extra_names[slot],name->data,(size_t)name->num*sizeof(WCHAR));
+    memset(&g_extra_local[slot],0,sizeof(g_extra_local[slot]));
+    return (int)slot;
 }
 static BOOL valid_rows(unsigned kind,const unsigned char *rows,unsigned count) {
     for(unsigned i=0;i<count;i++) {
@@ -147,16 +171,32 @@ static void app_set(void *proxy,const AppArray *name,Appearance *value) {
     (void)proxy;InterlockedIncrement64(&g_counts[0]);
     int index=role_index(name);Snapshot copy;
     /* All appearance cloud writes remain suppressed even after readiness loss. */
-    if(index<0 || !InterlockedCompareExchange(&g_ready,0,0) || !capture(value,&copy)) {InterlockedIncrement64(&g_counts[3]);log_event("BLOCKED appearance write; local capture unavailable");return;}
-    AcquireSRWLockExclusive(&g_data_lock);g_local[index]=copy;
-    BOOL saved=save_file();ReleaseSRWLockExclusive(&g_data_lock);
-    if(saved)InterlockedIncrement64(&g_counts[2]);else {InterlockedIncrement64(&g_counts[3]);log_event("Appearance retained in memory; local file write failed");}
+    if(!InterlockedCompareExchange(&g_ready,0,0) || !capture(value,&copy)) {InterlockedIncrement64(&g_counts[3]);log_event("BLOCKED appearance write; local capture unavailable");return;}
+    if(index>=0) {
+        AcquireSRWLockExclusive(&g_data_lock);g_local[index]=copy;
+        BOOL saved=save_file();ReleaseSRWLockExclusive(&g_data_lock);
+        if(saved)InterlockedIncrement64(&g_counts[2]);else {InterlockedIncrement64(&g_counts[3]);log_event("Appearance retained in memory; local file write failed");}
+        return;
+    }
+    AcquireSRWLockExclusive(&g_data_lock);
+    int extra=extra_role_index(name,TRUE);
+    if(extra>=0) g_extra_local[extra]=copy;
+    ReleaseSRWLockExclusive(&g_data_lock);
+    if(extra>=0) InterlockedIncrement64(&g_counts[2]);
+    else {InterlockedIncrement64(&g_counts[3]);log_event("BLOCKED appearance write; local capture unavailable");}
 }
 static void app_get(void *proxy,const AppArray *name,Appearance *out) {
     g_original_get(proxy,name,out);
     int index=role_index(name);Snapshot copy;
-    if(index<0 || !out || !proxy || !InterlockedCompareExchange(&g_ready,0,0) || !*(void**)((unsigned char*)proxy+0x1e8))return;
-    AcquireSRWLockShared(&g_data_lock);copy=g_local[index];ReleaseSRWLockShared(&g_data_lock);
+    if(!out || !proxy || !InterlockedCompareExchange(&g_ready,0,0) || !*(void**)((unsigned char*)proxy+0x1e8))return;
+    memset(&copy,0,sizeof(copy));
+    AcquireSRWLockShared(&g_data_lock);
+    if(index>=0) copy=g_local[index];
+    else {
+        int extra=extra_role_index(name,FALSE);
+        if(extra>=0) copy=g_extra_local[extra];
+    }
+    ReleaseSRWLockShared(&g_data_lock);
     if(!copy.active)return;
     for(unsigned k=0;k<4;k++)if(!valid_array(&out->parts[k]))return;
     for(unsigned k=0;k<4;k++) {
@@ -237,7 +277,7 @@ __declspec(dllexport) int fd_appearance_local_probe(void *lua) {
     (void)lua;AcquireSRWLockExclusive(&g_state_lock);if(batch_retry_due())install_appearance(g_install_base);check_appearance();appearance_status();ReleaseSRWLockExclusive(&g_state_lock);return 0;
 }
 #ifdef FD_APPEARANCE_TEST_BUILD
-__declspec(dllexport) void fd_app_test_configure(void *get,void *resize,const WCHAR *folder) {g_original_get=(AppearanceFn)get;g_resize=(ResizeFn)resize;memset(g_local,0,sizeof(g_local));memset((void*)g_counts,0,sizeof(g_counts));g_ready=1;g_primary_valid=FALSE;swprintf(g_folder,2048,L"%ls",folder);}
+__declspec(dllexport) void fd_app_test_configure(void *get,void *resize,const WCHAR *folder) {g_original_get=(AppearanceFn)get;g_resize=(ResizeFn)resize;memset(g_local,0,sizeof(g_local));memset(g_extra_local,0,sizeof(g_extra_local));memset(g_extra_names,0,sizeof(g_extra_names));g_extra_count=0;memset((void*)g_counts,0,sizeof(g_counts));g_ready=1;g_primary_valid=FALSE;swprintf(g_folder,2048,L"%ls",folder);}
 __declspec(dllexport) void fd_app_test_set(void *proxy,const AppArray *name,Appearance *value) {app_set(proxy,name,value);}
 __declspec(dllexport) void fd_app_test_get(void *proxy,const AppArray *name,Appearance *out) {app_get(proxy,name,out);}
 __declspec(dllexport) int fd_app_test_load(void) {memset(g_local,0,sizeof(g_local));return (g_primary_valid=load_file(L"..\\appearance-local.bin")) || load_file(L"..\\appearance-local.bin.bak");}

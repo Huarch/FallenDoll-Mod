@@ -1,5 +1,7 @@
 /* Observe only arguments already submitted to the blocked clothing writers.
- * Serialize originals through getter trampolines, never modify their storage. */
+ * Emit an ordered per-event mutation log (equip / color / save_preset) with
+ * acknowledgement-based retirement, byte-bounded export, overflow reporting,
+ * and lock-free UE getter calls so capture never deadlocks or drifts. */
 #include <stdarg.h>
 typedef struct {char *data;size_t at,capacity;BOOL okay;} FDText;
 static FDText text_new(void) {FDText t={malloc(1024),0,1024,TRUE};if(!t.data)t.okay=FALSE;else t.data[0]=0;return t;}
@@ -24,8 +26,6 @@ static char *parts_json(const FDArray *a) {
     for(int i=0;i<a->num;i++) {
         const unsigned char *row=(const unsigned char*)a->data+i*12;int32_t id=(int32_t)word(row);unsigned type=row[4],stat=word(row+8);
         if(id<0 || type>18 || stat>2 || (seen&(1u<<type))){t.okay=FALSE;break;}seen|=1u<<type;
-        /* The signed GetWornClothes emits ID=0 for absent parts, including
-         * empty upper/lower slots with a full suit. Local JSON omits them. */
         if(!id)continue;
         if(stat) text_add(&t,"%s{\"good\":%d,\"type\":%u,\"stat\":%u}",emitted++?",":"",id,type,stat);
         else text_add(&t,"%s{\"good\":%d,\"type\":%u}",emitted++?",":"",id,type);
@@ -76,43 +76,110 @@ static char *profile_json(const char *parts,const char *colors,const char *flags
     if(!parts || !colors || !flags)return NULL;
     FDText t=text_new();text_add(&t,"{\"parts\":%s,\"colors\":%s,\"flags\":%s}",parts,colors,flags);return text_finish(&t);
 }
-typedef struct {char name[128];char *original,*parts,*colors,*flags;uint64_t sequence,preset_sequence;int preset_slot;} FDCapture;
-static FDCapture g_captures[32];static unsigned g_captures_n;static uint64_t g_capture_sequence;
+
+enum { FD_MUT_EQUIP = 1, FD_MUT_COLOR = 2, FD_MUT_SAVE_PRESET = 3 };
+#define FD_MUTATION_RING 512
+#define FD_ORIGINAL_CAP 64
+#define FD_EXPORT_BYTE_BUDGET (1500 * 1024)
+
+typedef struct { char name[128]; char *original; } FDOriginalArchive;
+typedef struct {
+    uint64_t seq;
+    unsigned kind;
+    int slot;
+    char name[128];
+    char *parts;
+    char *colors;
+    char *flags;
+} FDMutation;
+
+static FDOriginalArchive g_originals_cap[FD_ORIGINAL_CAP];
+static unsigned g_originals_n;
+static FDMutation g_mutations[FD_MUTATION_RING];
+static unsigned g_mutations_head;
+static unsigned g_mutations_count;
+static uint64_t g_capture_sequence;
+static uint64_t g_capture_exported;
+static uint64_t g_capture_acked;
+static uint64_t g_capture_dropped;
 static SRWLOCK g_capture_lock=SRWLOCK_INIT;
+
 static BOOL capture_name(const FDArray *name,char out[128]) {
     if(!array_shape(name,128) || name->num<2)return FALSE;
     const WCHAR *s=name->data;if(s[name->num-1])return FALSE;
     for(int i=0;i<name->num-1;i++){if(s[i]>127 || !strchr("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-",s[i]))return FALSE;out[i]=(char)s[i];}
     out[name->num-1]=0;return TRUE;
 }
-static FDCapture *capture_entry(void *proxy,const FDArray *name,const char *ascii) {
-    for(unsigned i=0;i<g_captures_n;i++)if(!strcmp(g_captures[i].name,ascii))return &g_captures[i];
-    if(g_captures_n==32)return NULL;
+/* Acquire original cloud profile OUTSIDE g_capture_lock to eliminate reentrant lock deadlock. */
+static void ensure_original_unlocked(void *proxy,const FDArray *name,const char *ascii) {
+    AcquireSRWLockShared(&g_capture_lock);
+    BOOL exists=FALSE;
+    for(unsigned i=0;i<g_originals_n;i++) if(!strcmp(g_originals_cap[i].name,ascii)) {exists=TRUE;break;}
+    BOOL full=(g_originals_n>=FD_ORIGINAL_CAP);
+    ReleaseSRWLockShared(&g_capture_lock);
+    if(exists || full || !g_read_originals[0] || !g_read_originals[1]) return;
     FDArray worn={0};unsigned char color[24]={0};
     ((WornFn)g_read_originals[0])(proxy,&worn,name);((ColorFn)g_read_originals[1])(proxy,name,color);
     char *parts=parts_json(&worn),*colors=colors_json(color),*flags=flags_json(color);
     array_free(&worn);free_colors(color);
     char *original=profile_json(parts,colors,flags);free(parts);free(colors);free(flags);
-    if(!original)return NULL;
-    /* Current results include an existing local overlay; originals bypass it. */
-    read_worn(proxy,&worn,name);read_color(proxy,name,color);
-    parts=parts_json(&worn);colors=colors_json(color);flags=flags_json(color);array_free(&worn);free_colors(color);
-    if(!parts || !colors || !flags){free(original);free(parts);free(colors);free(flags);return NULL;}
-    FDCapture *entry=&g_captures[g_captures_n++];strcpy(entry->name,ascii);entry->original=original;
-    entry->parts=parts;entry->colors=colors;entry->flags=flags;return entry;
+    if(!original) return;
+    AcquireSRWLockExclusive(&g_capture_lock);
+    BOOL dup=FALSE;
+    for(unsigned i=0;i<g_originals_n;i++) if(!strcmp(g_originals_cap[i].name,ascii)) {dup=TRUE;break;}
+    if(!dup && g_originals_n<FD_ORIGINAL_CAP) {
+        strcpy(g_originals_cap[g_originals_n].name,ascii);
+        g_originals_cap[g_originals_n].original=original;
+        g_originals_n++;
+        original=NULL;
+    }
+    ReleaseSRWLockExclusive(&g_capture_lock);
+    free(original);
+}
+static void mutation_clear(FDMutation *m) {
+    free(m->parts);free(m->colors);free(m->flags);
+    memset(m,0,sizeof(*m));
+}
+static void retire_acked_locked(void) {
+    while(g_mutations_count>0) {
+        FDMutation *oldest=&g_mutations[g_mutations_head];
+        if(oldest->seq>g_capture_acked) break;
+        mutation_clear(oldest);
+        g_mutations_head=(g_mutations_head+1)%FD_MUTATION_RING;
+        g_mutations_count--;
+    }
+}
+static void push_mutation(unsigned kind,const char *ascii,int slot,char *parts,char *colors,char *flags) {
+    retire_acked_locked();
+    unsigned idx;
+    if(g_mutations_count<FD_MUTATION_RING) {
+        idx=(g_mutations_head+g_mutations_count)%FD_MUTATION_RING;
+        g_mutations_count++;
+    } else {
+        idx=g_mutations_head;
+        g_mutations_head=(g_mutations_head+1)%FD_MUTATION_RING;
+        if(g_mutations[idx].seq>g_capture_acked) {
+            g_capture_dropped++;
+            log_event("WARNING unacknowledged clothing capture evicted from ring; resync required");
+        }
+        mutation_clear(&g_mutations[idx]);
+    }
+    FDMutation *m=&g_mutations[idx];
+    m->seq=++g_capture_sequence;
+    m->kind=kind;
+    m->slot=slot;
+    strcpy(m->name,ascii);
+    m->parts=parts;m->colors=colors;m->flags=flags;
 }
 static void capture_change(void *proxy,const FDArray *name,const void *value,BOOL dye) {
     if(!InterlockedCompareExchange(&g_ready,0,0) || !InterlockedCompareExchange((volatile LONG*)&g_catalogue_ready,0,0) || !g_read_originals[0])return;
     char ascii[128];if(!capture_name(name,ascii))return;
     char *data=dye?colors_json(value):parts_json(value),*flags=dye?flags_json(value):NULL;
     if(!data || (dye && !flags)){free(data);free(flags);log_event("LOCAL capture rejected malformed clothing arguments; cloud call still blocked");return;}
+    ensure_original_unlocked(proxy,name,ascii);
     AcquireSRWLockExclusive(&g_capture_lock);
-    FDCapture *entry=capture_entry(proxy,name,ascii);
-    if(entry) {
-        if(dye){free(entry->colors);free(entry->flags);entry->colors=data;entry->flags=flags;}
-        else {free(entry->parts);entry->parts=data;}
-        entry->sequence=++g_capture_sequence;
-    } else {free(data);free(flags);}
+    if(dye) push_mutation(FD_MUT_COLOR,ascii,-1,NULL,data,flags);
+    else push_mutation(FD_MUT_EQUIP,ascii,-1,data,NULL,NULL);
     ReleaseSRWLockExclusive(&g_capture_lock);
 }
 static void capture_preset(void *proxy,const FDArray *name,int slot,const FDArray *parts,const void *colors) {
@@ -121,37 +188,96 @@ static void capture_preset(void *proxy,const FDArray *name,int slot,const FDArra
     char ascii[128];if(!capture_name(name,ascii))return;
     char *p=parts_json(parts),*c=colors_json(colors),*f=flags_json(colors);
     if(!p || !c || !f){free(p);free(c);free(f);return;}
+    ensure_original_unlocked(proxy,name,ascii);
     AcquireSRWLockExclusive(&g_capture_lock);
-    FDCapture *entry=capture_entry(proxy,name,ascii);
-    if(entry) {
-        free(entry->parts);free(entry->colors);free(entry->flags);
-        entry->parts=p;entry->colors=c;entry->flags=f;
-        entry->preset_slot=slot;entry->preset_sequence=entry->sequence=++g_capture_sequence;
-    } else {free(p);free(c);free(f);}
+    push_mutation(FD_MUT_SAVE_PRESET,ascii,slot,p,c,f);
     ReleaseSRWLockExclusive(&g_capture_lock);
 }
-static void write_captures(void) {
-    AcquireSRWLockShared(&g_capture_lock);BOOL available=g_captures_n!=0;ReleaseSRWLockShared(&g_capture_lock);
-    if(!available)return;
-    WCHAR file[2048],tmp[2048];char nonce[129];FILETIME created,exited,kernel,user;
-    if(!read_nonce(nonce) || !GetProcessTimes(GetCurrentProcess(),&created,&exited,&kernel,&user))return;
+/* Process-authenticated acknowledgement reader: retires consumed events from ring
+ * and preserves the process-lifetime watermark across Lua reloads. */
+static void read_capture_ack(void) {
+    WCHAR file[2048];DWORD bytes=0;FILETIME created,exited,kernel,user;
+    if(!path_for(L"capture-ack.txt",file) || !GetProcessTimes(GetCurrentProcess(),&created,&exited,&kernel,&user))return;
+    HANDLE h=CreateFileW(file,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
+    if(h==INVALID_HANDLE_VALUE)return;
+    char buf[128];BOOL ok=ReadFile(h,buf,sizeof(buf)-1,&bytes,NULL);CloseHandle(h);
+    if(!ok || bytes==0)return;
+    buf[bytes]=0;
+    ULARGE_INTEGER creation;creation.LowPart=created.dwLowDateTime;creation.HighPart=created.dwHighDateTime;
+    unsigned long pid=0;unsigned long long proc_created=0,ack_seq=0;
+    if(sscanf(buf,"%lu:%llu:%llu",&pid,&proc_created,&ack_seq)!=3)return;
+    if(pid!=(unsigned long)GetCurrentProcessId() || proc_created!=(unsigned long long)creation.QuadPart)return;
+    AcquireSRWLockExclusive(&g_capture_lock);
+    if(ack_seq>g_capture_acked && ack_seq<=g_capture_sequence) {
+        g_capture_acked=ack_seq;
+        retire_acked_locked();
+    }
+    ReleaseSRWLockExclusive(&g_capture_lock);
+}
+/* Export unacknowledged ordered mutations (byte-bounded to stay well under 2 MiB),
+ * authenticated by process identity (pid + creation time) rather than transient nonce. */
+static BOOL write_captures(uint64_t *out_exported) {
+    if(out_exported) *out_exported=0;
+    read_capture_ack();
+    WCHAR file[2048],tmp[2048];FILETIME created,exited,kernel,user;
+    if(!GetProcessTimes(GetCurrentProcess(),&created,&exited,&kernel,&user))return FALSE;
     ULARGE_INTEGER creation;creation.LowPart=created.dwLowDateTime;creation.HighPart=created.dwHighDateTime;
     AcquireSRWLockShared(&g_capture_lock);
-    FDText t=text_new();text_add(&t,"{\"schema\":1,\"pid\":%lu,\"process_created\":\"%llu\",\"nonce\":\"%s\",\"roles\":[",(unsigned long)GetCurrentProcessId(),(unsigned long long)creation.QuadPart,nonce);
-    for(unsigned i=0;i<g_captures_n;i++) {
-        FDCapture *e=&g_captures[i];char *current=profile_json(e->parts,e->colors,e->flags);
-        if(!current){t.okay=FALSE;break;}
-        text_add(&t,"%s{\"name\":\"%s\",\"sequence\":\"%llu\",\"preset_sequence\":\"%llu\",\"preset_slot\":%d,\"original\":%s,\"current\":%s}",i?",":"",e->name,(unsigned long long)e->sequence,(unsigned long long)e->preset_sequence,e->preset_slot,e->original,current);free(current);
+    BOOL available=(g_mutations_count!=0 || g_originals_n!=0);
+    if(!available) {
+        uint64_t cur=g_capture_sequence;
+        ReleaseSRWLockShared(&g_capture_lock);
+        if(out_exported) *out_exported=cur;
+        return TRUE;
     }
-    text_add(&t,"]}");ReleaseSRWLockShared(&g_capture_lock);
-    char *data=text_finish(&t);if(!data)return;
+    FDText t=text_new();
+    /* Count how many leading unacknowledged mutations fit within the byte budget. */
+    uint64_t batch_max_seq=g_capture_acked;
+    unsigned batch_count=0;
+    size_t est_bytes=512;
+    for(unsigned i=0;i<g_originals_n;i++) est_bytes+=strlen(g_originals_cap[i].name)+strlen(g_originals_cap[i].original)+16;
+    for(unsigned i=0;i<g_mutations_count;i++) {
+        const FDMutation *m=&g_mutations[(g_mutations_head+i)%FD_MUTATION_RING];
+        size_t ev_bytes=96+strlen(m->name)+(m->parts?strlen(m->parts):0)+(m->colors?strlen(m->colors):0)+(m->flags?strlen(m->flags):0);
+        if(batch_count>0 && est_bytes+ev_bytes>FD_EXPORT_BYTE_BUDGET) break;
+        est_bytes+=ev_bytes;batch_count++;batch_max_seq=m->seq;
+    }
+    text_add(&t,"{\"schema\":2,\"pid\":%lu,\"process_created\":\"%llu\",\"capture_sequence\":\"%llu\",\"acked_sequence\":\"%llu\",\"dropped\":\"%llu\",\"originals\":{",
+        (unsigned long)GetCurrentProcessId(),(unsigned long long)creation.QuadPart,
+        (unsigned long long)batch_max_seq,(unsigned long long)g_capture_acked,(unsigned long long)g_capture_dropped);
+    for(unsigned i=0;i<g_originals_n;i++) {
+        text_add(&t,"%s\"%s\":%s",i?",":"",g_originals_cap[i].name,g_originals_cap[i].original);
+    }
+    text_add(&t,"},\"events\":[");
+    for(unsigned i=0;i<batch_count;i++) {
+        const FDMutation *m=&g_mutations[(g_mutations_head+i)%FD_MUTATION_RING];
+        const char *kname=m->kind==FD_MUT_EQUIP?"equip":(m->kind==FD_MUT_COLOR?"color":"save_preset");
+        text_add(&t,"%s{\"seq\":\"%llu\",\"kind\":\"%s\",\"name\":\"%s\"",i?",":"",(unsigned long long)m->seq,kname,m->name);
+        if(m->kind==FD_MUT_SAVE_PRESET) text_add(&t,",\"slot\":%d",m->slot);
+        if(m->parts) text_add(&t,",\"parts\":%s",m->parts);
+        if(m->colors) text_add(&t,",\"colors\":%s",m->colors);
+        if(m->flags) text_add(&t,",\"flags\":%s",m->flags);
+        text_add(&t,"}");
+    }
+    text_add(&t,"]}");
+    ReleaseSRWLockShared(&g_capture_lock);
+    char *data=text_finish(&t);if(!data)return FALSE;
+    BOOL committed=FALSE;
     if(path_for(L"wardrobe-capture.json",file) && path_for(L"wardrobe-capture.json.tmp",tmp)) {
         HANDLE f=CreateFileW(tmp,GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
         if(f!=INVALID_HANDLE_VALUE) {
             DWORD written;BOOL okay=WriteFile(f,data,(DWORD)strlen(data),&written,NULL) && written==strlen(data);
-            if(okay)okay=FlushFileBuffers(f);CloseHandle(f);
-            if(okay)MoveFileExW(tmp,file,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
+            if(okay)okay=FlushFileBuffers(f);
+            CloseHandle(f);
+            if(okay && MoveFileExW(tmp,file,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) committed=TRUE;
         }
     }
     free(data);
+    if(committed) {
+        AcquireSRWLockExclusive(&g_capture_lock);
+        if(batch_max_seq>g_capture_exported) g_capture_exported=batch_max_seq;
+        ReleaseSRWLockExclusive(&g_capture_lock);
+        if(out_exported) *out_exported=batch_max_seq;
+    }
+    return committed;
 }

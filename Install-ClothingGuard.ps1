@@ -15,17 +15,17 @@ if ($root -notmatch 'Playtest' -or !(Test-Path -LiteralPath $exe) -or (!(Test-Pa
     throw 'Select the exact supported Playtest installation; use the complete package if UE4SS is not installed.'
 }
 if ([IO.Path]::GetDirectoryName($target) -ne [IO.Path]::GetFullPath($mods)) { throw 'Invalid owned Mod directory.' }
-if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $manifest.exe_sha256) {
+if ($manifest.exe_sha256 -and (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $manifest.exe_sha256) {
     throw 'Unsupported executable; nothing installed.'
 }
 $pak02 = Join-Path $root 'Paralogue\Content\Paks\Pak02.pak'
-if ((Get-FileHash -LiteralPath $pak02 -Algorithm SHA256).Hash.ToLowerInvariant() -ne $manifest.pak02_sha256) {
+if ($manifest.pak02_sha256 -and (!(Test-Path -LiteralPath $pak02) -or (Get-FileHash -LiteralPath $pak02 -Algorithm SHA256).Hash.ToLowerInvariant() -ne $manifest.pak02_sha256)) {
     throw 'Unsupported script package; nothing installed.'
 }
 if (Test-Path -LiteralPath (Join-Path $root 'Paralogue\Content\Paks\zzzzFDLocalWardrobe_100_P.pak')) {
     throw 'Remove the withdrawn signature-invalid wardrobe PAK first; nothing installed.'
 }
-$payload = @('Scripts\main.lua','Scripts\compatibility.lua','Scripts\catalogue.lua','Scripts\component_presets.lua','Scripts\notifications.lua','Scripts\json.lua','Scripts\wardrobe.lua','Scripts\dance.lua','Scripts\events.lua','Scripts\owned.lua','Scripts\controller.lua','Scripts\storage.lua','Scripts\overlay.lua','Scripts\arrays.lua','Scripts\object_cache.lua','Scripts\presets.lua','Scripts\fd_clothing_guard_v05.dll','Scripts\poses.lua','Scripts\fd_pose_unlock_v04.dll','Scripts\appearance.lua','Scripts\customization.lua','Scripts\tattoos.lua','Scripts\auto_mode.lua','Scripts\fd_appearance_local_v02.dll','LICENSE-MinHook.txt','LICENSE-json.txt')
+$payload = @('Scripts\main.lua','Scripts\compatibility.lua','Scripts\catalogue.lua','Scripts\component_presets.lua','Scripts\lobby_materials.lua','Scripts\local_experiments.lua','Scripts\fd_local_experiments_v01.dll','Scripts\notifications.lua','Scripts\json.lua','Scripts\wardrobe.lua','Scripts\suit_state.lua','Scripts\outfit_state.lua','Scripts\room_sync.lua','Scripts\dance.lua','Scripts\events.lua','Scripts\owned.lua','Scripts\controller.lua','Scripts\storage.lua','Scripts\overlay.lua','Scripts\arrays.lua','Scripts\object_cache.lua','Scripts\presets.lua','Scripts\fd_clothing_guard_v05.dll','Scripts\poses.lua','Scripts\fd_pose_unlock_v04.dll','Scripts\appearance.lua','Scripts\customization.lua','Scripts\tattoos.lua','Scripts\auto_mode.lua','Scripts\fd_appearance_local_v02.dll','LICENSE-MinHook.txt','LICENSE-json.txt')
 if (@($manifest.payload.PSObject.Properties).Count -ne $payload.Count) { throw 'Unexpected package payload.' }
 foreach ($relative in $payload) {
     $property = $manifest.payload.PSObject.Properties[$relative]
@@ -37,6 +37,11 @@ $running = @(Get-CimInstance Win32_Process -Filter "Name = 'Paralogue-Win64-Ship
 if ($running.Count -gt 0 -and !$DryRun) {
     if (!$StageForNextLaunch) { throw 'Close the game manually, or stage the new Mod with -StageForNextLaunch.' }
     if (Test-Path -LiteralPath $target) {
+        $localExpHelper = Join-Path $target 'Scripts\fd_local_experiments_v01.dll'
+        if ((Test-Path -LiteralPath $localExpHelper) -and
+            (Get-FileHash -LiteralPath $localExpHelper).Hash.ToLowerInvariant() -ne $manifest.payload.'Scripts\fd_local_experiments_v01.dll') {
+            throw 'Local experiments native DLL differs; close the game manually before updating.'
+        }
         $appearanceHelper = Join-Path $target 'Scripts\fd_appearance_local_v02.dll'
         if ((Test-Path -LiteralPath $appearanceHelper) -and
             (Get-FileHash -LiteralPath $appearanceHelper).Hash.ToLowerInvariant() -ne $manifest.payload.'Scripts\fd_appearance_local_v02.dll') {
@@ -111,5 +116,12 @@ foreach ($line in $filtered) {
 }
 if (!$inserted) { $rewritten.Add('fd_unowned_outfit : 0'); $rewritten.Add('fd_local_wardrobe : 0'); $rewritten.Add('fd_clothing_guard : 1') }
 [IO.File]::WriteAllLines($modsFile, $rewritten, [Text.UTF8Encoding]::new($false))
-Write-Output ('Staged local wardrobe, pose and role candidate. Backup: ' + $backup)
-Write-Output 'Manual next launch required. No game process or UI was controlled. The Mod is active by default after a manual restart; no Mod shortcuts.'
+if ($running.Count -gt 0 -and $StageForNextLaunch) {
+    $reloadToken = $manifest.version + ':' + (Get-Date -Format 'yyyyMMdd-HHmmss-fffffff')
+    [IO.File]::WriteAllText((Join-Path $target 'Scripts\reload-trigger.txt'), $reloadToken, [Text.UTF8Encoding]::new($false))
+    Write-Output ('Staged local wardrobe, pose and role candidate. Backup: ' + $backup)
+    Write-Output ('Hot-reload trigger written (' + $reloadToken + '). If v0.8.91+ host is already running, Lua updates apply automatically within ~2 seconds; otherwise restart the game once.')
+} else {
+    Write-Output ('Staged local wardrobe, pose and role candidate. Backup: ' + $backup)
+    Write-Output 'Manual next launch required. No game process or UI was controlled. The Mod is active by default after a manual restart; no Mod shortcuts.'
+}

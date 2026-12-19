@@ -60,12 +60,13 @@ def native_save(slot, good, stat, expanded=False):
     dll.fd_capture_test_save(None, c.byref(name), slot, c.byref(parts), None, colors)
     dll.fd_capture_test_flush()
     data = json.loads((folder / 'wardrobe-capture.json').read_text())
-    entry = data['roles'][0]
-    assert entry['preset_slot'] == slot and entry['preset_sequence'] == entry['sequence']
-    assert entry['current']['parts'] == expected
-    assert entry['current']['flags']['ApplyColorToAll'] is True
+    assert data['schema'] == 2
+    ev = data['events'][-1]
+    assert ev['kind'] == 'save_preset' and ev['slot'] == slot
+    assert ev['parts'] == expected
+    assert ev['flags']['ApplyColorToAll'] is True
     assert raw.raw[:len(payload)] == payload
-    return {k: data[k] for k in ('pid', 'process_created', 'nonce')}
+    return {'pid': data['pid'], 'process_created': data['process_created'], 'nonce': nonce}
 
 lua = LuaRuntime(unpack_returned_tuples=True)
 lua.globals().directory = str(ROOT / 'fd_clothing_guard/Scripts') + '/'
@@ -86,6 +87,7 @@ world=object();ui=object({CurrRole=0,Btn_Save=object(),Btn_Reset=object()})
 costume=object({UICostume=ui,CheckedSlotIndex=0})
 manager=object({CostumeCom=costume,Character=object(),IsActived=true,CharacterUIIsOpened=true})
 hall=object({previewCharacterManager=manager,DisplayedRole={ID=0}})
+hall.GetFullName=function()return 'A_ChangeRoomManager /Game/Core/Map/Title.Title:PersistentLevel.A_ChangeRoomManager_1' end
 ui.GetWorld=function()return object()end
 proxy=object({GetAllRoles=function()return {{ID=0,Name='Alet'}}end})
 FindAllOf=function(class)if class=='RolesSystemProxy'then return {proxy}end return {}end
@@ -139,34 +141,61 @@ assert(applies==3,'maintenance replayed a loaded outfit')
 local notice_count=notices.save
 assert(adapter.action('save',ui,ui.Btn_Save,status))
 assert(notices.save==notice_count,'stale capture reported save success')
-assert(overlay.preset_capture({nonce='stale',pid=status.pid,process_created=status.process_created},'Alet',2)==nil)
+assert(overlay.preset_capture({nonce='stale',pid=status.pid+1,process_created=status.process_created},'Alet',2)==nil)
 assert(overlay.preset_capture(status,'Ada',2)==nil)
-assert(overlay.preset_capture(status,'Alet',0)==nil)
+assert(overlay.preset_capture(status,'Alet',0)~=nil) -- schema v2 preserves earlier slot saves across later edits!
 assert(storage.get('role-id:0',0).parts[1].good==501)
 manager.CharacterUIIsOpened=false
 assert(adapter.action('save',ui,ui.Btn_Save,status))
 assert(notices.save==notice_count,'closed wardrobe saved data')
--- Simulate a new adapter at login while the persistent wardrobe UI still has
--- a stale role and is closed. Restore from the native lobby identity only.
-local suit=object({InitSuitCompleted=true})
+-- Simulate a new adapter at login/lobby re-entry while the wardrobe is closed
+-- and manager.Wear is unpopulated:
+-- 1) Never call A_PreviewCharacterManager:OnRolePresetEquipped with empty Wear (strips character naked!).
+-- 2) If DisplayState already matches local outfit (loaded natively via GetRoleWornClothes), mark matched without rebuild.
+-- 3) If DisplayState mismatches while closed in Lobby, trigger safe A_ChangeRoomManager:StartChangeCharacter_Delayed ONCE.
+-- 4) Once Wardrobe opens and Wear.ClothingList is populated, mismatched preview applies OnRolePresetEquipped cleanly.
+local suit_state_mod=dofile(directory..'suit_state.lua').open(dofile(directory..'arrays.lua'),log)
+local suit=object({InitSuitCompleted=true,DisplayState={State={
+    CurrentSuitID=0,
+    DIYState={UpperID=639,Misc7ID=601,Misc8ID=602},
+    DataDressState={UpperState=1,Misc7State=2,Misc8State=2},
+    Special={},
+},ClothColors={ApplyColorToAll=true,ApplyGlossinessToAll=false,CustomClothColor=false}}})
+local rebuilds=0
+local rebuild_op=setmetatable(object(),{__call=function(_,h) assert(h==hall);rebuilds=rebuilds+1 end})
+local orig_find=StaticFindObject
+StaticFindObject=function(path)
+    if path=='/Script/Angelscript.A_ChangeRoomManager:StartChangeCharacter_Delayed' then return rebuild_op end
+    return orig_find(path)
+end
 local deps={objects={find=function(class)
     if class=='A_ChangeRoomManager'then return {hall}end
     return {}
 end},storage=storage,overlay=overlay,publish=function()overlay.invalidate();overlay.refresh()end,
-    notifications=notifications,presets={apply=function()end},log=function(s)logs[#logs+1]=s end,
-    guarded=function()return true,status end,suit_component=function()return suit end}
+    notifications=notifications,presets={apply=function()end},arrays=dofile(directory..'arrays.lua'),
+    log=function(s)logs[#logs+1]=s end,guarded=function()return true,status end,
+    suit_component=function()return suit end,suit_matches=suit_state_mod.matches_profile}
 local restarted=dofile(directory..'component_presets.lua').open(deps)
-manager.IsActived=false;ui.CurrRole=999
+manager.IsActived=false;manager.CharacterUIIsOpened=false;manager.Wear=nil;ui.CurrRole=999
 local before=applies
+-- Case A: Lobby spawned with matching local outfit via native overlay -> zero OnRolePresetEquipped, zero rebuild!
 assert(restarted.restore_ready(manager))
-assert(applies==before+1 and storage.get('role-id:0').parts[1].good==639)
+assert(applies==before and rebuilds==0,'matching closed lobby must not call OnRolePresetEquipped or rebuild')
 for _=1,5 do restarted.tick(events)end
-assert(applies==before+1,'login restore repeated during idle maintenance')
+assert(applies==before and rebuilds==0,'login restore repeated during idle maintenance')
+-- Case B: New actor spawned with stale/cloud outfit while closed and Wear empty -> safe StartChangeCharacter_Delayed ONCE, NEVER OnRolePresetEquipped!
 manager.Character=object();suit.InitSuitCompleted=false
-assert(not restarted.restore_ready(manager) and applies==before+1)
+assert(not restarted.restore_ready(manager) and applies==before and rebuilds==0)
 suit.InitSuitCompleted=true
-assert(restarted.restore_ready(manager) and applies==before+2)
-assert(restarted.restore_ready(manager) and applies==before+2)
+suit.DisplayState.State.DIYState.UpperID=999
+assert(restarted.restore_ready(manager) and applies==before and rebuilds==1,'closed lobby mismatch must use StartChangeCharacter_Delayed, never empty-Wear OnRolePresetEquipped')
+assert(not restarted.restore_ready(manager) and applies==before and rebuilds==1,'closed lobby mismatch must not loop rebuilds on same actor/rev')
+-- Case C: Wardrobe opens and populates manager.Wear.ClothingList -> OnRolePresetEquipped is now safe and applies once!
+manager.CharacterUIIsOpened=true;manager.IsActived=true;ui.CurrRole=0
+manager.Wear=object({ClothingList={{id=639}}})
+assert(restarted.restore_ready(manager) and applies==before+1)
+assert(restarted.restore_ready(manager) and applies==before+1)
+StaticFindObject=orig_find
 
 ''')
 print('PASS: exact native preset arguments including 18-row input and new parts 17/18; all three local slots save/load; naked and dress states retained; notices follow commits; stale/wrong-role/wrong-slot rejected; cooldown released; no idle outfit replay')

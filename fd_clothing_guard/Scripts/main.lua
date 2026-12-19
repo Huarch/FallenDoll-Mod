@@ -149,7 +149,7 @@ local function report(status,error)
         text=string.format('four native guards active; blocked equip=%d color=%d save_preset=%d equip_preset=%d',
             counts.ClothesEquip or 0,counts.ClothesModifyColor or 0,counts.ClothesSavePreset or 0,counts.ClothesEquipPreset or 0)
         local reads=status.reads or {}
-        text=text..string.format('; read overlays roles=%d worn=%d color=%d owned=%d',status.read_overlay_roles or 0,reads.worn or 0,reads.color or 0,reads.owned or 0)
+        text=text..string.format('; read overlays roles=%d worn=%d color=%d owned=%d all_owned=%d',status.read_overlay_roles or 0,reads.worn or 0,reads.color or 0,reads.owned or 0,reads.all_owned or 0)
     end
     if text~=last_status then last_status=text;log(text) end
 end
@@ -174,14 +174,37 @@ local function guarded(mode)
     cached_status=current;published_payload=overlay_payload
     return current and current.ready==true,current
 end
-local notifications=dofile(directory..'notifications.lua').open(log)
+local notifications=dofile(directory..'notifications.lua').open(log,directory)
+if notifications.set_process and status then notifications.set_process(status.pid,status.process_created) end
+_G.FD_CLOTHING_RUNTIME_GEN=(_G.FD_CLOTHING_RUNTIME_GEN or 0)+1
 local wardrobe,attempted_local
+local local_experiments_started=false
+local reloadable_modules={
+    'events.lua','notifications.lua','suit_state.lua','outfit_state.lua','storage.lua',
+    'overlay.lua','presets.lua','owned.lua','controller.lua','component_presets.lua',
+    'lobby_materials.lua','room_sync.lua','dance.lua','wardrobe.lua','catalogue.lua',
+    'poses.lua','appearance.lua','customization.lua','tattoos.lua','auto_mode.lua',
+}
+local function read_reload_token()
+    local f=io.open(directory..'reload-trigger.txt','rb')
+    if not f then return nil end
+    local raw=f:read(128);f:close()
+    if type(raw)~='string' or #raw==0 then return nil end
+    return raw:gsub('%s+$','')
+end
+local last_reload_token=read_reload_token()
 local unlocks={tick=function() end}
 local appearance={tick=function() end}
 local auto_mode={tick=function() end}
 local pending,running=false,false
 local pending_at,queue_generation=0,0
-local function queue(callback)
+local pending_jobs={wardrobe=false,discover=false,reasons={},catalogue=false,auto=false,state_panels=false,callbacks={}}
+local function has_pending_jobs()
+    return pending_jobs.wardrobe or pending_jobs.discover or #pending_jobs.reasons>0
+        or pending_jobs.catalogue or pending_jobs.auto or pending_jobs.state_panels
+        or #pending_jobs.callbacks>0
+end
+local function flush_queue()
     local now=os.time()
     if pending then
         if running then return end
@@ -193,48 +216,82 @@ local function queue(callback)
     pending_at=now
     pending=true
     local queued,queue_error=pcall(ExecuteInGameThread,function()
-        -- A delayed callback from an expired queue must not replay restores.
         if generation~=queue_generation then return end
         running=true
-        local worked,problem=xpcall(callback,debug.traceback)
+        local jobs=pending_jobs
+        pending_jobs={wardrobe=false,discover=false,reasons={},catalogue=false,auto=false,state_panels=false,callbacks={}}
+        local function safe(label,fn)
+            local worked,problem=xpcall(fn,debug.traceback)
+            if not worked then log('local '..label..' error; disk save kept: '..tostring(problem)) end
+        end
+        for _,cb in ipairs(jobs.callbacks) do safe('callback',cb) end
+        if (jobs.catalogue or jobs.wardrobe) and wardrobe and not pose_catalogue_complete then
+            safe('catalogue',function()
+                unlocks.tick()
+                pose_catalogue_complete=unlocks.ready~=nil and unlocks.ready()
+            end)
+        end
+        if jobs.state_panels and wardrobe and wardrobe.bind_state_panels then
+            safe('state-panels',function() wardrobe.bind_state_panels() end)
+        end
+        if jobs.discover and wardrobe and wardrobe.discover then
+            safe('discover',function() wardrobe.discover() end)
+        end
+        if wardrobe and wardrobe.invalidate then
+            for _,reason in ipairs(jobs.reasons) do
+                safe('invalidate',function() wardrobe.invalidate(reason) end)
+            end
+        end
+        if jobs.wardrobe and wardrobe then
+            safe('wardrobe',function() wardrobe.tick() end)
+            safe('appearance',function() appearance.tick() end)
+            safe('auto-mode',function() auto_mode.tick() end)
+        elseif jobs.auto then
+            safe('auto-mode',function() auto_mode.tick() end)
+        end
+        if wardrobe and (jobs.wardrobe or jobs.catalogue) then
+            safe('notifications',function()
+                notifications.tick(isolation_ready and unlocks.ready~=nil and unlocks.ready()
+                    and appearance.ready~=nil and appearance.ready())
+            end)
+        end
         running=false
         pending=false
-        if not worked then log('local wardrobe error; disk save kept: '..tostring(problem)) end
+        if has_pending_jobs() then flush_queue() end
     end)
     if not queued then pending=false;log('game thread queue failed: '..tostring(queue_error)) end
 end
+local function queue(callback)
+    if type(callback)=='function' then pending_jobs.callbacks[#pending_jobs.callbacks+1]=callback end
+    flush_queue()
+end
 wake_local=function(reason,discover)
-    queue(function()
-        if not wardrobe then return end
-        if discover and wardrobe.discover then wardrobe.discover() end
-        if reason and wardrobe.invalidate then wardrobe.invalidate(reason) end
-        wardrobe.tick()
-        appearance.tick()
-        auto_mode.tick()
-        notifications.tick(isolation_ready and unlocks.ready~=nil and unlocks.ready()
-            and appearance.ready~=nil and appearance.ready())
-    end)
+    pending_jobs.wardrobe=true
+    if discover then pending_jobs.discover=true end
+    if reason then pending_jobs.reasons[#pending_jobs.reasons+1]=reason end
+    flush_queue()
 end
 wake_catalogue=function()
     if pose_catalogue_complete then return end
-    queue(function()
-        if wardrobe and not pose_catalogue_complete then
-            unlocks.tick()
-            pose_catalogue_complete=unlocks.ready~=nil and unlocks.ready()
-            notifications.tick(isolation_ready and unlocks.ready~=nil and unlocks.ready()
-                and appearance.ready~=nil and appearance.ready())
-        end
-    end)
+    pending_jobs.catalogue=true
+    flush_queue()
 end
 wake_auto=function()
-    queue(function() auto_mode.tick() end)
+    pending_jobs.auto=true
+    flush_queue()
 end
 wake_state_panels=function()
-    queue(function() if wardrobe and wardrobe.bind_state_panels then wardrobe.bind_state_panels() end end)
+    pending_jobs.state_panels=true
+    flush_queue()
 end
-local function start_local()
-    if attempted_local then return end
-    attempted_local=true
+local function open_local_modules(is_reload)
+    if is_reload then
+        local fresh_notice=dofile(directory..'notifications.lua').open(log,directory)
+        if fresh_notice.set_process and cached_status then
+            fresh_notice.set_process(cached_status.pid,cached_status.process_created)
+        end
+        notifications=fresh_notice
+    end
     local okay,result=pcall(function()
         return dofile(directory..'wardrobe.lua').open(directory,json,guarded,log,function(payload) overlay_payload=payload end,notifications,
             function()
@@ -246,26 +303,70 @@ local function start_local()
                 settle_wakes()
             end)
     end)
-    if not okay then log('local wardrobe unavailable; native guard remains active: '..tostring(result));return end
+    if not okay then log('local wardrobe unavailable; native guard remains active: '..tostring(result));return false end
     wardrobe=result
     -- Native isolation can become ready after login or after the wardrobe was
     -- constructed. Process existing objects immediately instead of waiting
     -- for another window construction or the ten-second recovery pass.
-    if wardrobe.invalidate then wardrobe.invalidate('local modules ready') else settle_wakes() end
+    if wardrobe.invalidate then wardrobe.invalidate(is_reload and 'hot reload' or 'local modules ready') else settle_wakes() end
     local unlock_ok,unlock_controller=pcall(function() return dofile(directory..'poses.lua').open(directory,json,log,pose_catalogue_discovery) end)
     if unlock_ok then unlocks=unlock_controller else log('pose/role candidate unavailable: '..tostring(unlock_controller)) end
     pose_catalogue_complete=unlocks.ready~=nil and unlocks.ready()
-    local play_ok,play_error=pcall(function()
-        return dofile(directory..'local_experiments.lua').open(directory,log)
-    end)
-    if not play_ok then log('local experiment playback unavailable: '..tostring(play_error)) end
+    if not local_experiments_started then
+        local play_ok,play_error=pcall(function()
+            return dofile(directory..'local_experiments.lua').open(directory,log)
+        end)
+        if play_ok then local_experiments_started=true
+        else log('local experiment playback unavailable: '..tostring(play_error)) end
+    end
     local appearance_ok,appearance_controller=pcall(function() return dofile(directory..'appearance.lua').open(directory,json,log,settings_discovery) end)
     if appearance_ok then appearance=appearance_controller else log('appearance candidate unavailable: '..tostring(appearance_controller)) end
     local auto_ok,auto_controller=pcall(function()
         return dofile(directory..'auto_mode.lua').open(directory,log,function() return guarded('cached') end,auto_discovery)
     end)
     if auto_ok then auto_mode=auto_controller;auto_mode.tick() else log('automatic-mode local UI unavailable: '..tostring(auto_controller)) end
-    log('v0.8.83 candidate loaded; temporary local experiment stats enabled; clothing source result-copy visibility enabled; Alet lobby material completion bound to original effect; hidden clothing catalogue result copies enabled; lobby reactivation restores after the original ready event; native clothing/appearance/pose entries refreshed for the 2026-11-29 installed client; unowned experiment deferred local replication replies and original action notifications; empty behavior delegates accepted; owned network path retained; customization string guard and local wardrobe retained; event-driven playback, recovery=10s; settings discovery='..(settings_discovery and 'construction signals' or 'viewport/poll fallback'))
+    return true
+end
+local function start_local()
+    if attempted_local then return end
+    attempted_local=true
+    if not open_local_modules(false) then return end
+    log('v0.8.92 candidate loaded; zero-spike steady-state idle (no 10s GameThread disk/DLL/FindAllOf spikes) + in-process Lua hot-reload + in-room UI_InGame_Costume preset save/load + safe Lobby projection + U_TopTipQueue room-toast silencing; single per-role outfit authority (outfit_state.lua) + schema v2 ordered native mutation stream; startup-only single process notification; settings discovery='..(settings_discovery and 'construction signals' or 'viewport/poll fallback'))
+end
+local function reload_local(reason)
+    if not attempted_local or not isolation_ready then return false end
+    for _,name in ipairs(reloadable_modules) do
+        local chunk,err=loadfile(directory..name)
+        if not chunk then
+            log('HOT RELOAD ABORTED ('..name..' parse error); previous runtime kept: '..tostring(err))
+            return false
+        end
+    end
+    local prev_wardrobe,prev_notifications,prev_unlocks,prev_appearance,prev_auto=
+        wardrobe,notifications,unlocks,appearance,auto_mode
+    local prev_gen=_G.FD_CLOTHING_RUNTIME_GEN or 0
+    _G.FD_CLOTHING_RUNTIME_GEN=prev_gen+1
+    local ok_reset,reset_err=pcall(function() dofile(directory..'events.lua').reset(log) end)
+    if not ok_reset then
+        _G.FD_CLOTHING_RUNTIME_GEN=prev_gen
+        log('HOT RELOAD ABORTED (event hub reset failed): '..tostring(reset_err))
+        return false
+    end
+    if not open_local_modules(true) then
+        wardrobe,notifications,unlocks,appearance,auto_mode=
+            prev_wardrobe,prev_notifications,prev_unlocks,prev_appearance,prev_auto
+        log('HOT RELOAD FAILED; restored previous references')
+        return false
+    end
+    if wardrobe.discover then pcall(wardrobe.discover) end
+    pcall(wardrobe.tick)
+    pcall(appearance.tick,true)
+    pcall(auto_mode.tick)
+    log('HOT RELOAD COMPLETE gen='..tostring(_G.FD_CLOTHING_RUNTIME_GEN)..' reason='..tostring(reason or 'trigger'))
+    return true
+end
+_G.FD_CLOTHING_HOT_RELOAD=function(reason)
+    queue(function() reload_local(reason or 'manual') end)
 end
 if status.ready~=true then
     log('POSE/ROLE not initialized for this process: waiting for verified clothing isolation; previous pose-response files are stale')
@@ -298,10 +399,18 @@ if startup_retry_active then
         return startup_retry_done
     end)
 end
--- Ten-second recovery only. Save/load and normal wardrobe work are driven by
--- delegates and construction/lifecycle events, so idle gameplay does not get
--- a 0.5 s or 1 s game-thread callback.
+-- Ten-second recovery ONLY when startup/transitions are not yet settled.
+-- In steady-state idle (all guards ready, 636-card catalogue loaded, startup toast done,
+-- wardrobe closed, no unsettled transitions), return immediately OFF GameThread so zero
+-- disk I/O, DLL probes, or FindAllOf scans ever cause frame-time spikes (LookAt/physics resets).
 LoopAsync(10000,function()
+    if wardrobe and isolation_ready and pose_catalogue_complete
+        and appearance.ready~=nil and appearance.ready()
+        and (not notifications.is_idle or notifications.is_idle())
+        and (not wardrobe.is_idle or wardrobe.is_idle())
+        and overlay_payload==published_payload then
+        return false
+    end
     queue(function()
         if not wardrobe then
             if startup_retry_active and not startup_retry_done then return end
@@ -309,14 +418,27 @@ LoopAsync(10000,function()
             if ready then start_local() end
             if not wardrobe then return end
         end
-        unlocks.tick()
-        pose_catalogue_complete=unlocks.ready~=nil and unlocks.ready()
+        if not pose_catalogue_complete then
+            unlocks.tick()
+            pose_catalogue_complete=unlocks.ready~=nil and unlocks.ready()
+        end
         wardrobe.tick()
-        appearance.tick(true)
+        appearance.tick(false)
         auto_mode.tick()
         notifications.tick(isolation_ready and unlocks.ready~=nil and unlocks.ready()
             and appearance.ready~=nil and appearance.ready())
     end)
     return false
 end)
+-- Lightweight off-game-thread hot-reload trigger watcher (file read only; zero UE calls when unchanged).
+if type(LoopAsync)=='function' then
+    LoopAsync(1500,function()
+        local token=read_reload_token()
+        if token and token~=last_reload_token then
+            last_reload_token=token
+            queue(function() reload_local(token) end)
+        end
+        return false
+    end)
+end
 log('startup observer armed; local mutations wait for verified guards; no shortcuts')

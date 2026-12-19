@@ -2,7 +2,7 @@
 -- clothing overlays. Temporarily supply this local dancer's clothing to that
 -- visual-only initializer, restoring the room copy before returning to UE.
 local M={}
-function M.open(log,guarded,arrays,component_for,source_for)
+function M.open(log,guarded,arrays,component_for,source_for,revision_for)
     local pending,applied
     local function waiting(reason)
         if pending and pending.reason~=reason then
@@ -69,7 +69,8 @@ function M.open(log,guarded,arrays,component_for,source_for)
         if not same(system:GetWorld(),manager:GetWorld()) then return waiting('dance manager/system world differs') end
         local actor=system.Character
         if not valid(actor) then return waiting('dance character not created') end
-        local token=tostring(system:GetAddress())..'|'..tostring(actor:GetAddress())
+        local rev=revision_for and revision_for(system.CurrentRole) or 0
+        local token=tostring(system:GetAddress())..'|'..tostring(actor:GetAddress())..'|r'..tostring(system.CurrentRole)..'|rev:'..tostring(rev)
         if applied==token then return true end
         if not guarded() then return waiting('clothing isolation not ready') end
         local source,source_reason=source_for(manager,system.CurrentRole)
@@ -78,8 +79,16 @@ function M.open(log,guarded,arrays,component_for,source_for)
         local component=component_for(nil,source)
         if not valid(component) then return waiting('operating avatar suit component unavailable') end
         if component.InitSuitCompleted~=true then return waiting('operating avatar suit not initialized') end
-        if component.Character~=system.CurrentRole then
-            return waiting('suit role='..tostring(component.Character)..' dance role='..tostring(system.CurrentRole))
+        local function read(object,key)
+            local ok,v=pcall(function() return object[key] end)
+            if ok then return v end
+        end
+        local display=read(component,'DisplayState')
+        local color_holder=read(component,'DisplayClothColors')
+        local comp_char=display and read(display,'Character')
+        if type(comp_char)~='number' then comp_char=read(component,'Character') end
+        if comp_char~=system.CurrentRole then
+            return waiting('suit role='..tostring(comp_char)..' dance role='..tostring(system.CurrentRole))
         end
         local library=StaticFindObject('/Script/Engine.Default__GameplayStatics')
         local getter=StaticFindObject('/Script/Engine.GameplayStatics:GetGameState')
@@ -97,9 +106,12 @@ function M.open(log,guarded,arrays,component_for,source_for)
         if count~=1 then return waiting('room clothing matches='..tostring(count)..' player='..tostring(system.PlayerId)
             ..' role='..tostring(system.CurrentRole)) end
         local original=read_setting(row)
-        local current={SuitId=scalar(component.CurrentSuitID),DIYState=fields(component.DIYState,diy),
-            SuitState=fields(component.DataDressState,dress),Colors=colors(component.CurrentSuitColorCustomData)}
-        for _,key in ipairs(flags) do assert(type(component[key])=='boolean');current[key]=component[key] end
+        local suit_source=display and type(read(display,'CurrentSuitID'))=='number' and display or component
+        local color_source=color_holder and type(read(color_holder,'ApplyColorToAll'))=='boolean' and color_holder or component
+        local color_rows=color_source==color_holder and color_holder.Current or component.CurrentSuitColorCustomData
+        local current={SuitId=scalar(suit_source.CurrentSuitID),DIYState=fields(suit_source.DIYState,diy),
+            SuitState=fields(suit_source.DataDressState,dress),Colors=colors(color_rows)}
+        for _,key in ipairs(flags) do assert(type(color_source[key])=='boolean');current[key]=color_source[key] end
         -- No network, task, currency, ownership or favor writer is invoked.
         -- Exact signed Init -> CreateCharacter -> RefreshCharacter -> PlayFormStart
         -- is a local visual rebuild. Its room inputs are borrowed synchronously.
@@ -113,13 +125,13 @@ function M.open(log,guarded,arrays,component_for,source_for)
         assert(equal(read_setting(row),original),'dance room copy rollback did not match')
         if not okay then error(problem) end
         assert(valid(system.Character),'dance visual rebuild has no character')
-        applied=tostring(system:GetAddress())..'|'..tostring(system.Character:GetAddress())
+        applied=tostring(system:GetAddress())..'|'..tostring(system.Character:GetAddress())..'|r'..tostring(system.CurrentRole)..'|rev:'..tostring(rev)
         log('LOCAL DANCE OUTFIT rebuilt role-id:'..tostring(system.CurrentRole)..'; room clothing copy restored; visual verification pending')
         return true
     end
     return {request=function(manager)
         pending=valid(manager) and {manager=manager,attempts=0} or nil;applied=nil
-    end,reset=function() pending=nil;applied=nil end,tick=function()
+    end,reset=function() pending=nil;applied=nil end,is_idle=function() return pending==nil end,tick=function()
         if not pending then return end
         local item=pending;item.attempts=item.attempts+1
         local okay,done=pcall(attempt,item.manager)

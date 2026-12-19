@@ -136,6 +136,7 @@ function M.open(log,directory,verify,settings_discovery)
         if type(hall)~='boolean' then return false end
         local world=ui:GetWorld()
         if not valid(world) then return false end
+        local managers={}
         for _,binding in ipairs(bindings) do
             local manager=binding.Object
             if not valid(manager) then return false end
@@ -149,23 +150,83 @@ function M.open(log,directory,verify,settings_discovery)
                 class=class:GetSuperStruct()
             end
             if not matched then return false end
+            local manager_world=manager:GetWorld()
+            if not valid(manager_world) or manager_world:GetAddress()~=world:GetAddress() then return false end
             local owner=read(manager,hall and 'WidgetCharacter' or 'NewWidget')
             local owned=valid(owner) and read(owner,'UI_InGame_ColorSetting') or nil
-            local manager_world=manager:GetWorld()
-            if not valid(owned) or owned:GetAddress()~=ui:GetAddress()
-                or not valid(manager_world) or manager_world:GetAddress()~=world:GetAddress() then return false end
+            local exact_owner=valid(owned) and owned:GetAddress()==ui:GetAddress()
+            -- Playtest 0.9.1+ WBP_Character_Main hosts UI_InGame_ColorSetting under
+            -- a component-managed preview without populating legacy WidgetCharacter.
+            local modern_hall=hall and not valid(owner) and valid(read(manager,'CostumeCom'))
+                and ui:GetFullName():find('WBP_Character_',1,true)~=nil
+            if not exact_owner and not modern_hall then return false end
+            managers[#managers+1]=manager
         end
-        return true
+        return true,managers,hall
+    end
+    local function manager_role_name(managers,hall,world)
+        for _,manager in ipairs(managers or {}) do
+            local current
+            if hall then
+                local character=read(manager,'Character')
+                local com=valid(character) and (read(character,'CachedSuitCom') or read(character,'AC_Suit'))
+                if valid(com) then current=read(com,'Data') end
+            else
+                current=read(manager,'CurrentSelectFemaleData')
+            end
+            local resolved=current and role_name(read(current,'Name'))
+            if resolved and #resolved>0 then return resolved end
+        end
+        if hall and valid(world) and type(FindAllOf)=='function' then
+            local ok,halls=pcall(FindAllOf,'A_ChangeRoomManager')
+            if ok and type(halls)=='table' then
+                for _,room in pairs(halls) do
+                    if valid(room) and not room:GetFullName():find('Default__',1,true)
+                        and valid(room:GetWorld()) and room:GetWorld():GetAddress()==world:GetAddress() then
+                        local displayed=read(room,'DisplayedRole')
+                        local resolved=displayed and role_name(read(displayed,'Name'))
+                        if resolved and #resolved>0 then return resolved end
+                    end
+                end
+            end
+        end
+    end
+    local enum_names_loaded=false
+    local function supported_role(name)
+        local key=name:lower()
+        if names[key] then return true end
+        if not enum_names_loaded and type(StaticFindObject)=='function' then
+            enum_names_loaded=true
+            for _,path in ipairs({'/Script/Paralogue.E_EnumAvatarCharacter','/Script/Angelscript.E_EnumAvatarCharacter'}) do
+                local ok,enum=pcall(StaticFindObject,path)
+                if ok and valid(enum) then
+                    for id=0,63 do
+                        local ok_n,raw=pcall(function() return enum:GetNameByValue(id) end)
+                        local s=ok_n and role_name(raw)
+                        s=s and s:match('([^:]+)$')
+                        if not s or s=='None' or s:match('_MAX$') then break end
+                        names[s:lower()]=true
+                    end
+                    break
+                end
+            end
+        end
+        return names[key]==true
     end
     apply=function(ui)
-        if not valid(ui) or ui:GetFullName():find('Default__',1,true) or not is_visible(ui) then return end
+        if not valid(ui) then return end
+        local full=ui:GetFullName()
+        if full:find('Default__',1,true) or (full:find('/Game/',1,true) and full:find(':WidgetTree.',1,true))
+            or not is_visible(ui) then return end
         local data=read(ui,read(ui,'InHall')==true and 'CustomData' or 'FemaleData')
         local raw=data and read(data,'Name')
         local name=role_name(raw)
         if not name or #name==0 then
-            if not owned_settings(ui) then waiting(ui,'active role name unavailable and original settings manager not ready; value type='..type(raw));return end
-            name=nil
-        elseif not names[name:lower()] then waiting(ui,'active role is not in the supported catalogue');return end
+            local verified,managers,hall=owned_settings(ui)
+            if not verified then waiting(ui,'active role name unavailable and original settings manager not ready; value type='..type(raw));return end
+            name=manager_role_name(managers,hall,ui:GetWorld())
+            if name and not supported_role(name) then name=nil end
+        elseif not supported_role(name) then waiting(ui,'active role is not in the supported catalogue');return end
         reasons[ui:GetAddress()]=nil
         for _,key in ipairs({'Button_HairColor','WBP_RefreshHair','Button_HighlightColor','WBP_RefreshHighlightColor','Button_NailColorCustom','Button_ToeNailColorCustom','Button_PubicHairVisible'}) do visible(ui,key,true) end
         for _,key in ipairs({'Button_HairColorTips','Button_HighlightColorTips','Button_NailColorCustomTips','Button_ToeNailColorCustomTips','Button_NaileColorTips','Button_ToeNailColorTips','Button_PubicHairVisibleTips','Button_PubicHairColorTips'}) do hide_tip(ui,key) end

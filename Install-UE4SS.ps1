@@ -10,8 +10,8 @@ $exe = Join-Path $bin 'Paralogue-Win64-Shipping.exe'
 $gameManifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'package-manifest.json') -Raw | ConvertFrom-Json
 $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'ue4ss-runtime-manifest.json') -Raw | ConvertFrom-Json
 if ($root -notmatch 'Playtest' -or !(Test-Path -LiteralPath $exe)) { throw 'Select the exact supported Playtest installation.' }
-if ((Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $gameManifest.exe_sha256 -or
-    (Get-FileHash -LiteralPath (Join-Path $root 'Paralogue\Content\Paks\Pak02.pak')).Hash.ToLowerInvariant() -ne $gameManifest.pak02_sha256) {
+if (($gameManifest.exe_sha256 -and (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $gameManifest.exe_sha256) -or
+    ($gameManifest.pak02_sha256 -and (!(Test-Path -LiteralPath (Join-Path $root 'Paralogue\Content\Paks\Pak02.pak')) -or (Get-FileHash -LiteralPath (Join-Path $root 'Paralogue\Content\Paks\Pak02.pak')).Hash.ToLowerInvariant() -ne $gameManifest.pak02_sha256))) {
     throw 'Unsupported Playtest build; UE4SS was not installed.'
 }
 $payload = @('dwmapi.dll','ue4ss\LICENSE','ue4ss\UE4SS-settings.ini','ue4ss\UE4SS.dll',

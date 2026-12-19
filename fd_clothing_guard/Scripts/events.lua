@@ -6,9 +6,21 @@ local M={}
 -- and wardrobe observers share the receiver hook and subscribe after startup.
 local function event_hub()
     if not _G.FD_CLOTHING_EVENT_HUB then
-        _G.FD_CLOTHING_EVENT_HUB={routes={},listeners={},installed={}}
+        _G.FD_CLOTHING_EVENT_HUB={routes={},listeners={},installed={},pool={},allocated=0,generation=1}
     end
-    return _G.FD_CLOTHING_EVENT_HUB
+    local hub=_G.FD_CLOTHING_EVENT_HUB
+    hub.pool=hub.pool or {}
+    hub.allocated=hub.allocated or 0
+    hub.generation=hub.generation or 1
+    return hub
+end
+function M.reset(log)
+    local hub=event_hub()
+    hub.routes={}
+    hub.listeners={}
+    hub.generation=hub.generation+1
+    if log then log('event hub cleared for hot-reload; generation='..tostring(hub.generation)..' pooled_bridges='..tostring(hub.allocated)) end
+    return hub.generation
 end
 function M.prepare(log)
     local hub=event_hub()
@@ -24,8 +36,11 @@ function M.prepare(log)
         local pre,post=RegisterHook(path,function() end,callback)
         assert(pre and post,'native bridge hook not retained')
     end,function(remote)
-        local object=remote:get()
-        if not object or not object:IsValid() then return end
+        local okay,object=pcall(function()
+            local value=remote:get()
+            if value and value:IsValid() then return value end
+        end)
+        if not okay or not object then return end
         local callback=hub.routes[object:GetAddress()]
         if callback then callback(remote) end
     end)
@@ -44,16 +59,17 @@ function M.prepare(log)
     end
     return hub
 end
-function M.open(log,on_click,on_reload,on_avatar,on_dress_state,is_local_avatar,on_preview_ready,on_lobby_materials)
+function M.open(log,on_click,on_reload,on_avatar,on_dress_state,is_local_avatar,on_preview_ready,on_lobby_materials,on_room_costume)
     local hub=event_hub()
+    local my_generation=hub.generation
     local bridges,bound,failed={},{},{}
     local avatars,avatar_ready={},{}
     local avatar_attempts={}
     local avatar_managers={}
     local ready=false
-    local allocated=0
     local reported={}
     local local_h_active=false
+    local pending_performer
     local path='/Script/UMG.Widget:ForceLayoutPrepass'
     local function report(key,why)
         if not reported[key] then reported[key]=true;log(key..': '..tostring(why)) end
@@ -88,15 +104,23 @@ function M.open(log,on_click,on_reload,on_avatar,on_dress_state,is_local_avatar,
         return false
     end
     local function callback(remote)
+        if hub.generation~=my_generation then return end
         local okay,problem=xpcall(function()
-            local object=remote:get()
-            if not object or not object:IsValid() then return end
+            local okay_obj,object=pcall(function()
+                local value=remote:get()
+                if value and value:IsValid() then return value end
+            end)
+            if not okay_obj or not object then return end
             local binding=bridges[object:GetAddress()]
             if binding and binding.lobby_materials then
                 if on_lobby_materials then on_lobby_materials(binding.owner,binding.actor,binding.effect) end
             elseif binding and binding.dress_state then
                 if binding.owner:IsValid() and binding.ui:IsValid() and on_dress_state then
                     on_dress_state(binding.owner,binding.ui)
+                end
+            elseif binding and binding.room_costume then
+                if binding.owner:IsValid() and binding.ui:IsValid() and on_room_costume then
+                    on_room_costume(binding.owner,binding.ui,binding.action)
                 end
             elseif binding and binding.customization then
                 if binding.ui:IsValid() then binding.refresh(binding.ui) end
@@ -125,14 +149,23 @@ function M.open(log,on_click,on_reload,on_avatar,on_dress_state,is_local_avatar,
             elseif binding and binding.experiment then
                 -- Same event gate as TCode: remote experiments cannot start
                 -- local experiment work while the local player's action is idle.
-                if local_h_active and binding.owner:IsValid() and on_reload then
+                if binding.owner:IsValid() and on_reload then
                     local okay,is_local=pcall(function() return binding.owner.IsMyHPerformer==true end)
                     if okay and is_local then
-                        -- A_HPerformer.OnRep_CardID broadcasts EventOnPlaying
-                        -- only after GenerateCharacter, PlayAnim and ClientInit.
-                        -- This is the first bounded point where the final visible
-                        -- experiment actors have replaced the preview/source role.
-                        on_reload('local H performer playing',binding.owner)
+                        if local_h_active then
+                            -- A_HPerformer.OnRep_CardID broadcasts EventOnPlaying
+                            -- only after GenerateCharacter, PlayAnim and ClientInit.
+                            -- This is the first bounded point where the final visible
+                            -- experiment actors have replaced the preview/source role.
+                            pending_performer=nil
+                            on_reload('local H performer playing',binding.owner)
+                        else
+                            -- Local/unowned experiments can broadcast EventOnPlaying
+                            -- immediately before OnLocalPlayerActionChanged(2). Cache
+                            -- only the reference without scheduling work in idle; the
+                            -- matching action-enter transition flushes it immediately.
+                            pending_performer={owner=binding.owner,at=os.time()}
+                        end
                     end
                 end
             elseif binding and binding.preview then
@@ -175,14 +208,32 @@ function M.open(log,on_click,on_reload,on_avatar,on_dress_state,is_local_avatar,
             source:Add(old.bridge,'ForceLayoutPrepass')
             return true
         end
-        assert(allocated<128,'button/event bridge instance limit reached; no more observers created')
+        local pooled=hub.pool[address]
+        if pooled then
+            local ok_valid,is_valid=pcall(function() return pooled:IsValid() end)
+            if ok_valid and is_valid then
+                entry.bridge=pooled;bridges[pooled:GetAddress()]=entry
+                hub.routes[pooled:GetAddress()]=callback
+                local present=false
+                for _,item in ipairs(source:GetBindings() or {}) do
+                    if item.Object and item.Object:IsValid() and item.Object:GetAddress()==pooled:GetAddress()
+                        and item.FunctionName:ToString()=='ForceLayoutPrepass' then present=true;break end
+                end
+                if not present then source:Add(pooled,'ForceLayoutPrepass') end
+                bound[address]=entry
+                return true
+            else
+                hub.pool[address]=nil
+            end
+        end
+        assert(hub.allocated<128,'button/event bridge instance limit reached; no more observers created')
         local class=StaticFindObject('/Script/UMG.Button')
         local outer=class and class:IsValid() and class:GetOuter()
         assert(class and class:IsValid() and outer and outer:IsValid(),'native bridge class/outer unavailable')
         local root=(EInternalObjectFlags or {}).RootSet
         assert(type(root)=='number' and root>0,'engine RootSet flag unavailable')
         local native=StaticConstructObject(class,outer,0,0,root)
-        allocated=allocated+1
+        hub.allocated=hub.allocated+1
         assert(native and native:IsValid() and native:HasAnyInternalFlags(root),'native bridge not rooted; no binding installed')
         local library=StaticFindObject('/Script/Engine.Default__KismetSystemLibrary')
         local prime=StaticFindObject('/Script/Engine.KismetSystemLibrary:K2_TimerExists')
@@ -191,6 +242,7 @@ function M.open(log,on_click,on_reload,on_avatar,on_dress_state,is_local_avatar,
         local exists=prime(library,native,'ForceLayoutPrepass')
         assert(type(exists)=='boolean','engine weak-reference query did not complete; delegate Add skipped')
         log('engine weak reference prepared before '..label..' binding; no timer created')
+        hub.pool[address]=native
         entry.bridge=native;bridges[native:GetAddress()]=entry
         hub.routes[native:GetAddress()]=callback
         source:Add(native,'ForceLayoutPrepass')
@@ -289,20 +341,73 @@ function M.open(log,on_click,on_reload,on_avatar,on_dress_state,is_local_avatar,
                     {'EventSetAllNude','SetAllClothNude'}, {'EventResetClothState','ResetAllClothState'}}) do
                     local source=field(ui,spec[1])
                     if source then
-                        local okay,problem=pcall(function()
-                            -- Observe only the UI delegate actually bound to
-                            -- this manager by its original SetNewCustomWidget.
-                            local owned=false
-                            for _,item in ipairs(source:GetBindings() or {}) do
-                                if item.Object and item.Object:IsValid()
-                                    and item.Object:GetAddress()==manager:GetAddress()
-                                    and item.FunctionName:ToString()==spec[2] then owned=true end
-                            end
-                            if not owned then return end
-                            local key=tostring(ui:GetAddress())..':dress-state:'..spec[1]
-                            bridge(source,key,spec[1],{dress_state=true,owner=manager,ui=ui})
-                        end)
-                        if not okay then report('experiment state event '..spec[1],problem) end
+                        local has_bindings,existing=pcall(function() return source:GetBindings() end)
+                        if has_bindings and type(existing)=='table' then
+                            local okay,problem=pcall(function()
+                                -- Observe only the UI delegate actually bound to
+                                -- this manager by its original SetNewCustomWidget.
+                                local owned=false
+                                for _,item in ipairs(existing) do
+                                    if item.Object and item.Object:IsValid()
+                                        and item.Object:GetAddress()==manager:GetAddress()
+                                        and item.FunctionName:ToString()==spec[2] then owned=true end
+                                end
+                                if not owned then return end
+                                local key=tostring(ui:GetAddress())..':dress-state:'..spec[1]
+                                bridge(source,key,spec[1],{dress_state=true,owner=manager,ui=ui})
+                            end)
+                            if not okay then report('experiment state event '..spec[1],problem) end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    local function bind_room_costume(manager)
+        if not on_room_costume then return end
+        local function field(object,key)
+            local okay,value=pcall(function() return object[key] end)
+            if okay then return value end
+        end
+        local candidates={}
+        local root=field(manager,'NewWidget')
+        if root and root:IsValid() then
+            local child=field(root,'UI_InGame_Costume')
+            if child and child:IsValid() then candidates[#candidates+1]=child end
+        end
+        local custom_w=field(manager,'CustomWidget')
+        if custom_w and custom_w:IsValid() then candidates[#candidates+1]=custom_w end
+        local seen={}
+        for _,ui in ipairs(candidates) do
+            local ui_addr=ui:GetAddress()
+            if not seen[ui_addr] then
+                seen[ui_addr]=true
+                for _,spec in ipairs({
+                    {'EventSavePreset','SavePreset','save'},
+                    {'EventLoadPreset','LoadPreset','load'},
+                    {'EventClickSlot','CheckSlot','slot'},
+                    {'EventSuitChange','OnSuitChange','equip'},
+                    {'EventEquipSparePartsInCostume','ChangeParts','equip'},
+                    {'EventEquipSpecialType','EquipSpecialType','equip'},
+                }) do
+                    local source=field(ui,spec[1])
+                    if source then
+                        local has_bindings,existing=pcall(function() return source:GetBindings() end)
+                        if has_bindings and type(existing)=='table' then
+                            local okay,problem=pcall(function()
+                                local owned=false
+                                for _,item in ipairs(existing) do
+                                    if item.Object and item.Object:IsValid()
+                                        and item.Object:GetAddress()==manager:GetAddress()
+                                        and item.FunctionName:ToString()==spec[2] then owned=true end
+                                end
+                                if not owned then return end
+                                local key=tostring(ui_addr)..':room-costume:'..spec[1]
+                                bridge(source,key,'UI_InGame_Costume.'..spec[1],{
+                                    room_costume=true,owner=manager,ui=ui,action=spec[3]})
+                            end)
+                            if not okay then report('room costume event '..spec[1],problem) end
+                        end
                     end
                 end
             end
@@ -327,6 +432,7 @@ function M.open(log,on_click,on_reload,on_avatar,on_dress_state,is_local_avatar,
         local target_ok,target=pcall(function() return manager.targetFemale end)
         if target_ok and target and target:IsValid() then bind_avatar(target) end
         bind_dress_state(manager)
+        bind_room_costume(manager)
         local okay,result=pcall(function()
             local source=manager.EventChangeRoomPresetSlot
             local address=tostring(manager:GetAddress())..':EventChangeRoomPresetSlot'
@@ -365,13 +471,17 @@ function M.open(log,on_click,on_reload,on_avatar,on_dress_state,is_local_avatar,
     local function lifecycle(name,register,callback)
         if not hub.installed[name] then report(name,'startup hook unavailable');return end
         hub.listeners[name]=hub.listeners[name] or {}
-        table.insert(hub.listeners[name],callback)
+        table.insert(hub.listeners[name],function(...)
+            if hub.generation~=my_generation then return end
+            return callback(...)
+        end)
         log(name..' local restore signal installed')
     end
     -- A settings-only observer creates no map, action or actor observers.
     if type(on_reload)=='function' then
     lifecycle('LoadMapPostHook',RegisterLoadMapPostHook,function()
         local_h_active=false
+        pending_performer=nil
         avatars={};avatar_ready={};avatar_attempts={};avatar_managers={}
         on_reload('map loaded')
     end)
@@ -387,8 +497,20 @@ function M.open(log,on_click,on_reload,on_avatar,on_dress_state,is_local_avatar,
                 if not local_h_active then
                     local_h_active=true
                     on_reload('local H action entered',action)
+                    if pending_performer and os.time()-pending_performer.at<=2
+                        and pending_performer.owner and pending_performer.owner:IsValid() then
+                        local ok_local,is_local=pcall(function() return pending_performer.owner.IsMyHPerformer==true end)
+                        local performer=pending_performer.owner
+                        pending_performer=nil
+                        if ok_local and is_local then
+                            on_reload('local H performer playing',performer)
+                        end
+                    else
+                        pending_performer=nil
+                    end
                 end
             elseif action==0 then
+                pending_performer=nil
                 if local_h_active then
                     local_h_active=false
                     on_reload('local H action exited',action)
@@ -396,8 +518,11 @@ function M.open(log,on_click,on_reload,on_avatar,on_dress_state,is_local_avatar,
             end
         end)
     lifecycle('BeginPlayPostHook',RegisterBeginPlayPostHook,function(remote)
-        local okay,object=pcall(function() return remote:get() end)
-        if not okay or not object or not object:IsValid() then return end
+        local okay,object=pcall(function()
+            local value=remote:get()
+            if value and value:IsValid() then return value end
+        end)
+        if not okay or not object then return end
         local worked,relevant=pcall(function()
             local class=object:GetClass()
             for _=1,32 do
@@ -589,13 +714,16 @@ function M.open(log,on_click,on_reload,on_avatar,on_dress_state,is_local_avatar,
                     log('component wardrobe '..label..' bound after original handler')
                 end
             end
-            for _,name in ipairs({'Equip','Unequip','Preview'}) do
+            for _,name in ipairs({'Equip','Unequip','Preview','ChangeColor','ModifyColor','EventChangeColor',
+                'EventChangeClothColor','EventFullDressSelecterChange','EventResetAllClothState'}) do
                 pcall(function()
                     local source=ui[name]
                     if source then
-                        source:GetBindings()
-                        local label=tostring(ui:GetAddress())..':'..name
-                        bridge(source,label,name,{ui=ui,button=ui.Btn_Save,action='auto'})
+                        local bindings=source:GetBindings()
+                        if type(bindings)=='table' then
+                            local label=tostring(ui:GetAddress())..':'..name
+                            bridge(source,label,name,{ui=ui,button=ui.Btn_Save,action='auto'})
+                        end
                     end
                 end)
             end

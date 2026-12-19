@@ -60,17 +60,28 @@ function M.open(log,verify,resolve_role,visible)
         end
         assert(valid(enum),'runtime avatar enum unavailable in native or AngelScript package')
         local found,list,map={},{},{}
-        for id=0,9 do
-            local n=text(enum:GetNameByValue(id))
+        for id=0,63 do
+            local ok_n,raw=pcall(function() return enum:GetNameByValue(id) end)
+            local n=ok_n and text(raw)
             n=n and n:match('([^:]+)$')
-            n=n and n:lower()
-            assert(n and canonical[n] and not found[n],'avatar enum must contain ten distinct supported female roles')
-            found[n]=true;list[#list+1]={id=id,role=n,key=n=='celia' and 'CELIA' or canonical[n]};map[id]=#list-1
+            if not n or n=='None' or n:match('_MAX$') then
+                if id<10 then error('avatar enum must contain ten distinct supported female roles') end
+                break
+            end
+            local lower=n:lower()
+            if id<10 then
+                assert(canonical[lower] and not found[lower],'avatar enum must contain ten distinct supported female roles')
+            elseif found[lower] then
+                break
+            else
+                canonical[lower]=n
+            end
+            found[lower]=true;list[#list+1]={id=id,role=lower,key=lower=='celia' and 'CELIA' or canonical[lower]};map[id]=#list-1
         end
         local count=0;for n in pairs(canonical) do assert(found[n],'avatar enum is missing '..n);count=count+1 end
-        assert(count==10 and #list==10,'incomplete local tattoo catalogue')
+        assert(count>=10 and #list==count,'incomplete local tattoo catalogue')
         catalogue,indices=list,map
-        log('LOCAL tattoo catalogue ready: ten real avatar IDs; source='..enum:GetFullName()..'; account affinity unchanged')
+        log('LOCAL tattoo catalogue ready: '..tostring(#list)..' real avatar IDs; source='..enum:GetFullName()..'; account affinity unchanged')
         return true
     end
     local function active_data(ui)
@@ -111,7 +122,10 @@ function M.open(log,verify,resolve_role,visible)
             local ui_world,manager_world=ui:GetWorld(),object:GetWorld()
             assert(valid(ui_world) and valid(manager_world) and same(ui_world,manager_world),'tattoo manager belongs to another world')
             local owner=read(object,hall and 'WidgetCharacter' or 'NewWidget')
-            assert(valid(owner) and same(read(owner,'UI_InGame_ColorSetting'),ui),'tattoo manager belongs to another UI/world')
+            local exact_owner=valid(owner) and same(read(owner,'UI_InGame_ColorSetting'),ui)
+            local modern_hall=hall and not valid(owner) and valid(read(object,'CostumeCom'))
+                and ui:GetFullName():find('WBP_Character_',1,true)~=nil
+            assert(exact_owner or modern_hall,'tattoo manager belongs to another UI/world')
             assert(signature(object,kind),'tattoo manager change signature is not byte,double')
             managers[#managers+1]=object
         end
@@ -259,7 +273,8 @@ function M.open(log,verify,resolve_role,visible)
         assert(state.ui:GetFullName()==state.ui_path and state.selector:GetFullName()==state.selector_path,'tattoo UI identity changed')
         assert(state.ui:IsVisible() and same(read(state.ui,'WG_Selecter_TattooStyle'),state.selector),'tattoo UI is hidden or replaced')
         local data,hall=active_data(state.ui)
-        assert(hall==state.hall and data and role(read(data,'Name'))==state.role,'tattoo role changed before click')
+        local ui_role=data and role(read(data,'Name'))
+        assert(hall==state.hall and (ui_role==state.role or ui_role==nil),'tattoo role changed before click')
         for _,entry in ipairs(state.buttons) do
             assert(valid(entry.button) and same(read(state.selector,entry.field),entry.button),'tattoo button was replaced')
             local source=entry.button.OnClicked
@@ -354,9 +369,12 @@ function M.open(log,verify,resolve_role,visible)
     end
     local function apply(ui,data,name)
         assert(valid(ui) and visible(ui),'tattoo UI unavailable or hidden')
-        name=role(name);assert(name and data and role(read(data,'Name'))==name,'unsupported active tattoo role')
+        name=role(name);assert(name,'unsupported active tattoo role')
+        local data_role=data and role(read(data,'Name'))
+        assert(data_role==nil or data_role==name,'unsupported active tattoo role')
         local active,hall=active_data(ui)
-        assert(active and role(read(active,'Name'))==name,'active tattoo UI data is for another role')
+        local active_role=active and role(read(active,'Name'))
+        assert(type(hall)=='boolean' and (active_role==nil or active_role==name),'active tattoo UI data is for another role')
         local selector=read(ui,'WG_Selecter_TattooStyle')
         assert(valid(selector),'tattoo style selector unavailable')
         local control=read(selector,'TextBlock_Value')

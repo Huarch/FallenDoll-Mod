@@ -1,37 +1,39 @@
 {
   "passed": true,
-  "archive": "FDLocalUnlocks-Playtest-v0.8.50.zip",
-  "sha256": "98cff15fd1bf7f80095c4c9dc851009078d5d8271f63d13311b7835b05459db5",
-  "payload_count": 21,
+  "archive": "FDLocalUnlocks-Playtest-v0.8.92.zip",
+  "sha256": "287f154b95475938c3f9357ae70e501628b0e88fe1f7ef4def5cc1420a0603e0",
+  "payload_count": 32,
   "dlls": {
     "fd_clothing_guard_v05.dll": {
       "exports": [
+        "fd_clothing_guard_attach_local_stats_reader",
         "fd_clothing_guard_probe",
         "luaopen_fd_clothing_guard"
       ],
       "imports": [
-        "bcrypt.dll",
-        "api-ms-win-crt-string-l1-1-0.dll",
-        "api-ms-win-crt-runtime-l1-1-0.dll",
-        "api-ms-win-crt-heap-l1-1-0.dll",
-        "api-ms-win-crt-private-l1-1-0.dll",
         "KERNEL32.dll",
-        "api-ms-win-crt-stdio-l1-1-0.dll"
+        "VCRUNTIME140.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll"
       ]
     },
     "fd_pose_unlock_v04.dll": {
       "exports": [
+        "fd_pose_playback_females",
+        "fd_pose_playback_source",
         "fd_pose_unlock_probe",
         "luaopen_fd_pose_unlock"
       ],
       "imports": [
-        "bcrypt.dll",
+        "KERNEL32.dll",
+        "VCRUNTIME140.dll",
         "api-ms-win-crt-string-l1-1-0.dll",
         "api-ms-win-crt-stdio-l1-1-0.dll",
-        "api-ms-win-crt-runtime-l1-1-0.dll",
         "api-ms-win-crt-heap-l1-1-0.dll",
-        "api-ms-win-crt-private-l1-1-0.dll",
-        "KERNEL32.dll"
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll"
       ]
     },
     "fd_appearance_local_v02.dll": {
@@ -40,13 +42,30 @@
         "luaopen_fd_appearance_local"
       ],
       "imports": [
-        "bcrypt.dll",
+        "KERNEL32.dll",
+        "VCRUNTIME140.dll",
         "api-ms-win-crt-string-l1-1-0.dll",
         "api-ms-win-crt-stdio-l1-1-0.dll",
-        "api-ms-win-crt-runtime-l1-1-0.dll",
         "api-ms-win-crt-heap-l1-1-0.dll",
-        "api-ms-win-crt-private-l1-1-0.dll",
-        "KERNEL32.dll"
+        "api-ms-win-crt-runtime-l1-1-0.dll"
+      ]
+    },
+    "fd_local_experiments_v01.dll": {
+      "exports": [
+        "luaopen_fd_local_experiments"
+      ],
+      "imports": [
+        "UE4SS.dll",
+        "MSVCP140.dll",
+        "KERNEL32.dll",
+        "VCRUNTIME140.dll",
+        "VCRUNTIME140_1.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll"
       ]
     }
   },

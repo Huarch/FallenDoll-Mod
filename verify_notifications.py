@@ -73,31 +73,51 @@ lua.execute('''
  assert(a==1 and b==nil and c==3)
 ''')
 checks.append('failed original restore cleans success tip and preserves original error/return values')
-lua.execute("controller.preset_loaded('role-1|1');controller.preset_loaded('role-1|1');assert(creates==2 and widgets[2].text=='服装预设已读取（本地）');controller.quiet(manager,function(m) m.LoadSuccTip=tip() end);assert(not widgets[2].removed);controller.tick(true);assert(creates==2)")
-checks.append('manual preset tip once; duplicate event/automatic restore does not remove or repeat it')
-lua.execute("now=113;controller.preset_loaded('role-1|1');assert(creates==3);now=118;controller.tick(true);assert(widgets[2].removed and widgets[3].removed);assert(not foreign.removed)")
-checks.append('later deliberate load can notify again; expiration leaves other game tips untouched')
 lua.execute('''
- controller=open();controller.context(manager);asset_missing=true;controller.tick(true);assert(creates==3)
- asset_missing=false;now=122;controller.tick(false);assert(creates==3);controller.tick(true);assert(creates==4)
- world=object(12);controller.context(manager);controller.tick(true);assert(widgets[4].removed and creates==4)
+ controller.preset_loaded('role-1|1');controller.preset_saved('role-1|1')
+ assert(creates==1,'preset notifications must remain silent under startup-only policy')
+ controller.quiet(manager,function(m) m.LoadSuccTip=tip() end)
+ controller.tick(true);assert(creates==1)
 ''')
-checks.append('failed widget load retries only when ready; new session notifies once; travel cleans own widget')
+checks.append('preset load/save notifications are silent; only startup notification is shown')
 lua.execute('''
- controller.preset_saved('role-1|1');controller.preset_saved('role-1|1')
- assert(creates==5 and widgets[5].text=='服装预设已保存（本地）')
- controller.preset_loaded('role-1|1');assert(creates==6 and widgets[6].text=='服装预设已读取（本地）')
- controller.preset_saved('role-1|2');assert(creates==7)
- now=124;controller.preset_saved('role-1|1');assert(creates==8)
- now=129;controller.tick(false)
- for i=5,8 do assert(widgets[i].removed) end
+ _G.__fd_local_unlock_startup_notified=nil
+ controller=open();controller.context(manager);asset_missing=true;controller.tick(true);assert(creates==1)
+ asset_missing=false;now=122;controller.tick(false);assert(creates==1);controller.tick(true);assert(creates==2)
+ world=object(12);controller.context(manager);controller.tick(true);assert(widgets[2].removed and creates==2)
+ -- A second controller instance in the same process must NOT re-show the startup toast.
+ local second=open();second.context(manager);now=130;second.tick(true);assert(creates==2)
+ second.preset_saved('role-1|0');second.preset_loaded('role-1|0');assert(creates==2)
 ''')
-checks.append('manual save toast deduplicates per role/slot independently of load; later saves and different slots notify; tips expire')
+checks.append('failed widget load retries only when ready; process-wide once-per-session startup toast; travel cleans own widget')
 lua.execute('''
- asset_missing=true;controller.preset_saved('role-1|0');assert(creates==8)
- asset_missing=false;controller.preset_saved('role-1|0');assert(creates==9)
+ -- Playtest 0.9.1+ U_TopTipQueue / U_TopTipRequest / UI_TopTips_C silencing in rooms!
+ local pre_tip=tip();pre_tip.GetFullName=function() return 'UI_TopTips_C /Engine/Transient.Pre' end
+ local pre_req=object(500);pre_req.Tip=pre_tip;pre_req.Expire=function(self) self.expired=true end;pre_req.OnOutroFinished=function(self) self.finished=true end
+ local room_tip,room_req,pending_req
+ local queue=object(510);queue.Visible={pre_req};queue.Pending={};queue.SerialTip=nil
+ local ui_tips={pre_tip};local all_reqs={pre_req}
+ FindAllOf=function(cls)
+  if cls=='UI_TopTips_C' then return ui_tips end
+  if cls=='U_TopTipRequest' then return all_reqs end
+  if cls=='U_TopTipQueue' then return {queue} end
+  return {}
+ end
+ controller.quiet(manager,function()
+  room_tip=tip();room_tip.GetFullName=function() return 'UI_TopTips_C /Engine/Transient.RoomLoad' end
+  room_req=object(501);room_req.Tip=room_tip;room_req.Expire=function(self) self.expired=true end;room_req.OnOutroFinished=function(self) self.finished=true end
+  pending_req=object(502);pending_req.Tip=nil;pending_req.Expire=function(self) self.expired=true end;pending_req.OnOutroFinished=function(self) self.finished=true end
+  ui_tips[#ui_tips+1]=room_tip
+  all_reqs[#all_reqs+1]=room_req
+  queue.Visible[#queue.Visible+1]=room_req
+  queue.Pending[#queue.Pending+1]=pending_req
+ end)
+ assert(not pre_tip.removed and not pre_req.expired,'unrelated pre-existing tip must remain untouched')
+ assert(room_tip.removed and room_req.expired and room_req.finished,'room UI_TopTips_C and U_TopTipRequest must be silenced')
+ assert(pending_req.expired and pending_req.finished,'queued Pending U_TopTipRequest must be expired before display')
+ FindAllOf=nil
 ''')
-checks.append('unavailable save toast does not suppress a later successful notification')
+checks.append('Playtest 0.9.1+ U_TopTipQueue / U_TopTipRequest / UI_TopTips_C room toasts silenced without touching pre-existing tips')
 # Actual script syntax, including readiness integration.
 for path in (ROOT/'fd_clothing_guard/Scripts').glob('*.lua'):
     lua.execute('assert(load(...))',path.read_text(encoding='utf-8'))

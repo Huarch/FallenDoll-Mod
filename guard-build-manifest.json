@@ -1,18 +1,18 @@
 {
   "version": "0.6.0-interface-v2",
   "abi": "fd-local-native-v2",
-  "compiler": "C:\\Program Files\\LLVM\\bin\\clang-cl.exe",
+  "compiler": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Tools\\MSVC\\14.51.36231\\bin\\HostX64\\x64\\cl.EXE",
   "runtime_verified": false,
   "outputs": [
     {
       "fixture": false,
       "path": "D:\\zhifu\\Desktop\\code\\MotionBridge-GameMod\\private-repos\\FallenDoll-LocalUnlocks\\fd_clothing_guard\\Scripts\\fd_clothing_guard_v05.dll",
-      "bytes": 57344
+      "bytes": 52224
     },
     {
       "fixture": true,
       "path": "D:\\zhifu\\Desktop\\code\\MotionBridge-GameMod\\private-repos\\FallenDoll-LocalUnlocks\\_build\\fd_clothing_guard-fixture.dll",
-      "bytes": 59904
+      "bytes": 54784
     }
   ],
   "compatibility": "required_target_bytes_and_interface_layouts",

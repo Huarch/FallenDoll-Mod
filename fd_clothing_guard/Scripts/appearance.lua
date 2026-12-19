@@ -63,11 +63,11 @@ function M.open(directory,json,log,settings_discovery)
         return ready
     end
     local ui=dofile(directory..'customization.lua').open(log,directory,verify,settings_discovery)
-    local polls=0
     return {ready=function() return ready end,invalidate=ui.invalidate,tick=function(force)
-        polls=polls+1
-        if force or not ready or polls>=10 then
-            verify();polls=0
+        -- Avoid periodic disk/DLL handshakes once native appearance isolation is ready;
+        -- customization.lua still calls verify() on demand before mutating any widget.
+        if force or not ready then
+            verify()
         end
         ui.tick(ready)
     end}

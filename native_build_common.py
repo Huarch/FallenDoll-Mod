@@ -34,14 +34,21 @@ def compiler_environment():
     result = subprocess.run(['cmd.exe', '/d', '/c', str(runner)], capture_output=True,
                             text=True, check=True)
     env = dict(os.environ)
+    path_key = next((k for k in env if k.lower() == 'path'), 'PATH')
     for line in result.stdout.splitlines():
         if '=' in line:
             key, value = line.split('=', 1)
-            env[key] = value
-    compiler = shutil.which('clang-cl', path=env.get('Path', ''))
+            if key.lower() == 'path':
+                env[path_key] = value
+                env['Path'] = value
+                env['PATH'] = value
+            else:
+                env[key] = value
+    search_path = env.get('PATH') or env.get('Path') or ''
+    compiler = shutil.which('clang-cl', path=search_path)
     if not compiler:
         candidate = Path(r'C:\Program Files\LLVM\bin\clang-cl.exe')
-        compiler = str(candidate) if candidate.is_file() else shutil.which('cl', path=env.get('Path', ''))
+        compiler = str(candidate) if candidate.is_file() else shutil.which('cl', path=search_path)
     if not compiler:
         raise RuntimeError('clang-cl or Visual C is required')
     return compiler, env
@@ -82,7 +89,8 @@ def build_module(name):
     for test in ((True,) if args.fixture_only else (False, True)):
         obj = BUILD / f'{name}{"-fixture" if test else ""}.obj'
         options = [f'/D{define}=1'] if test else []
-        run([compiler, *common, '/W4', '/WX', '/clang:-std=c11', *options,
+        c11_flag = '/clang:-std=c11' if 'clang' in Path(compiler).stem.lower() else '/std:c11'
+        run([compiler, *common, '/W4', '/WX', c11_flag, *options,
              '/c', str(ROOT / f'native/{name}.c'), f'/Fo{obj}'])
         if args.object_only:
             continue

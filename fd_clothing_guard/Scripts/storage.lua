@@ -1,4 +1,6 @@
--- Data-only JSON storage. No saved file is executed as Lua.
+-- Data-only JSON persistence adapter. No saved file is executed as Lua.
+-- Separates current-outfit commits from independent preset-slot commits and
+-- does not force reentrant overlay publication inside storage writes.
 local M={}
 function M.open(path,json,log)
     local state={schema=1,roles={}}
@@ -25,7 +27,7 @@ function M.open(path,json,log)
             writable=false;log('local save/backup invalid; kept untouched: '..tostring(err or backup_error))
         end
     end
-    local function commit()
+    local function commit(notify)
         if not writable then return false end
         local ok,data=pcall(json.encode,state)
         if not ok then log('JSON encode failed: '..tostring(data)); return false end
@@ -54,7 +56,7 @@ function M.open(path,json,log)
             log('local save replace failed: '..tostring(problem)); return false
         end
         recovering=false
-        if listener then listener() end
+        if notify~=false and listener then listener() end
         return true
     end
     local function role(key)
@@ -62,49 +64,74 @@ function M.open(path,json,log)
         if type(state.roles[key].slots)~='table' then state.roles[key].slots={} end
         return state.roles[key]
     end
+    local function clone(value)
+        return json.decode(json.encode(value))
+    end
     return {
-        all=function() return json.decode(json.encode(state.roles)) end,
+        all=function() return clone(state.roles) end,
         on_change=function(fn) listener=fn end,
-        seed_original=function(key,snapshot)
+        seed_original=function(key,snapshot,silent)
             local entry=role(key)
             if entry.original~=nil then return true end
-            local okay,copy=pcall(function() return json.decode(json.encode(snapshot)) end)
+            local okay,copy=pcall(clone,snapshot)
             if not okay then return false end
             entry.original=copy
-            if commit() then return true end
+            if commit(not silent) then return true end
             entry.original=nil;return false
         end,
         original=function(key)
             local entry=state.roles[key]
-            return entry and entry.original and json.decode(json.encode(entry.original)) or nil
+            return entry and entry.original and clone(entry.original) or nil
         end,
-        seed_original_preset=function(key,slot,profile)
+        seed_original_preset=function(key,slot,profile,silent)
             local entry=role(key)
             if type(entry.original_slots)~='table' then entry.original_slots={} end
             local name=tostring(slot)
             if entry.original_slots[name]~=nil then return true end
-            local okay,copy=pcall(function() return json.decode(json.encode(profile)) end)
+            local okay,copy=pcall(clone,profile)
             if not okay then return false end
             entry.original_slots[name]=copy
-            if commit() then return true end
+            if commit(not silent) then return true end
             entry.original_slots[name]=nil;return false
         end,
         get=function(key,slot)
             local entry=state.roles[key]
             if type(entry)~='table' then return nil end
-            local value=slot~=nil and (type(entry.slots)=='table' and entry.slots[tostring(slot)]) or nil
-            if slot==nil then value=entry.current end
-            return value and json.decode(json.encode(value)) or nil
+            local val=slot~=nil and (type(entry.slots)=='table' and entry.slots[tostring(slot)]) or nil
+            if slot==nil then val=entry.current end
+            return val and clone(val) or nil
         end,
-        put=function(key,snapshot,slot)
-            local okay,copy=pcall(function() return json.decode(json.encode(snapshot)) end)
+        put_current=function(key,snapshot,silent)
+            local okay,copy=pcall(clone,snapshot)
+            if not okay then log('snapshot cannot be serialized; prior save kept');return false end
+            local entry=role(key)
+            local previous=entry.current
+            entry.current=copy
+            if commit(not silent) then return true end
+            entry.current=previous
+            return false
+        end,
+        put_slot=function(key,slot,snapshot,silent)
+            assert(slot~=nil,'preset slot required')
+            local okay,copy=pcall(clone,snapshot)
+            if not okay then log('preset cannot be serialized; prior save kept');return false end
+            local entry=role(key)
+            local oldslot=entry.slots[tostring(slot)]
+            entry.slots[tostring(slot)]=copy
+            if commit(not silent) then return true end
+            entry.slots[tostring(slot)]=oldslot
+            return false
+        end,
+        -- Legacy compatibility helper (kept for existing callers/fixtures).
+        put=function(key,snapshot,slot,silent)
+            local okay,copy=pcall(clone,snapshot)
             if not okay then log('snapshot cannot be serialized; prior save kept');return false end
             local entry=role(key)
             local previous=entry.current
             local oldslot=slot~=nil and entry.slots[tostring(slot)] or nil
             entry.current=copy
             if slot~=nil then entry.slots[tostring(slot)]=copy end
-            if commit() then return true end
+            if commit(not silent) then return true end
             entry.current=previous
             if slot~=nil then entry.slots[tostring(slot)]=oldslot end
             return false

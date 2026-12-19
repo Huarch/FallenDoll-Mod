@@ -54,8 +54,21 @@ function M.open(directory,log,verify,discovery)
         end
         if lock or not enabled then
             local fn=StaticFindObject('/Script/Angelscript.U_UI_MenuH:SetAutoModeButtonEnable')
-            assert(signature(fn,'IsEnable'),'automatic-mode UI signature unavailable')
-            fn(ui,true)
+            if valid(fn) then
+                assert(signature(fn,'IsEnable'),'automatic-mode UI signature unavailable')
+                fn(ui,true)
+            else
+                -- Playtest 0.9.1+ AOT strips SetAutoModeButtonEnable from UFunction reflection.
+                -- Unlock the verified native toggle and checkbox controls directly.
+                local unlock_fn=StaticFindObject('/Script/Angelscript.U_UISimpleToggle:SetUnlock')
+                if valid(unlock_fn) then
+                    assert(signature(unlock_fn,'In_IsLock'),'automatic-mode toggle signature unavailable')
+                    unlock_fn(toggle,false)
+                else
+                    toggle.IsLock=false
+                end
+                checkbox:SetIsEnabled(true)
+            end
             assert(checkbox:GetIsEnabled()==true and read(toggle,'IsLock')==false,'automatic-mode original UI did not unlock')
             if not reported[address] then
                 reported[address]=true
@@ -68,7 +81,11 @@ function M.open(directory,log,verify,discovery)
             if valid(state.toggle) and valid(state.checkbox) then
                 pcall(function()
                     local fn=StaticFindObject('/Script/Angelscript.U_UISimpleToggle:SetUnlock')
-                    if signature(fn,'In_IsLock') then fn(state.toggle,state.lock) end
+                    if valid(fn) then
+                        if signature(fn,'In_IsLock') then fn(state.toggle,state.lock) end
+                    else
+                        state.toggle.IsLock=state.lock
+                    end
                     state.checkbox:SetIsEnabled(state.enabled)
                 end)
             end

@@ -18,8 +18,12 @@ static SRWLOCK g_state_lock = SRWLOCK_INIT;
 static SRWLOCK g_log_lock = SRWLOCK_INIT;
 static LONG g_attempted, g_ready;
 static volatile LONG64 g_counts[10];
+static volatile LONG64 g_extra_counts[2];
 static void *g_targets[10];
 static unsigned char g_patched[10][32];
+static void *g_extra_targets[2], *g_extra_originals[2];
+static unsigned char g_extra_patched[2][32];
+static BOOL g_extra_active[2];
 static char g_error[160] = "not_initialized";
 
 static BOOL path_for(const WCHAR *name, WCHAR *result) {
@@ -88,7 +92,14 @@ typedef void (*DestroyFemalesFn)(void *,int32_t);
 typedef void (*CopyFemalesFn)(void *,const void *,int32_t);
 typedef uint8_t (*PremiumFn)(void *,int32_t);
 typedef void (*ClaimFn)(void *,int32_t,int32_t,uint8_t,uint8_t);
+typedef void (*CountRoleCardsFn)(void *,const PoseArray *,int32_t *,int32_t *);
+typedef void (*ComposeFn)(void *,int32_t);
+typedef void *(*BpProxyFn)(void *);
+typedef int32_t (*BpIdFn)(void *,int32_t);
 static void *g_originals[10];
+static BpProxyFn g_bp_proxy;
+static BpIdFn g_bp_id_for_role;
+static volatile LONG g_role_catalogue_count = 10;
 /* Observed from the real getter, before its return copy is augmented. The
  * SDK playback module validates this UObject and its owning game instance
  * before reading the original learned/usable-card array. */
@@ -105,7 +116,7 @@ static volatile LONG64 g_role_set_entries,g_role_set_forwarded,g_role_set_unreso
 static const int32_t kRoleIds[]={0,1,10,17,20,23,28,31,32,33};
 static const int32_t kRolePassIds[]={11001,11003,11002,11004,11005,11006,11007,11008,11009,11010};
 static void remember_real_pass(void *proxy,int32_t id,uint8_t real) {
-    if(!proxy || id<11001 || id>11010)return;
+    if(!proxy || id<11001 || id>11032)return;
     void *parent=*(void**)((unsigned char*)proxy+0x20);uint32_t bit=1u<<(id-11001);
     AcquireSRWLockExclusive(&g_entitlement_lock);
     if(parent!=g_real_pass_parent) {g_real_pass_parent=parent;g_real_pass_seen=g_real_pass_owned=0;}
@@ -114,6 +125,19 @@ static void remember_real_pass(void *proxy,int32_t id,uint8_t real) {
     ReleaseSRWLockExclusive(&g_entitlement_lock);
 }
 static BOOL genuine_role_pass(void *proxy,int32_t role_id) {
+    /* Query the live original BattlePassSystemProxy::IsPremium when available
+     * so genuinely owned roles are never misclassified before the BP UI opens. */
+    if(proxy && g_bp_proxy && g_bp_id_for_role && g_originals[5]) {
+        int32_t bp_id=g_bp_id_for_role(proxy,role_id);
+        if(bp_id>0) {
+            void *bp=g_bp_proxy(proxy);
+            if(bp) {
+                uint8_t real=((PremiumFn)g_originals[5])(bp,bp_id);
+                remember_real_pass(bp,bp_id,real);
+                return real!=0;
+            }
+        }
+    }
     unsigned index;for(index=0;index<10;index++)if(kRoleIds[index]==role_id)break;
     if(index==10)return FALSE;
     uint32_t bit=1u<<(kRolePassIds[index]-11001);BOOL real=FALSE;
@@ -321,29 +345,45 @@ static int32_t pose_read(void *proxy,int32_t id) {
     }
     return ((ReadFn)g_originals[3])(proxy,id);
 }
+static void pose_count_role(void *proxy,const PoseArray *role_name,int32_t *out_count,int32_t *out_owned) {
+    ((CountRoleCardsFn)g_extra_originals[0])(proxy,role_name,out_count,out_owned);
+    if(!InterlockedCompareExchange(&g_ready,0,0) || !InterlockedCompareExchange(&g_catalogue_ready,0,0))return;
+    if(out_count && out_owned && *out_count>=0 && *out_count<=100000 && *out_owned<*out_count) {
+        *out_owned=*out_count;
+        InterlockedIncrement64(&g_extra_counts[0]);
+    }
+}
+static void pose_compose(void *proxy,int32_t card_id) {
+    if(virtual_card(proxy,card_id)) {
+        InterlockedIncrement64(&g_extra_counts[1]);
+        return;
+    }
+    ((ComposeFn)g_extra_originals[1])(proxy,card_id);
+}
 static void *role_list(void *proxy,void *output) {
     void *result=((OwnedFn)g_originals[4])(proxy,output);
     if(!InterlockedCompareExchange(&g_ready,0,0))return result;
     PoseArray *out=output;const PoseArray *all=g_females(proxy);
     remember_playback_females(all);
-    if(!valid_array(out) || !out->num || !valid_array(all) || all->num!=10 || all->data==out->data)return result;
-    uint32_t mask=0;
+    if(!valid_array(out) || !out->num || !valid_array(all) || all->num<1 || all->num>64 || all->data==out->data)return result;
+    int32_t seen_ids[64];
     for(int32_t i=0;i<all->num;i++) {
-        const unsigned char *row=(const unsigned char*)all->data+i*40;
+        const unsigned char *row=(const unsigned char*)all->data+(size_t)i*40;
         int32_t id;memcpy(&id,row+24,4);const PoseArray *name=(const PoseArray*)(row+8);
-        if(!valid_array(name) || name->num<2 || name->num>128 || ((const WCHAR*)name->data)[name->num-1]!=0)return result;
-        unsigned k;for(k=0;k<10;k++)if(kRoleIds[k]==id)break;
-        if(k==10 || (mask&(1u<<k)))return result;mask|=1u<<k;
+        if(id<0 || id>255 || !valid_array(name) || name->num<2 || name->num>128 || ((const WCHAR*)name->data)[name->num-1]!=0)return result;
+        for(int32_t j=0;j<i;j++)if(seen_ids[j]==id)return result;
+        seen_ids[i]=id;
     }
     /* Use the engine's FemaleRole destructor and copy constructor. FString
      * buffers in both the source catalogue and account DTO remain independent. */
     g_destroy_females(out->data,out->num);
     g_resize(&out->data,out->max,all->num,40,8);
     g_copy_females(out->data,all->data,all->num);out->num=out->max=all->num;
+    InterlockedExchange(&g_role_catalogue_count,all->num);
     InterlockedExchange(&g_roles_exposed,1);InterlockedIncrement64(&g_counts[4]);
     return result;
 }
-static BOOL role_pass(int32_t id) {return id>=11001 && id<=11010;}
+static BOOL role_pass(int32_t id) {return id>=11001 && id<=11100;}
 static uint8_t role_premium(void *proxy,int32_t id) {
     uint8_t real=((PremiumFn)g_originals[5])(proxy,id);
     remember_real_pass(proxy,id,real);
@@ -387,9 +427,9 @@ static const void *local_row(void *proxy) {
     if(selected<0 || !InterlockedCompareExchange(&g_ready,0,0) ||
        !*(void**)((unsigned char*)proxy+0x1e8))return NULL;
     const PoseArray *all=g_females(proxy);
-    if(!valid_array(all) || all->num!=10)return NULL;
+    if(!valid_array(all) || all->num<1 || all->num>64)return NULL;
     for(int32_t i=0;i<all->num;i++) {
-        const unsigned char *row=(const unsigned char*)all->data+i*40;
+        const unsigned char *row=(const unsigned char*)all->data+(size_t)i*40;
         int32_t id;memcpy(&id,row+24,4);
         if(id==selected && role_name_valid((const PoseArray*)(row+8)))return row;
     }
@@ -419,8 +459,8 @@ static void role_set(void *proxy,const PoseArray *name) {
         ((SetRoleFn)g_originals[7])(proxy,name);return;
     }
     const PoseArray *all=g_females(proxy);const unsigned char *selected=NULL;
-    if(valid_array(all) && all->num==10)for(int32_t i=0;i<all->num;i++) {
-        const unsigned char *row=(const unsigned char*)all->data+i*40;
+    if(valid_array(all) && all->num>=1 && all->num<=64)for(int32_t i=0;i<all->num;i++) {
+        const unsigned char *row=(const unsigned char*)all->data+(size_t)i*40;
         if(role_name_equal(name,(const PoseArray*)(row+8))) {selected=row;break;}
     }
     if(!selected) {InterlockedIncrement64(&g_role_set_unresolved);if(entry<=8)log_event("ROLE_SET passthrough name not in canonical catalogue");((SetRoleFn)g_originals[7])(proxy,name);return;}
@@ -463,7 +503,10 @@ static BOOL install_pose(uintptr_t base) {
     void *detours[10]={(void*)&pose_owned,(void*)&pose_client,(void*)&pose_learn,(void*)&pose_read,(void*)&role_list,(void*)&role_premium,(void*)&role_claim,(void*)&role_set,(void*)&role_current,(void*)&role_notify};
     for(unsigned i=0;i<16;i++) {
         void *address=(void*)(base+kPoseSpecs[i].rva);
-        if(!readable_executable_range(address,32) || memcmp(address,kPoseSpecs[i].original,32)) {fail("pose_target_or_helper_bytes_mismatch");return FALSE;}
+        /* GetAllFemales (index 13) is a 16-byte leaf function+padding right
+         * before GetAllRoleOwnedAndNewClothes (hooked by fd_clothing_guard). */
+        SIZE_T check_len=(i==13)?16:32;
+        if(!readable_executable_range(address,check_len) || memcmp(address,kPoseSpecs[i].original,check_len)) {fail("pose_target_or_helper_bytes_mismatch");return FALSE;}
         if(i<10)g_targets[i]=address;
     }
     g_keys=(KeysFn)(base+kPoseSpecs[10].rva);g_resize=(ResizeFn)(base+kPoseSpecs[11].rva);g_free=(FreeFn)(base+kPoseSpecs[12].rva);
@@ -491,6 +534,27 @@ static BOOL install_pose(uintptr_t base) {
     }
     if(created!=10 || status!=MH_OK) return batch_failure(kPoseSpecs,16,g_targets,created,status,"pose");
     for(unsigned i=0;i<10;i++)memcpy(g_patched[i],g_targets[i],32);
+    /* Optional verified extensions: card-count parity, compose guard, and live
+     * BP-pass entitlement lookup. Never disable the core ten hooks if absent. */
+    g_bp_proxy=NULL;g_bp_id_for_role=NULL;g_extra_active[0]=g_extra_active[1]=FALSE;
+    {
+        void *bp_addr=(void*)(base+kPoseExtraSpecs[2].rva);
+        void *bpid_addr=(void*)(base+kPoseExtraSpecs[3].rva);
+        if(readable_executable_range(bp_addr,32) && !memcmp(bp_addr,kPoseExtraSpecs[2].original,32) &&
+           readable_executable_range(bpid_addr,32) && !memcmp(bpid_addr,kPoseExtraSpecs[3].original,32)) {
+            g_bp_proxy=(BpProxyFn)bp_addr;g_bp_id_for_role=(BpIdFn)bpid_addr;
+        }
+        void *extra_detours[2]={(void*)&pose_count_role,(void*)&pose_compose};
+        for(unsigned i=0;i<2;i++) {
+            void *addr=(void*)(base+kPoseExtraSpecs[i].rva);
+            if(!readable_executable_range(addr,32) || memcmp(addr,kPoseExtraSpecs[i].original,32))continue;
+            if(MH_CreateHook(addr,extra_detours[i],&g_extra_originals[i])==MH_OK) {
+                if(MH_EnableHook(addr)==MH_OK) {
+                    g_extra_targets[i]=addr;memcpy(g_extra_patched[i],addr,32);g_extra_active[i]=TRUE;
+                } else {MH_RemoveHook(addr);g_extra_originals[i]=NULL;}
+            }
+        }
+    }
     batch_ready();strcpy(g_error,"");InterlockedExchange(&g_ready,1);
     log_event("READY pose/role read-copy overlays + virtual-card and premium-reward isolation; real-game behavior unverified");
     return TRUE;
@@ -505,6 +569,7 @@ static void initialize_pose(void) {
 static void check_pose(void) {
     if(!InterlockedCompareExchange(&g_ready,0,0))return;
     for(unsigned i=0;i<10;i++)if(!readable_executable_range(g_targets[i],32) || memcmp(g_targets[i],g_patched[i],32)) {fail("live_pose_hook_bytes_changed");return;}
+    for(unsigned i=0;i<2;i++)if(g_extra_active[i] && (!readable_executable_range(g_extra_targets[i],32) || memcmp(g_extra_targets[i],g_extra_patched[i],32))) {fail("live_pose_hook_bytes_changed");return;}
 }
 static BOOL pose_nonce(char nonce[129]) {
     WCHAR path[2048];if(!path_for(L"pose-request.txt",path))return FALSE;
@@ -518,7 +583,7 @@ static void pose_status(void) {
     if(!g_folder[0] || !pose_nonce(nonce))return;
     FILETIME created,exited,kernel,user;if(!GetProcessTimes(GetCurrentProcess(),&created,&exited,&kernel,&user))return;
     ULARGE_INTEGER creation;creation.LowPart=created.dwLowDateTime;creation.HighPart=created.dwHighDateTime;
-    int n=snprintf(data,sizeof(data),"{\"schema\":1,\"version\":\"0.5.1-runtime-catalogue\",\"nonce\":\"%s\",\"pid\":%lu,\"process_created\":\"%llu\",\"ready\":%s,\"game_runtime_verified\":false,\"abi\":\"fd-local-native-v2\",\"error\":\"%s\",\"retryable\":%s,\"install_attempts\":%u,\"install_phase\":\"%s\",\"install_index\":%d,\"install_status\":%d,\"install_win32\":%lu,\"catalogue_cards\":%u,\"catalogue_ready\":%s,\"catalogue_source\":\"runtime-data-table\",\"catalogue_error\":\"%s\",\"owned_reads\":%lld,\"client_reads\":%lld,\"blocked_research\":%lld,\"blocked_virtual_read\":%lld,\"role_catalogue_count\":10,\"role_reads\":%lld,\"role_unlock_checks\":%lld,\"blocked_premium_rewards\":%lld,\"blocked_role_requests\":%lld,\"local_role_reads\":%lld,\"local_role_notifications\":%lld,\"local_control_role_id\":%d,\"role_set_entries\":%lld,\"role_set_forwarded\":%lld,\"role_set_unresolved\":%lld}\n",nonce,(unsigned long)GetCurrentProcessId(),(unsigned long long)creation.QuadPart,InterlockedCompareExchange(&g_ready,0,0)?"true":"false",g_error,g_retry_allowed?"true":"false",g_install_attempts,g_install_phase,g_install_index,(int)g_install_status,(unsigned long)g_install_win32,(unsigned)g_card_count,InterlockedCompareExchange(&g_catalogue_ready,0,0)?"true":"false",g_catalogue_error,(long long)InterlockedCompareExchange64(&g_counts[0],0,0),(long long)InterlockedCompareExchange64(&g_counts[1],0,0),(long long)InterlockedCompareExchange64(&g_counts[2],0,0),(long long)InterlockedCompareExchange64(&g_counts[3],0,0),(long long)InterlockedCompareExchange64(&g_counts[4],0,0),(long long)InterlockedCompareExchange64(&g_counts[5],0,0),(long long)InterlockedCompareExchange64(&g_counts[6],0,0),(long long)InterlockedCompareExchange64(&g_counts[7],0,0),(long long)InterlockedCompareExchange64(&g_counts[8],0,0),(long long)InterlockedCompareExchange64(&g_counts[9],0,0),(int)g_local_role,(long long)InterlockedCompareExchange64(&g_role_set_entries,0,0),(long long)InterlockedCompareExchange64(&g_role_set_forwarded,0,0),(long long)InterlockedCompareExchange64(&g_role_set_unresolved,0,0));
+    int n=snprintf(data,sizeof(data),"{\"schema\":1,\"version\":\"0.5.1-runtime-catalogue\",\"nonce\":\"%s\",\"pid\":%lu,\"process_created\":\"%llu\",\"ready\":%s,\"game_runtime_verified\":false,\"abi\":\"fd-local-native-v2\",\"error\":\"%s\",\"retryable\":%s,\"install_attempts\":%u,\"install_phase\":\"%s\",\"install_index\":%d,\"install_status\":%d,\"install_win32\":%lu,\"catalogue_cards\":%u,\"catalogue_ready\":%s,\"catalogue_source\":\"runtime-data-table\",\"catalogue_error\":\"%s\",\"owned_reads\":%lld,\"client_reads\":%lld,\"blocked_research\":%lld,\"blocked_virtual_read\":%lld,\"role_catalogue_count\":%ld,\"role_reads\":%lld,\"role_unlock_checks\":%lld,\"blocked_premium_rewards\":%lld,\"blocked_role_requests\":%lld,\"local_role_reads\":%lld,\"local_role_notifications\":%lld,\"local_control_role_id\":%d,\"role_set_entries\":%lld,\"role_set_forwarded\":%lld,\"role_set_unresolved\":%lld,\"role_card_counts\":%lld,\"blocked_compose\":%lld}\n",nonce,(unsigned long)GetCurrentProcessId(),(unsigned long long)creation.QuadPart,InterlockedCompareExchange(&g_ready,0,0)?"true":"false",g_error,g_retry_allowed?"true":"false",g_install_attempts,g_install_phase,g_install_index,(int)g_install_status,(unsigned long)g_install_win32,(unsigned)g_card_count,InterlockedCompareExchange(&g_catalogue_ready,0,0)?"true":"false",g_catalogue_error,(long long)InterlockedCompareExchange64(&g_counts[0],0,0),(long long)InterlockedCompareExchange64(&g_counts[1],0,0),(long long)InterlockedCompareExchange64(&g_counts[2],0,0),(long long)InterlockedCompareExchange64(&g_counts[3],0,0),(long)InterlockedCompareExchange(&g_role_catalogue_count,0,0),(long long)InterlockedCompareExchange64(&g_counts[4],0,0),(long long)InterlockedCompareExchange64(&g_counts[5],0,0),(long long)InterlockedCompareExchange64(&g_counts[6],0,0),(long long)InterlockedCompareExchange64(&g_counts[7],0,0),(long long)InterlockedCompareExchange64(&g_counts[8],0,0),(long long)InterlockedCompareExchange64(&g_counts[9],0,0),(int)g_local_role,(long long)InterlockedCompareExchange64(&g_role_set_entries,0,0),(long long)InterlockedCompareExchange64(&g_role_set_forwarded,0,0),(long long)InterlockedCompareExchange64(&g_role_set_unresolved,0,0),(long long)InterlockedCompareExchange64(&g_extra_counts[0],0,0),(long long)InterlockedCompareExchange64(&g_extra_counts[1],0,0));
     if(n<=0 || n>=(int)sizeof(data) || !path_for(L"pose-response.json",file) || !path_for(L"pose-response.json.tmp",temporary))return;
     HANDLE out=CreateFileW(temporary,GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);if(out==INVALID_HANDLE_VALUE)return;
     BOOL okay=WriteFile(out,data,(DWORD)n,&written,NULL) && written==(DWORD)n;
@@ -567,6 +632,18 @@ __declspec(dllexport) int fd_pose_test_retryable(void) {return g_retry_allowed;}
 __declspec(dllexport) int fd_pose_test_attempts(void) {return (int)g_install_attempts;}
 __declspec(dllexport) int fd_pose_test_phase(void) {return !strcmp(g_install_phase,"apply")?3:!strcmp(g_install_phase,"create")?2:!strcmp(g_install_phase,"preflight")?1:0;}
 
-__declspec(dllexport) int fd_pose_test_shutdown(void) {g_ready=0;g_retry_allowed=FALSE;return MH_Uninitialize();}
+__declspec(dllexport) void fd_pose_test_configure_extras(void *count_fn,void *compose_fn,void *bp_proxy_fn,void *bp_id_fn) {
+    g_extra_originals[0]=count_fn;g_extra_originals[1]=compose_fn;
+    g_bp_proxy=(BpProxyFn)bp_proxy_fn;g_bp_id_for_role=(BpIdFn)bp_id_fn;
+    g_extra_counts[0]=g_extra_counts[1]=0;
+}
+__declspec(dllexport) void fd_pose_test_count_role(void *proxy,const PoseArray *role_name,int32_t *out_count,int32_t *out_owned) {
+    pose_count_role(proxy,role_name,out_count,out_owned);
+}
+__declspec(dllexport) void fd_pose_test_compose(void *proxy,int32_t card_id) {
+    pose_compose(proxy,card_id);
+}
+__declspec(dllexport) uint64_t fd_pose_test_extra_count(unsigned index) {return index<2?(uint64_t)g_extra_counts[index]:0;}
+__declspec(dllexport) int fd_pose_test_shutdown(void) {g_ready=0;g_retry_allowed=FALSE;g_extra_active[0]=g_extra_active[1]=FALSE;return MH_Uninitialize();}
 #endif
 

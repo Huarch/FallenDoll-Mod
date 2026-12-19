@@ -47,8 +47,9 @@ function M.open(log,arrays)
         if not okay or type(current)~='boolean' then current=read(button,'bIsEnabled') end
         if current~=value then button:SetIsEnabled(value) end
     end
-    return {apply=function(ui,slot,has_local)
+    return {apply=function(ui,slot,has_local,allow_original_slot)
         if not valid(ui) then return end
+        if allow_original_slot==nil then allow_original_slot=true end
         local selected,selected_has_data
         local plans=read(ui,'Plans')
         if plans then
@@ -105,9 +106,10 @@ function M.open(log,arrays)
         -- The signed UI handler disables BOTH buttons after broadcasting. Its
         -- server-success reset cannot happen with isolated writes, and
         -- bCannotSave may already be false. Inspect native enabled state too.
+        local load_btn=read(ui,'Btn_Reset') or read(ui,'Btn_Load')
         enabled(read(ui,'Btn_Save'),true)
-        if plans then enabled(read(ui,'Btn_Reset'),has_local or selected_has_data==true)
-        elseif has_local then enabled(read(ui,'Btn_Reset'),true) end
+        if plans then enabled(load_btn,has_local or (allow_original_slot and selected_has_data==true))
+        elseif has_local then enabled(load_btn,true) end
     end}
 end
 return M

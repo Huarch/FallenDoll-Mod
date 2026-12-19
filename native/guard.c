@@ -119,11 +119,14 @@ static void block_save(void *proxy,const FDArray *name,int slot,const FDArray *p
 static void block_preset(void) { blocked(3); }
 static uint64_t g_last_capture_write;
 static void write_changed_capture(void) {
+    read_capture_ack();
     AcquireSRWLockShared(&g_capture_lock);
     uint64_t sequence=g_capture_sequence;
+    uint64_t exported=g_capture_exported;
     ReleaseSRWLockShared(&g_capture_lock);
-    if(sequence<=g_last_capture_write)return;
-    write_captures();g_last_capture_write=sequence;
+    if(sequence<=exported)return;
+    uint64_t batch_seq=0;
+    if(write_captures(&batch_seq)) g_last_capture_write=batch_seq;
 }
 
 static BOOL install_targets(const unsigned char expected[4][32]) {
@@ -143,12 +146,12 @@ static BOOL install_targets(const unsigned char expected[4][32]) {
     strcpy(g_install_phase,"initialize");
     MH_STATUS status = MH_Initialize();
     if (status != MH_OK) { g_install_status=status;g_install_win32=GetLastError();fail("minhook_initialize_failed"); return FALSE; }
-    unsigned limit=g_base?9:4;
-    void *all_targets[9],*all_detours[9];
+    unsigned limit=g_base?10:4;
+    void *all_targets[10],*all_detours[10];
     for(unsigned i=0;i<4;i++) {all_targets[i]=g_targets[i];all_detours[i]=detours[i];}
     if(g_base) {
-        void *reads[5]={(void*)&read_worn,(void*)&read_color,(void*)&read_owned,(void*)&read_all_hidden,(void*)&read_hidden_table};
-        for(unsigned i=0;i<5;i++) {
+        void *reads[6]={(void*)&read_worn,(void*)&read_color,(void*)&read_owned,(void*)&read_all_hidden,(void*)&read_hidden_table,(void*)&read_all_owned};
+        for(unsigned i=0;i<6;i++) {
             g_read_targets[i]=(void*)(g_base+kReadSpecs[i].rva);
             if(!readable_executable_range(g_read_targets[i],32) || memcmp(g_read_targets[i],kReadSpecs[i].original,32)) {
                 fail("read_target_bytes_mismatch");MH_Uninitialize();return FALSE;
@@ -231,12 +234,12 @@ static BOOL install_targets(const unsigned char expected[4][32]) {
         return FALSE;
     }
     for (unsigned i = 0; i < 4; ++i) memcpy(g_patched[i], g_targets[i], 32);
-    if(g_base) for(unsigned i=0;i<5;i++) memcpy(g_read_patched[i],g_read_targets[i],32);
+    if(g_base) for(unsigned i=0;i<6;i++) memcpy(g_read_patched[i],g_read_targets[i],32);
     strcpy(g_install_phase,"ready");g_install_index=-1;g_install_status=MH_OK;g_install_win32=0;
     strcpy(g_error, "");
     InterlockedExchange(&g_ready, 1);
     char ready[192];
-    snprintf(ready,sizeof(ready),"READY four clothing writes blocked and five clothing reads overlaid; hidden catalogue view enabled; allocator=%s; cache unchanged; runtime coverage unverified",
+    snprintf(ready,sizeof(ready),"READY four clothing writes blocked and six clothing reads overlaid; hidden catalogue view enabled; allocator=%s; cache unchanged; runtime coverage unverified",
              FDMinHookAllocatorMode());
     log_event(ready);
     return TRUE;
@@ -278,7 +281,7 @@ static void check_live_targets(void) {
             return;
         }
     }
-    if(g_base) for(unsigned i=0;i<5;i++) {
+    if(g_base) for(unsigned i=0;i<6;i++) {
         if(!readable_executable_range(g_read_targets[i],32) || memcmp(g_read_targets[i],g_read_patched[i],32)) {
             fail("live_read_hook_bytes_changed");return;
         }
@@ -307,18 +310,25 @@ static void write_status(void) {
     FILETIME created, exited, kernel, user;
     if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) return;
     ULARGE_INTEGER creation; creation.LowPart = created.dwLowDateTime; creation.HighPart = created.dwHighDateTime;
+    AcquireSRWLockShared(&g_capture_lock);
+    uint64_t cap_seq = g_capture_sequence;
+    uint64_t cap_exp = g_capture_exported;
+    uint64_t cap_ack = g_capture_acked;
+    uint64_t cap_drop = g_capture_dropped;
+    ReleaseSRWLockShared(&g_capture_lock);
     int length = snprintf(data, sizeof(data),
         "{\"schema\":1,\"version\":\"0.6.0-interface-v2\",\"nonce\":\"%s\",\"pid\":%lu,"
         "\"process_created\":\"%llu\",\"ready\":%s,\"mode\":\"block_all_clothing_calls\","
         "\"game_runtime_verified\":false,\"abi\":\"fd-local-native-v2\",\"error\":\"%s\","
         "\"retryable\":%s,\"install_attempts\":%u,\"install_phase\":\"%s\",\"install_index\":%d,\"install_status\":%d,\"install_win32\":%lu,\"allocator\":\"%s\",\"virtualalloc2_win32\":%lu,"
-        "\"overlay_nonce\":\"%s\",\"read_overlay_roles\":%u,\"hidden_catalogue_builds\":%lld,\"hidden_catalogue_added\":%lld,\"hidden_view_builds\":%lld,\"hidden_view_reads\":%lld,\"reads\":{\"worn\":%lld,\"color\":%lld,\"owned\":%lld},\"blocked\":{\"ClothesEquip\":%lld,\"ClothesModifyColor\":%lld,\"ClothesSavePreset\":%lld,\"ClothesEquipPreset\":%lld}}\n",
+        "\"overlay_nonce\":\"%s\",\"read_overlay_roles\":%u,\"capture_sequence\":\"%llu\",\"capture_exported\":\"%llu\",\"capture_acked\":\"%llu\",\"capture_dropped\":\"%llu\",\"read_overlay_rejected\":%lld,\"hidden_catalogue_builds\":%lld,\"hidden_catalogue_added\":%lld,\"hidden_view_builds\":%lld,\"hidden_view_reads\":%lld,\"reads\":{\"worn\":%lld,\"color\":%lld,\"owned\":%lld,\"all_owned\":%lld},\"blocked\":{\"ClothesEquip\":%lld,\"ClothesModifyColor\":%lld,\"ClothesSavePreset\":%lld,\"ClothesEquipPreset\":%lld}}\n",
         nonce, (unsigned long)GetCurrentProcessId(), (unsigned long long)creation.QuadPart,
         InterlockedCompareExchange(&g_ready, 0, 0) ? "true" : "false", g_error,
         g_retry_allowed?"true":"false",g_attempts,g_install_phase,g_install_index,g_install_status,(unsigned long)g_install_win32,
         FDMinHookAllocatorMode(),(unsigned long)FDMinHookVirtualAlloc2Error(),
-        g_overlay_nonce,g_profiles_n,(long long)g_hidden_builds,(long long)g_hidden_added,(long long)g_hidden_view_builds,(long long)g_hidden_view_reads,(long long)InterlockedCompareExchange64(&g_read_counts[0],0,0),
+        g_overlay_nonce,g_profiles_n,(unsigned long long)cap_seq,(unsigned long long)cap_exp,(unsigned long long)cap_ack,(unsigned long long)cap_drop,(long long)InterlockedCompareExchange64(&g_read_rejected,0,0),(long long)g_hidden_builds,(long long)g_hidden_added,(long long)g_hidden_view_builds,(long long)g_hidden_view_reads,(long long)InterlockedCompareExchange64(&g_read_counts[0],0,0),
         (long long)InterlockedCompareExchange64(&g_read_counts[1],0,0),(long long)InterlockedCompareExchange64(&g_read_counts[2],0,0),
+        (long long)InterlockedCompareExchange64(&g_read_counts[4],0,0),
         (long long)InterlockedCompareExchange64(&g_counts[0], 0, 0),
         (long long)InterlockedCompareExchange64(&g_counts[1], 0, 0),
         (long long)InterlockedCompareExchange64(&g_counts[2], 0, 0),
@@ -387,8 +397,13 @@ __declspec(dllexport) void fd_read_test_color(void *proxy,FDArray *name,void *ou
 __declspec(dllexport) void fd_read_test_owned(void *proxy,FDArray *name,FDArray *owned,FDArray *fresh) {read_owned(proxy,name,owned,fresh);}
 __declspec(dllexport) void fd_hidden_test_configure(void *original,void *bag,void *rows) {
     g_read_originals[3]=original;g_hidden_bag=(HiddenBagFn)bag;g_hidden_rows=(HiddenRowsFn)rows;
-    g_all=&read_all_hidden;g_catalogue_ready=TRUE;
+    g_all=&read_all_hidden;g_catalogue_ready=TRUE;g_ready=1;
 }
+__declspec(dllexport) void fd_all_owned_test_configure(void *original,void *bag,void *rows,void *resize) {
+    g_read_originals[5]=original;g_hidden_bag=(HiddenBagFn)bag;g_hidden_rows=(HiddenRowsFn)rows;
+    g_resize=(ResizeFn)resize;g_ready=1;
+}
+__declspec(dllexport) void fd_all_owned_test_call(void *proxy,FDArray *owned,FDArray *fresh) {read_all_owned(proxy,owned,fresh);}
 __declspec(dllexport) void fd_hidden_test_all(void *proxy,FDArray *role,FDArray *out,FDArray *extra) {read_all_hidden(proxy,role,out,extra);}
 __declspec(dllexport) void fd_hidden_test_table_source(void *original) {g_read_originals[4]=original;g_ready=1;}
 __declspec(dllexport) const FDArray *fd_hidden_test_table(void *proxy,unsigned char type) {return read_hidden_table(proxy,type);}
@@ -398,7 +413,7 @@ __declspec(dllexport) void fd_read_test_disable(void) {g_ready=0;}
 __declspec(dllexport) void fd_capture_test_equip(void *proxy,FDArray *name,FDArray *parts) {block_equip(proxy,name,parts);}
 __declspec(dllexport) void fd_capture_test_color(void *proxy,FDArray *name,void *colors) {block_color(proxy,name,colors);}
 __declspec(dllexport) void fd_capture_test_save(void *proxy,FDArray *name,int slot,FDArray *parts,void *appearance,void *colors) {block_save(proxy,name,slot,parts,appearance,colors);}
-__declspec(dllexport) void fd_capture_test_flush(void) {write_captures();}
+__declspec(dllexport) void fd_capture_test_flush(void) {write_captures(NULL);}
 #endif
 
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {

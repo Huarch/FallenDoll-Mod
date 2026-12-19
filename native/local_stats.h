@@ -68,8 +68,11 @@ static bool stats_prepare(const std::vector<int32_t>& roles) {
     for(int32_t i=0;i<existing.num;i++)rows.push_back(read<LocalStatItem>(existing.data+i*32));
     for(auto id:roles) {
         if(id<0||id>255)return false;
-        if(std::none_of(rows.begin(),rows.end(),[id](const auto& item){return item.role==id;})) {
-            LocalStatItem item{};item.role=static_cast<uint8_t>(id);rows.push_back(item);
+        auto existing_it=std::find_if(rows.begin(),rows.end(),[id](const auto& item){return item.role==id;});
+        if(existing_it==rows.end()) {
+            LocalStatItem item{};item.role=static_cast<uint8_t>(id);item.power=100;item.max_power=100;rows.push_back(item);
+        } else if(existing_it->max_power<=0) {
+            existing_it->max_power=100;existing_it->power=100;
         }
     }
     if(rows.size()>64)return false;
@@ -123,15 +126,36 @@ static void stats_advance(float delta) {
         write(data+40,std::min(100.0,stats_value(read<double>(data+40))+2.0*elapsed));
     if(!stats_published){stats_published=true;log_card("LOCAL_STATS advancing via session frame delta",local_card);}
 }
-static void stats_climax_reply(unsigned char state) {
+static unsigned char stats_climax_target() {
+    unsigned char best=stats_roles.empty()?0:static_cast<unsigned char>(stats_roles.front());
+    if(!stats_shadow||stats_roles.empty())return best;
+    auto rows=read<Array>(reinterpret_cast<Ptr>(stats_shadow));
+    if(!bounded(rows,32,64))return best;
+    double best_ecstasy=-1.0;
+    for(int32_t i=0;i<rows.num;i++) {
+        Ptr row=rows.data+i*32;int32_t id=read<uint8_t>(row);
+        if(std::find(stats_roles.begin(),stats_roles.end(),id)==stats_roles.end())continue;
+        double e=stats_value(read<double>(row+8));
+        if(e>best_ecstasy){best_ecstasy=e;best=static_cast<unsigned char>(id);}
+    }
+    return best;
+}
+static void stats_climax_reply(unsigned char state,unsigned char target_role) {
     if(!stats_shadow||!stats_climax_flags[state])return;
     Ptr data=reinterpret_cast<Ptr>(stats_shadow);
     if(stats_climax_flags[state]&1) {
         auto rows=read<Array>(data);
         if(!bounded(rows,32,64))return;
+        bool single_target=std::find(stats_roles.begin(),stats_roles.end(),static_cast<int32_t>(target_role))!=stats_roles.end();
+        bool reset_all=(stats_climax_flags[state]&2)!=0||!single_target;
         for(int32_t i=0;i<rows.num;i++) {
             Ptr row=rows.data+i*32;int32_t id=read<uint8_t>(row);
-            if(std::find(stats_roles.begin(),stats_roles.end(),id)!=stats_roles.end())write(row+8,0.0);
+            if(std::find(stats_roles.begin(),stats_roles.end(),id)==stats_roles.end())continue;
+            if(reset_all||id==static_cast<int32_t>(target_role)) {
+                write(row+8,0.0);
+                double sens=stats_value(read<double>(row+16));
+                write(row+16,std::min(100.0,sens+5.0));
+            }
         }
     }
     if(stats_climax_flags[state]&2){write(data+16,0.0);write(data+40,0.0);}

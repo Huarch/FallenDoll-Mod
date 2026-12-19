@@ -96,11 +96,11 @@ using SourceFn=int(*)(int32_t,Source*);
 static SourceFn source_fn;
 using FemalesFn=int(*)(int32_t*,uint32_t);
 static FemalesFn female_ids_fn;
-static U::UFunction *refuse_reply{},*notify_state{};
+static U::UFunction *refuse_reply{},*notify_state{},*change_speed{},*change_blend{},*set_no533{};
 static U::UFunction *play_request{},*get_owner{},*get_controller{},*get_instance{},*state_event{},*state_request{};
 static U::UObject* gameplay;
 static uint32_t original_owned_offset;
-static int32_t back_state=-1,out_state=-1;
+static int32_t back_state=-1,out_state=-1,max_sex_state=16;
 static int32_t experiment_behavior=-1;
 static U::UClass* behavior_class;
 static U::UFunction* get_behavior_subsystem;
@@ -152,8 +152,9 @@ struct Binding {
     Identity net,owner,state,performer,controller,quit_receiver;
     U::FProperty *player_action{},*action_type{},*action_roles{},*card_data{},*card_characters{},*card_data_id{};
     U::UFunction *action_rep{},*action_notice{},*playing_notification{};
-    U::FProperty *card{},*transform{},*males{},*speed{},*blend{},*anim_state{},*controller_state{};
-    U::UFunction *rep{},*end_play{},*client_state{},*escape{},*quit_notification{};
+    U::FProperty *card{},*transform{},*males{},*speed{},*blend{},*rpc_speed{},*rpc_blend{},*anim_state{},*controller_state{},*no533_reserved{};
+    U::UFunction *rep{},*end_play{},*client_state{},*escape{},*quit_notification{},*no533_rep{},*c2s_male{},*s2c_male{};
+    U::FStructProperty *male_param{};
     std::vector<U::UFunction*> server_calls;
     std::vector<U::UFunction*> performer_server_calls;
     std::vector<BehaviorRecipient> behavior_recipients;
@@ -303,10 +304,26 @@ static bool resolve(Ptr net,Ptr owner) {
     next.males=field<U::FArrayProperty>(cls,L"MaleAppearance",16);
     next.speed=field<U::FDoubleProperty>(cls,L"AnimSpeed",8);
     next.blend=field<U::FDoubleProperty>(cls,L"AnimBlend",8);
+    next.rpc_speed=field<U::FDoubleProperty>(cls,L"RPCTargetSpeed",8);
+    next.rpc_blend=field<U::FDoubleProperty>(cls,L"RPCTargetBlend",8);
+    next.no533_reserved=field<U::FBoolProperty>(cls,L"bNo533SceneReserved",1);
     next.anim_state=field<U::FIntProperty>(cls,L"AnimState",4);
     next.rep=obj(performer)->GetFunctionByNameInChain(L"OnRep_CardID");
     next.end_play=obj(performer)->GetFunctionByNameInChain(L"ReceiveEndPlay");
     next.client_state=obj(performer)->GetFunctionByNameInChain(L"ClientChangeState");
+    next.no533_rep=obj(performer)->GetFunctionByNameInChain(L"OnRep_No533SceneReservation");
+    if(!parameters(next.no533_rep,{}))next.no533_rep=nullptr;
+    next.c2s_male=obj(performer)->GetFunctionByNameInChain(L"C2S_SetMaleAppearance");
+    next.s2c_male=obj(performer)->GetFunctionByNameInChain(L"S2C_SetMaleAppearance");
+    if(next.c2s_male&&next.s2c_male) {
+        auto* p1=property(next.c2s_male,L"Data");
+        auto* p2=property(next.s2c_male,L"Data");
+        if(p1&&p2&&p1->IsA(U::FStructProperty::StaticClass())&&p2->IsA(U::FStructProperty::StaticClass())
+           &&static_cast<U::FStructProperty*>(p1)->GetStruct()==static_cast<U::FStructProperty*>(p2)->GetStruct()
+           &&p1->GetOffset_Internal()==0&&p2->GetOffset_Internal()==0)
+            next.male_param=static_cast<U::FStructProperty*>(p1);
+        else {next.c2s_male=next.s2c_male=nullptr;}
+    } else {next.c2s_male=next.s2c_male=nullptr;}
     binding_issue="performer_fields_or_state_bridge";
     if(!next.card||!next.transform||!next.males||!next.speed||!next.blend||!next.anim_state
         ||!parameters(next.rep,{})||!parameters(next.client_state,{{0,1},{1,1}}))return false;
@@ -384,15 +401,16 @@ static void local_state(void* args) {
     if(!readable(reinterpret_cast<Ptr>(args),1)||!live(bound.performer)||response_pending||ending)return;
     auto state=read<uint8_t>(reinterpret_cast<Ptr>(args));
     if(state==back_state){log_card("LOCAL_EXIT_REQUEST",local_card);schedule_end();return;}
-    if(state>12)return;
+    if(static_cast<int32_t>(state)>max_sex_state)return;
     if(state>=8&&state<=10&&read<int32_t>(at(bound.performer.pointer,bound.anim_state))==state+5)return;
     auto expected=generation;
     auto queued=H::RegisterEngineTickPostCallback([state,expected](H::TCallbackIterationData<void>&,U::UEngine*,float,bool){
         if(GetCurrentThreadId()!=game_thread||!active||ending||generation!=expected||!live(bound.performer))return;
         // Original Out receives its original exit-animation response. A
         // subsequent Back follows original ExeExit; no forced controller state.
-        unsigned char response[2]{state,0};InternalScope scope;
-        stats_climax_reply(state);
+        unsigned char target=(stats_climax_flags[state]&1)?stats_climax_target():0;
+        unsigned char response[2]{state,target};InternalScope scope;
+        stats_climax_reply(state,target);
         invoke(bound.performer.pointer,bound.client_state,response);
         log_card("LOCAL_REPLY animation_state",local_card);
     },{true,false,L"FDLocalExperiments",L"local_animation_reply"});
@@ -524,14 +542,42 @@ static void pre(H::TCallbackIterationData<void>& event,U::UObject* receiver,U::U
             if(f==state_request&&!internal_call)local_state(args);
             else if(f==notify_state&&!internal_call&&!response_pending&&readable(reinterpret_cast<Ptr>(args),4)) {
                 auto state=read<int32_t>(reinterpret_cast<Ptr>(args));
-                if(state>=0&&state<=16)write<int32_t>(at(bound.performer.pointer,bound.anim_state),state);
+                if(state>=0&&state<=32)write<int32_t>(at(bound.performer.pointer,bound.anim_state),state);
+            } else if(change_speed&&f==change_speed&&!internal_call&&!response_pending&&readable(reinterpret_cast<Ptr>(args),8)) {
+                double speed=read<double>(reinterpret_cast<Ptr>(args));
+                if(std::isfinite(speed)&&speed>=0.0&&speed<=10.0) {
+                    write<double>(at(bound.performer.pointer,bound.speed),speed);
+                    if(bound.rpc_speed)write<double>(at(bound.performer.pointer,bound.rpc_speed),speed);
+                }
+            } else if(change_blend&&f==change_blend&&!internal_call&&!response_pending&&readable(reinterpret_cast<Ptr>(args),8)) {
+                double blend=read<double>(reinterpret_cast<Ptr>(args));
+                if(std::isfinite(blend)&&blend>=-10.0&&blend<=10.0) {
+                    write<double>(at(bound.performer.pointer,bound.blend),blend);
+                    if(bound.rpc_blend)write<double>(at(bound.performer.pointer,bound.rpc_blend),blend);
+                }
+            } else if(set_no533&&f==set_no533&&!internal_call&&!response_pending&&bound.no533_reserved&&readable(reinterpret_cast<Ptr>(args),1)) {
+                uint8_t flag=read<uint8_t>(reinterpret_cast<Ptr>(args))?1:0;
+                write<uint8_t>(at(bound.performer.pointer,bound.no533_reserved),flag);
+                if(bound.no533_rep){InternalScope scope;invoke(bound.performer.pointer,bound.no533_rep);}
             }
             return;
         }
     }
     if(active&&context==bound.performer.pointer) {
         if(!live(bound.performer)){discard();return;}
-        for(auto* server:bound.performer_server_calls)if(f==server){event.PreventOriginalFunctionCall();return;}
+        for(auto* server:bound.performer_server_calls)if(f==server) {
+            event.PreventOriginalFunctionCall();
+            if(bound.c2s_male&&bound.s2c_male&&bound.male_param&&f==bound.c2s_male&&!internal_call&&!response_pending&&args) {
+                void* copy=bound.male_param->AllocateAndInitializeValue();
+                if(copy) {
+                    bound.male_param->CopyCompleteValue(copy,args);
+                    InternalScope scope;
+                    invoke(bound.performer.pointer,bound.s2c_male,copy);
+                    bound.male_param->DestroyAndFreeValue(copy);
+                }
+            }
+            return;
+        }
     }
     if(internal_call||resolving)return;
     if(active&&context==bound.performer.pointer&&f==bound.rep) {
@@ -576,6 +622,12 @@ extern "C" __declspec(dllexport) int luaopen_fd_local_experiments(void*) {
         state_request=function(L"/Script/Angelscript.U_RoomHNetCom:Server_HStateChange");
         refuse_reply=function(L"/Script/Angelscript.U_RoomHNetCom:Client_RefusePlayHCard");
         notify_state=function(L"/Script/Angelscript.U_RoomHNetCom:Server_NotifyHStateChanged");
+        change_speed=function(L"/Script/Angelscript.U_RoomHNetCom:Server_ChangeHSpeed");
+        if(!parameters(change_speed,{{0,8}}))change_speed=nullptr;
+        change_blend=function(L"/Script/Angelscript.U_RoomHNetCom:Server_ChangeHBlend");
+        if(!parameters(change_blend,{{0,8}}))change_blend=nullptr;
+        set_no533=function(L"/Script/Angelscript.U_RoomHNetCom:Server_SetNo533PreviewScene");
+        if(!parameters(set_no533,{{0,1}}))set_no533=nullptr;
         gameplay=U::UObjectGlobals::StaticFindObject(nullptr,nullptr,L"/Script/Engine.Default__GameplayStatics");
         behavior_class=U::UObjectGlobals::StaticFindObject<U::UClass*>(nullptr,nullptr,L"/Script/Paralogue.PlayerBehaviorSubsystem");
         subsystem_library=U::UObjectGlobals::StaticFindObject(nullptr,nullptr,L"/Script/Engine.Default__SubsystemBlueprintLibrary");
@@ -601,13 +653,15 @@ extern "C" __declspec(dllexport) int luaopen_fd_local_experiments(void*) {
         if(!state)throw std::runtime_error("exit_state_enum_unavailable");
         auto* values=static_cast<U::FEnumProperty*>(state)->GetEnum().Get();
         if(!values)throw std::runtime_error("exit_state_enum_unavailable");
+        max_sex_state=12;
         for(int64_t n=0;n<256;n++) {
             auto name=values->GetNameByValue(n).ToString();
+            if(name.empty()||name==L"None"||name.ends_with(L"_MAX"))continue;
+            if(n>max_sex_state&&n<64)max_sex_state=static_cast<int32_t>(n);
             if(name.find(L"ClimaxF")!=std::wstring::npos)stats_climax_flags[n]|=1;
             if(name.find(L"ClimaxT")!=std::wstring::npos)stats_climax_flags[n]|=2;
             if(name==L"Back"||name.ends_with(L"::Back"))back_state=static_cast<int32_t>(n);
             if(name==L"Out"||name.ends_with(L"::Out"))out_state=static_cast<int32_t>(n);
-            if(back_state>=0&&out_state>=0)break;
         }
         if(back_state<0||out_state<0)throw std::runtime_error("exit_request_states_unavailable");
         game_thread=GetCurrentThreadId();

@@ -10,12 +10,14 @@ static uint32_t g_profiles_n;
 static BOOL g_catalogue_ready;
 static char g_overlay_nonce[129];
 static uintptr_t g_base;
-static void *g_read_targets[5], *g_read_originals[5];
-static unsigned char g_read_patched[5][32];
-static volatile LONG64 g_read_counts[4];
+static void *g_read_targets[6], *g_read_originals[6];
+static unsigned char g_read_patched[6][32];
+static volatile LONG64 g_read_counts[5];
+static volatile LONG64 g_read_rejected;
 typedef void *(*WornFn)(void *,FDArray *,const FDArray *);
 typedef void (*ColorFn)(void *,const FDArray *,void *);
 typedef void (*OwnedFn)(void *,const FDArray *,FDArray *,FDArray *);
+typedef void (*AllOwnedFn)(void *,FDArray *,FDArray *);
 typedef void (*ResizeFn)(void **,int32_t,int32_t,uint64_t,uint32_t);
 typedef void (*FreeFn)(void *);
 static ResizeFn g_resize;
@@ -40,13 +42,22 @@ static FDProfile *find_profile(const FDArray *name) {
     return NULL;
 }
 static BOOL profile_goods_valid(void *proxy,const FDArray *name,const FDProfile *p) {
-    FDArray all={0},fresh={0}; BOOL okay=TRUE;
+    FDArray all={0},fresh={0}; BOOL okay=TRUE; uint32_t bad_good=0;
     g_all(proxy,name,&all,&fresh);
     for(uint32_t i=0;i<p->parts_n;i++) {
         uint32_t good=word(g_overlay+p->parts_at+i*12); BOOL found=FALSE;
         for(int j=0;j<all.num;j++) if(((uint32_t*)all.data)[j]==good) {found=TRUE;break;}
         for(int j=0;!found && j<fresh.num;j++) if(((uint32_t*)fresh.data)[j]==good) {found=TRUE;break;}
-        if(!found) {okay=FALSE;break;}
+        if(!found) {okay=FALSE;bad_good=good;break;}
+    }
+    if(!okay) {
+        LONG64 count=InterlockedIncrement64(&g_read_rejected);
+        if(count<=16) {
+            char msg[192];
+            snprintf(msg,sizeof(msg),"OVERLAY profile rejected role=%ls bad_good=%u catalogue_count=%d+%d",
+                p->name,(unsigned)bad_good,all.num,fresh.num);
+            log_event(msg);
+        }
     }
     array_free(&all);array_free(&fresh);return okay;
 }
@@ -94,7 +105,7 @@ static void read_color(void *proxy,const FDArray *name,void *out) {
 }
 static void read_owned(void *proxy,const FDArray *name,FDArray *owned,FDArray *fresh) {
     ((OwnedFn)g_read_originals[2])(proxy,name,owned,fresh);
-    if(!InterlockedCompareExchange(&g_ready,0,0) || !InterlockedCompareExchange((volatile LONG*)&g_catalogue_ready,0,0)) return;
+    if(!InterlockedCompareExchange(&g_ready,0,0) || !g_all) return;
     FDArray all={0},extra={0};
     g_all(proxy,name,&all,&extra);
     if(all.num+extra.num>0 && all.num+extra.num<10000) {
@@ -105,6 +116,32 @@ static void read_owned(void *proxy,const FDArray *name,FDArray *owned,FDArray *f
         array_resize(fresh,0,4);InterlockedIncrement64(&g_read_counts[2]);
     }
     array_free(&all);array_free(&extra);
+}
+static void read_all_owned(void *proxy,FDArray *owned,FDArray *fresh) {
+    ((AllOwnedFn)g_read_originals[5])(proxy,owned,fresh);
+    if(!InterlockedCompareExchange(&g_ready,0,0) || !g_hidden_bag || !g_hidden_rows
+       || !hidden_array_valid(owned,100000) || !hidden_array_valid(fresh,100000)) return;
+    void *bag=g_hidden_bag(proxy);
+    const FDArray *source=bag?g_hidden_rows(bag,3):NULL;
+    if(!hidden_array_valid(source,100000) || !source->num) return;
+    int32_t *ids=malloc((size_t)source->num*sizeof(*ids));
+    if(!ids) return;
+    int32_t count=0;
+    for(int32_t i=0;i<source->num;i++) {
+        const unsigned char *row=(const unsigned char*)source->data+(size_t)i*144;
+        int32_t id=(int32_t)word(row);
+        if(id<=0 || word(row+32)!=3 || (int32_t)word(row+72)<=0) continue;
+        BOOL duplicate=FALSE;
+        for(int32_t j=0;j<count;j++) if(ids[j]==id){duplicate=TRUE;break;}
+        if(!duplicate) ids[count++]=id;
+    }
+    if(count>0 && count<100000) {
+        array_resize(owned,count,4);
+        memcpy(owned->data,ids,(size_t)count*4);
+        array_resize(fresh,0,4);
+        InterlockedIncrement64(&g_read_counts[4]);
+    }
+    free(ids);
 }
 /* Called synchronously by the existing nonce probe; never calls Lua or UE. */
 static void reload_overlay(void) {
