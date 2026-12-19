@@ -90,5 +90,11 @@ $state = [ordered]@{ mod_name=$modName; version=$manifest.version; game_root=$ro
 [IO.File]::WriteAllText($stateFile, ($state | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 # UE4SS discovers independent Mods with enabled.txt; shared mods.txt stays untouched.
 [IO.File]::WriteAllText((Join-Path $target 'enabled.txt'), '', [Text.UTF8Encoding]::new($false))
-Write-Output ('Installed experiment placement candidate for the next manual launch. Backup: ' + $backup)
+if ($StageForNextLaunch) {
+    $trigger = Join-Path $target 'Scripts\reload-trigger.txt'
+    [IO.File]::WriteAllText($trigger, ([DateTimeOffset]::UtcNow.ToString('o') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + "`n"), [Text.UTF8Encoding]::new($false))
+    Write-Output ('Staged experiment placement update and wrote hot-reload trigger. Backup: ' + $backup)
+} else {
+    Write-Output ('Installed experiment placement candidate for the next manual launch. Backup: ' + $backup)
+}
 Write-Output 'No game process, UI, shared UE4SS settings or other Mod was changed.'

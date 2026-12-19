@@ -5,6 +5,20 @@ local function log(text) print(tag..tostring(text)..'\n') end
 local source=debug.getinfo(1,'S').source:gsub('^@','')
 local directory=assert(source:match('^(.*[/\\])'),'Mod script directory unavailable')
 local dll=directory..'fd_experiment_anywhere_v04.dll'
+local host=_G.FD_EXPERIMENT_ANYWHERE_HOST
+local is_reload=host~=nil and host.installed==true
+if not host then
+    host={installed=false,generation=1,card_signals=false,active=nil,native=nil,last_reload_token=nil}
+    _G.FD_EXPERIMENT_ANYWHERE_HOST=host
+end
+local my_generation=host.generation
+local function read_reload_token()
+    local f=io.open(directory..'reload-trigger.txt','rb')
+    if not f then return nil end
+    local raw=f:read(128);f:close()
+    if type(raw)~='string' or #raw==0 then return nil end
+    return raw:gsub('%s+$','')
+end
 local last_report
 local function report(text)
     if text~=last_report then last_report=text;log(text) end
@@ -71,6 +85,11 @@ end
 local initialize,bind,probe,refresh,initial
 local stopped=false
 local identity
+if host.native then
+    initialize=host.native.initialize;bind=host.native.bind
+    probe=host.native.probe;refresh=host.native.refresh
+    initial=host.native.initial;identity=host.native.identity
+end
 local function status(native)
     -- The synchronous helper must create this call's response. An old ready
     -- file must never satisfy initialization or bind if native status I/O fails.
@@ -112,6 +131,7 @@ local function load_native()
         stopped=true;report('DISABLED: '..tostring(problem or current.reason));return false
     end
     initial=current
+    host.native={initialize=initialize,bind=bind,probe=probe,refresh=refresh,initial=initial,identity=identity}
     return true
 end
 local paths={
@@ -152,17 +172,16 @@ local child_bindings={}
 local selection_snapshot
 local card_check_budget=4
 local stable_token,stable_count
-local card_signals=false
-if type(NotifyOnNewObject)=='function' then
-    -- Register from the Mod's startup thread. The callback only invalidates
-    -- discovery; never read a partly constructed UObject or invoke AS code.
+local card_signals=host.card_signals==true
+if not is_reload and type(NotifyOnNewObject)=='function' then
+    -- Register from the Mod's startup thread ONCE per process. The callback dispatches
+    -- to host.active so in-process Lua hot-reloads never stack duplicate notifications.
     local okay=pcall(NotifyOnNewObject,'/Script/Angelscript.U_UI_SelectMoodPose',function()
-        entries.U_UI_SelectMoodPose=nil
-        -- A newly constructed UObject can reuse an address. Force fresh native
-        -- serial identities even if its serialized pointer list is unchanged.
-        child_bindings={};published_selection=nil;selection_snapshot=nil
+        local active=host.active
+        if active and active.on_card_created then active.on_card_created() end
     end)
     card_signals=okay
+    host.card_signals=okay
 end
 local function objects(class)
     local now=os.time()
@@ -481,30 +500,16 @@ local function observe()
         else report('native scene candidate bound; panel observation waiting: '..tostring(why)) end
     else report('idle: native experiment observer has no local preview binding') end
 end
-local pending=false
-local function queue(callback)
-    if pending or stopped then return end
-    pending=true
-    local queued,problem=pcall(ExecuteInGameThread,function()
-        local okay,why=xpcall(callback,debug.traceback)
-        pending=false
-        if not okay then
-            -- A failed observer cannot retain a previous scene's actor binding.
-            reset();report('waiting: '..tostring(why))
-        end
-    end)
-    if not queued then pending=false;report('waiting for game thread: '..tostring(problem)) end
-end
-if type(RegisterLoadMapPostHook)=='function' then
-    local okay,problem=pcall(RegisterLoadMapPostHook,function() reset() end)
-    if not okay then report('map lifecycle observer unavailable: '..tostring(problem)) end
-end
--- Startup-only native preparation reserves memory, without scene hooks or
--- actor discovery. Deployment hooks still require a verified local binding.
-load_native()
 local ticks=0
-LoopAsync(1000,function()
-    queue(function()
+local runtime={
+    generation=my_generation,
+    on_card_created=function()
+        entries.U_UI_SelectMoodPose=nil
+        child_bindings={};published_selection=nil;selection_snapshot=nil
+    end,
+    reset=reset,
+    tick=function()
+        if stopped or host.generation~=my_generation then return end
         ticks=ticks+1
         if initial and ticks%5==0 then
             local current,problem=status(probe)
@@ -514,7 +519,81 @@ LoopAsync(1000,function()
             if not current.ready then published=nil;native_ready=false end
         end
         observe()
+    end,
+    is_stopped=function() return stopped end,
+}
+if is_reload then
+    -- Hot-reload return: caller swaps host.active without re-installing any hooks or loops.
+    return runtime
+end
+host.active=runtime
+host.installed=true
+host.last_reload_token=read_reload_token()
+local pending=false
+local function queue(callback)
+    if pending then return end
+    local active=host.active
+    if active and active.is_stopped and active.is_stopped() then return end
+    pending=true
+    local queued,problem=pcall(ExecuteInGameThread,function()
+        local okay,why=xpcall(callback,debug.traceback)
+        pending=false
+        if not okay then
+            -- A failed observer cannot retain a previous scene's actor binding.
+            local cur=host.active
+            if cur and cur.reset then pcall(cur.reset) end
+            report('waiting: '..tostring(why))
+        end
+    end)
+    if not queued then pending=false;report('waiting for game thread: '..tostring(problem)) end
+end
+local function reload_runtime(reason)
+    if type(loadfile)~='function' then return false end
+    local chunk,parse_err=loadfile(directory..'main.lua')
+    if not chunk then
+        log('HOT RELOAD ABORTED (main.lua parse error); previous runtime kept: '..tostring(parse_err))
+        return false
+    end
+    local prev=host.active
+    local prev_gen=host.generation
+    if prev and prev.reset then pcall(prev.reset) end
+    host.generation=prev_gen+1
+    local okay,next_rt=xpcall(chunk,debug.traceback)
+    if not okay or type(next_rt)~='table' or type(next_rt.tick)~='function' then
+        host.generation=prev_gen
+        host.active=prev
+        log('HOT RELOAD FAILED; previous runtime restored: '..tostring(next_rt))
+        return false
+    end
+    host.active=next_rt
+    log('HOT RELOAD COMPLETE gen='..tostring(host.generation)..' reason='..tostring(reason or 'trigger'))
+    return true
+end
+host.reload=function(reason)
+    queue(function() reload_runtime(reason or 'manual') end)
+end
+_G.FD_EXPERIMENT_ANYWHERE_HOT_RELOAD=host.reload
+if type(RegisterLoadMapPostHook)=='function' then
+    local okay,problem=pcall(RegisterLoadMapPostHook,function()
+        local active=host.active
+        if active and active.reset then active.reset() end
+    end)
+    if not okay then report('map lifecycle observer unavailable: '..tostring(problem)) end
+end
+-- Startup-only native preparation reserves memory, without scene hooks or
+-- actor discovery. Deployment hooks still require a verified local binding.
+load_native()
+LoopAsync(1000,function()
+    local token=read_reload_token()
+    if token and token~=host.last_reload_token then
+        host.last_reload_token=token
+        queue(function() reload_runtime(token) end)
+        return false
+    end
+    queue(function()
+        local active=host.active
+        if active and active.tick then active.tick() end
     end)
     return false
 end)
-log('v1.0.12 startup observer armed; scoped post-evaluation collision override; bounded hook-memory retry; runtime scene capabilities checked; mode-specific deployment events; native VR placement preserved; card discovery='..(card_signals and 'construction signals' or 'two-second fallback')..'; steady child-check budget=4; changed-bindings-only refresh; default enabled; no shortcuts')
+log('v1.0.12 startup observer armed (in-process Lua hot-reload via reload-trigger.txt); scoped post-evaluation collision override; bounded hook-memory retry; runtime scene capabilities checked; mode-specific deployment events; native VR placement preserved; card discovery='..(card_signals and 'construction signals' or 'two-second fallback')..'; steady child-check budget=4; changed-bindings-only refresh; default enabled; no shortcuts')
