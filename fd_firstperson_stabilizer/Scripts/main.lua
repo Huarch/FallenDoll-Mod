@@ -5,8 +5,16 @@ local function log(message)
     -- Deduplicate waiting/errors. No file writes or object enumeration each frame.
     if message~=previous then previous=message;print('[FD-VRFirstPerson] '..tostring(message)..'\n') end
 end
-local config=dofile(directory..'config.lua')
+local config_path=directory..'config.lua'
+local config_probe=type(io)=='table' and type(io.open)=='function' and io.open(config_path,'rb')
+if config_probe then config_probe:close()
+else
+    local fallback=type(io)=='table' and type(io.open)=='function' and io.open(directory..'config.default.lua','rb')
+    if fallback then fallback:close();config_path=directory..'config.default.lua' end
+end
+local config=dofile(config_path)
 if config.enabled~=true then log('Disabled in config.lua');return end
+local function initialize()
 local vr_mode,mode_reason=dofile(directory..'launch_mode.lua').detect()
 if not vr_mode then log('v0.6.19 inactive: '..mode_reason..'; no VR scans, frame loops or shortcuts');return end
 log('VR startup confirmed: '..mode_reason)
@@ -180,6 +188,7 @@ LoopInGameThreadAfterFrames(1,function()
                 if action=='cycle' and not dance.active() then return adapter.dance_command(current) end
                 return false
             end
+            if action=='level' then return type(rotation.level)=='function' and rotation.level(current)==true or false end
             if action=='recenter' then return controller.recenter(current) end
             return adapter.command(current,action)
         end)
@@ -198,12 +207,13 @@ LoopInGameThreadAfterFrames(1,function()
             if ctx and clicked and clicked.pressed==true then ctx.singlehand_suppress_grip=true end
         end
         local turned=rotation.tick(ctx)
+        if turned.started then grip.reset(ctx);pose.reset() end
         if turned.moved then
             if touch then touch.reset()end
-            if turned.started then grip.reset(ctx);pose.reset() end
             ctx=consumed(prepared(adapter.observe()))
         end
         if ctx and turned.grip_suppressed==true then ctx.singlehand_suppress_grip=true end
+        if ctx and turned.resume_grip==true then ctx.grip_reanchor=true end
         pose.tick(ctx)
         local result=controls.tick(ctx)
         if touch and (result.moved or result.menu_requested)then touch.reset()end
@@ -272,4 +282,18 @@ if config.shortcuts then
     bind(config.toggle_key,'toggle');bind(config.cycle_key,'cycle');bind(config.recenter_key,'recenter')
     bind(config.menu_key,'menu')
 end
-    log('v0.6.19 VR-only startup; independent view clock retained. Idle, deployment preview and dance use original Playtest controls. Experiment: Grip translate, Grip+stick continuous yaw/pitch, stick pose/speed, A menu, Grip+Trigger enter/leave POV, stick-click participant view; B/Y remain native. Pitch is limited to -90..+90 degrees. No keyboard required.')
+    log('v0.6.19 VR-only startup; independent view clock retained. Idle, deployment preview and dance use original Playtest controls. Experiment: Grip translate, Grip+stick continuous yaw/pitch (HMD-aligned, auto-level on exit, Grip+stick-click manual level), stick pose/speed, A menu, Grip+Trigger enter/leave POV, stick-click participant view; B/Y remain native. No keyboard required.')
+end
+local function run_initialize()
+    local ok,err=xpcall(initialize,debug.traceback)
+    if not ok then log('STARTUP ERROR: '..tostring(err)) end
+end
+if type(ExecuteInGameThread)=='function' then
+    if EngineTickAvailable==true and type(EGameThreadMethod)=='table' and EGameThreadMethod.EngineTick~=nil then
+        ExecuteInGameThread(run_initialize,EGameThreadMethod.EngineTick)
+    else
+        ExecuteInGameThread(run_initialize)
+    end
+else
+    run_initialize()
+end
