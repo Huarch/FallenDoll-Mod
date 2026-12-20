@@ -31,7 +31,7 @@ function M.open(config,log)
     assert(finite(maxdt) and finite(gap) and maxdt>0 and maxdt<=gap and gap<=1,'invalid continuous rotation clock limits')
     assert(finite(press) and finite(release) and release>=0 and release<press and press<=1,'invalid turn Grip thresholds')
     local identity,mode,pc,pawn,hand,keys
-    local grip_down=false;local grip_owned=false;local active=false;local last;local centered_since;local pitched_identity;local reason
+    local grip_down=false;local grip_owned=false;local active=false;local last;local centered_since;local pitched_identity;local was_in_h_mode=false;local pending_exit_level=false;local reason
     local function report(v)if reason~=v then reason=v;log('VIEW ROTATION: '..v)end end
     local function clear(message)
         grip_down=false;grip_owned=false;active=false;last=nil;centered_since=nil
@@ -57,18 +57,26 @@ function M.open(config,log)
         if selected==nil then selected='Right'end
         assert(selected=='Right' or selected=='Left','invalid primary view hand')
         if identity~=ctx.view_rotation_identity or hand~=selected or not same(pc,ctx.pc) or not same(pawn,ctx.pawn)then
-            identity=ctx.view_rotation_identity;pc=ctx.pc;pawn=ctx.pawn;hand=selected;mode=nil;keys=nil;pitched_identity=nil
+            identity=ctx.view_rotation_identity;pc=ctx.pc;pawn=ctx.pawn;hand=selected;mode=nil;keys=nil;pitched_identity=nil;was_in_h_mode=false;pending_exit_level=false
             clear('local view binding changed; release Grip')
         end
         assert(type(ctx.view_rotation_mode)=='string' and ctx.view_rotation_mode~='','unknown view rotation mode')
         if mode~=ctx.view_rotation_mode then mode=ctx.view_rotation_mode;clear('mode changed; release Grip')end
         if not keys then local prefix='OculusTouch_'..hand..'_';keys={x=key(prefix..'Thumbstick_X'),y=key(prefix..'Thumbstick_Y'),grip=key(prefix..'Grip_Axis')}end
-        if auto_level and ctx.in_h_mode==false and pitched_identity==identity and ctx.in_dance~=true
+        if ctx.in_h_mode==true then
+            was_in_h_mode=true;pending_exit_level=false
+        elseif ctx.in_h_mode==false and was_in_h_mode then
+            was_in_h_mode=false
+            if auto_level then pending_exit_level=true end
+        end
+        if auto_level and ctx.in_h_mode==false and (pitched_identity==identity or pending_exit_level) and ctx.in_dance~=true
             and ctx.tracking==true and ctx.view_movement_allowed==true and type(ctx.view_level)=='function' then
-            pitched_identity=nil
             local leveled_ok,leveled=pcall(ctx.view_level)
-            if leveled_ok and type(leveled)=='table' and leveled.changed==true then
-                result.moved=true;result.leveled=true;report('horizon leveled after experiment exit')
+            if leveled_ok and type(leveled)=='table' then
+                pitched_identity=nil;pending_exit_level=false
+                if leveled.changed==true then
+                    result.moved=true;result.leveled=true;report('horizon leveled after experiment exit')
+                end
             end
         end
         if ctx.view_rotation_allowed~=true or ctx.view_movement_allowed~=true or ctx.in_dance==true
@@ -115,8 +123,7 @@ function M.open(config,log)
         local changed=ctx.view_rotate(ax*yaw_rate*dt,pitch_sign*ay*pitch_rate*dt,pitch_limit)
         assert(type(changed)=='table' and type(changed.changed)=='boolean' and finite(changed.pitch),'invalid continuous view result')
         result.moved=changed.changed
-        if math.abs(changed.pitch)>0.01 then pitched_identity=identity
-        elseif math.abs(ay)>0 and changed.changed then pitched_identity=nil end
+        if math.abs(changed.pitch)>0.01 or (math.abs(ay)>0 and changed.changed) then pitched_identity=identity end
         report(changed.changed and 'continuous yaw/pitch' or 'continuous pitch limit reached')
     end
     return {
@@ -135,7 +142,7 @@ function M.open(config,log)
             report('horizon level failed: '..tostring(res));return false
         end,
         reset=function()clear('reset; release Grip')end,
-        discard=function()identity=nil;mode=nil;pc=nil;pawn=nil;hand=nil;keys=nil;pitched_identity=nil;clear('old view rotation references discarded')end,
+        discard=function()identity=nil;mode=nil;pc=nil;pawn=nil;hand=nil;keys=nil;pitched_identity=nil;was_in_h_mode=false;pending_exit_level=false;clear('old view rotation references discarded')end,
         readiness=function()return {active=active,hand=hand,reason=reason,grip_suppressed=grip_owned}end,
     }
 end
